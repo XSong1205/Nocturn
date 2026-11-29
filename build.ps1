@@ -131,6 +131,9 @@ if (-not (Test-Path $gradlew)) {
 }
 
 $gradleArgs = @($gradleTasks)
+if ($Type -in @('release', 'all')) {
+    $gradleArgs += '--no-configuration-cache'
+}
 if ($Bump) {
     $gradleArgs += '-PbumpVersion'
 }

@@ -236,6 +236,23 @@ Use the deployed Docs (`https://ncmapi.rpixel.online/docs/`) and `home.md`, toge
 
 ### 7.1 Android Release Workflow
 
+Configure the same release keystore locally and in GitHub Actions to support in-place updates. Put the following settings in the ignored root `keystore.properties` or set them as environment variables. On Windows, use forward slashes in the keystore path.
+
+```properties
+NOCTURN_RELEASE_STORE_FILE=C:/path/to/nocturn-release.jks
+NOCTURN_RELEASE_STORE_PASSWORD=<keystore password>
+NOCTURN_RELEASE_KEY_ALIAS=<private key alias>
+NOCTURN_RELEASE_KEY_PASSWORD=<private key password>
+```
+
+Add `NOCTURN_RELEASE_KEYSTORE_BASE64`, `NOCTURN_RELEASE_STORE_PASSWORD`, `NOCTURN_RELEASE_KEY_ALIAS`, and `NOCTURN_RELEASE_KEY_PASSWORD` as GitHub Actions repository secrets. On Windows, send the keystore directly to GitHub CLI without printing the encoded content.
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('C:/path/to/nocturn-release.jks')) | gh secret set NOCTURN_RELEASE_KEYSTORE_BASE64
+```
+
+Before publishing, verify the APK's signing certificate with `apksigner verify --print-certs` and compare its SHA-256 digest to the intended signing key.
+
 1. Debug and Release builds use the checked-in version by default. To prepare a new release, run `.\build.bat -Type release -b` (`-bump` is equivalent). This increments `versionCode` and the `versionName` patch number once in `app/version.properties`.
 2. Write user-facing update notes in `docs/releases/v<versionName>.md`, such as `docs/releases/v0.1.122.md`. Summarize notable features, fixes, and any applicable upgrade steps. Commit the notes and `app/version.properties` together so CI reads both from the same revision.
 3. Merge the release commit into `main` or run **Build & Release** manually on the intended revision. CI builds the Release APKs with the committed version and publishes them under `v<versionName>`. It includes the Markdown file in the GitHub Release body alongside the generated notes. Docs-only changes require a manual run to publish. Reusing a version moves the existing tag and updates the corresponding release.

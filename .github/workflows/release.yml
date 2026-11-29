@@ -90,8 +90,28 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Release APK
+        shell: bash
+        env:
+          NOCTURN_RELEASE_KEYSTORE_BASE64: ${{ secrets.NOCTURN_RELEASE_KEYSTORE_BASE64 }}
+          NOCTURN_RELEASE_STORE_PASSWORD: ${{ secrets.NOCTURN_RELEASE_STORE_PASSWORD }}
+          NOCTURN_RELEASE_KEY_ALIAS: ${{ secrets.NOCTURN_RELEASE_KEY_ALIAS }}
+          NOCTURN_RELEASE_KEY_PASSWORD: ${{ secrets.NOCTURN_RELEASE_KEY_PASSWORD }}
         run: |
-          ./gradlew :app:assembleRelease --stacktrace
+          set -euo pipefail
+          for name in NOCTURN_RELEASE_KEYSTORE_BASE64 NOCTURN_RELEASE_STORE_PASSWORD NOCTURN_RELEASE_KEY_ALIAS NOCTURN_RELEASE_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing repository secret: $name"
+              exit 1
+            fi
+          done
+
+          umask 077
+          export NOCTURN_RELEASE_STORE_FILE
+          NOCTURN_RELEASE_STORE_FILE="$(mktemp "$RUNNER_TEMP/nocturn-release.XXXXXX")"
+          trap 'rm -f -- "$NOCTURN_RELEASE_STORE_FILE"' EXIT
+          printf '%s' "$NOCTURN_RELEASE_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$NOCTURN_RELEASE_STORE_FILE"
+          unset NOCTURN_RELEASE_KEYSTORE_BASE64
+          ./gradlew :app:assembleRelease --stacktrace --no-configuration-cache
 
       - name: Prepare Artifacts
         run: |

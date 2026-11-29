@@ -104,6 +104,36 @@ androidComponents {
     }
 }
 
+val localSigningProperties = Properties().apply {
+    providers.fileContents(rootProject.layout.projectDirectory.file("keystore.properties")).asText.orNull
+        ?.reader()?.use { load(it) }
+}
+val releaseSigningKeys = listOf(
+    "NOCTURN_RELEASE_STORE_FILE",
+    "NOCTURN_RELEASE_STORE_PASSWORD",
+    "NOCTURN_RELEASE_KEY_ALIAS",
+    "NOCTURN_RELEASE_KEY_PASSWORD",
+)
+val releaseSigning = releaseSigningKeys.associateWith { key ->
+    (providers.environmentVariable(key).orNull ?: localSigningProperties.getProperty(key))
+        ?.takeIf { it.isNotBlank() }
+}
+val missingReleaseSigning = releaseSigning.filterValues { it == null }.keys.toList()
+val checkReleaseSigning = tasks.register("checkReleaseSigning") {
+    doLast {
+        check(missingReleaseSigning.isEmpty()) {
+            "Configure Nocturn release signing via keystore.properties or environment variables. " +
+                "Missing: ${missingReleaseSigning.joinToString()}"
+        }
+    }
+}
+tasks.configureEach {
+    if (name == "packageRelease" || name == "packageReleaseBundle") {
+        dependsOn(checkReleaseSigning)
+    }
+}
+incrementAppVersion.configure { mustRunAfter(checkReleaseSigning) }
+
 android {
     namespace = "dev.nocturn.app"
     // Compose 1.12.x and Coil 3.6.x publish AAR metadata that requires compiling against API 37.
@@ -127,6 +157,12 @@ android {
             isUniversalApk = true
         }
     }
+    val releaseSigningConfig = signingConfigs.create("release") {
+        storeFile = releaseSigning["NOCTURN_RELEASE_STORE_FILE"]?.let(rootProject::file)
+        storePassword = releaseSigning["NOCTURN_RELEASE_STORE_PASSWORD"]
+        keyAlias = releaseSigning["NOCTURN_RELEASE_KEY_ALIAS"]
+        keyPassword = releaseSigning["NOCTURN_RELEASE_KEY_PASSWORD"]
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -135,7 +171,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = releaseSigningConfig
         }
         debug {
             isMinifyEnabled = false

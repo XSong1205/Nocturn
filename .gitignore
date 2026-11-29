@@ -5,6 +5,11 @@
 **/node_modules/
 local-api-node/dist/
 local.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
 *.iml
 *.log
 .runtime-cache/
