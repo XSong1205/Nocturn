@@ -11,11 +11,13 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
@@ -48,11 +51,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,6 +85,20 @@ private val LineScrollChain = LyricsScrollChain(
     minResponse = 0.75f,
 )
 private val LineScrollAnimation = tween<Float>(580, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
+
+private fun Typography.lyricLineStyle(compact: Boolean) = if (compact) {
+    headlineSmall.copy(fontSize = 21.sp, lineHeight = 26.sp)
+} else {
+    headlineMedium.copy(fontSize = 30.sp, lineHeight = 36.sp)
+}
+
+private fun Typography.lyricCaptionStyle(compact: Boolean, color: Color) = bodyMedium.copy(
+    color = color.copy(alpha = 0.68f),
+    fontSize = if (compact) 13.sp else 16.sp,
+    lineHeight = if (compact) 17.sp else 21.sp,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+    fontWeight = FontWeight.Medium,
+)
 
 internal enum class LyricsStage {
     Loading,
@@ -140,7 +159,15 @@ internal fun LyricsView(
                         positionDiscontinuity, playbackSpeed, positionOverride,
                     )
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                        LegacyLyricsView(lyrics, position, onLineClick, showTranslation, showRomanization)
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val compact = maxHeight < 320.dp || maxWidth < 300.dp
+                            val typography = MaterialTheme.typography
+                            LegacyLyricsView(
+                                lyrics, position, onLineClick, showTranslation, showRomanization,
+                                typography.lyricLineStyle(compact),
+                                typography.lyricCaptionStyle(compact, MaterialTheme.colorScheme.onSurface),
+                            )
+                        }
                     } else {
                         val synced = remember(lyrics, durationMs) { lyrics.toAccompanistLyrics(durationMs) }
                         val listState = rememberLyricsLazyListState(
@@ -148,7 +175,7 @@ internal fun LyricsView(
                         )
                         LyricsRenderer(
                             lyrics, synced, listState, position, onLineClick,
-                            showTranslation, showRomanization, Modifier.fillMaxSize(),
+                            showTranslation, showRomanization, positionOverride, Modifier.fillMaxSize(),
                         )
                     }
                 }
@@ -167,6 +194,7 @@ private fun LyricsRenderer(
     onLineClick: ((LyricLine) -> Unit)?,
     showTranslation: Boolean,
     showRomanization: Boolean,
+    scrubbing: Boolean,
     modifier: Modifier,
 ) {
     val haptics = rememberHaptics()
@@ -192,9 +220,6 @@ private fun LyricsRenderer(
     }
     val timeProvider = remember(position) { { position.intValue } }
     val typography = MaterialTheme.typography
-    val mainStyle = remember(typography) {
-        typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
-    }
     val onClick = remember(lyrics, synced, onLineClick, haptics) {
         { clicked: ISyncedLine ->
             val index = synced.lines.indexOf(clicked)
@@ -211,7 +236,11 @@ private fun LyricsRenderer(
             }
         }
     }
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val compact = maxHeight < 320.dp || maxWidth < 300.dp
+        val colors = MaterialTheme.colorScheme
+        val mainStyle = typography.lyricLineStyle(compact)
+        val captionStyle = typography.lyricCaptionStyle(compact, colors.onSurface)
         KaraokeLyricsView(
             listState = listState,
             lyrics = synced,
@@ -222,28 +251,28 @@ private fun LyricsRenderer(
                 currentLine?.let { line ->
                     text = AnnotatedString(listOfNotNull(
                         line.text,
-                        line.translation?.takeIf { showTranslation },
-                        line.romanization?.takeIf { showRomanization },
-                    ).joinToString("\n"))
+                        line.translation?.takeIf { showTranslation && it.isNotBlank() },
+                        line.romanization?.takeIf { showRomanization && it.isNotBlank() },
+                    ).distinct().joinToString("\n"))
                 }
             },
             normalLineTextStyle = mainStyle,
-            translationTextStyle = typography.bodyLarge,
-            phoneticTextStyle = typography.bodyMedium,
-            textColor = MaterialTheme.colorScheme.onSurface,
+            translationTextStyle = captionStyle,
+            phoneticTextStyle = captionStyle,
+            textColor = colors.onSurface,
             blendMode = BlendMode.SrcOver,
             // Blur cached row layers, never the whole scrolling viewport. Browsing removes the blur.
-            useBlurEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-            blurDelta = 2f,
+            useBlurEffect = !compact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            blurDelta = 1.5f,
             showTranslation = showTranslation,
             showPhonetic = showRomanization,
-            anchor = LyricsAnchor.Fraction(0.38f),
-            topFade = LyricsFade.Fraction(0.12f),
-            bottomFade = LyricsFade.Fraction(0.16f),
-            itemSpacing = 20.dp,
+            anchor = LyricsAnchor.Fraction(if (compact) 0.20f else 0.13f),
+            topFade = LyricsFade.Fraction(if (compact) 0.06f else 0.10f),
+            bottomFade = LyricsFade.Fraction(if (compact) 0.10f else 0.18f),
+            itemSpacing = if (compact) 12.dp else 22.dp,
             keepAliveZone = 24.dp,
-            scrollAnimationSpec = LineScrollAnimation,
-            scrollChain = if (isBackward) null else LineScrollChain,
+            scrollAnimationSpec = if (scrubbing) snap() else LineScrollAnimation,
+            scrollChain = if (scrubbing || isBackward) null else LineScrollChain,
             autoScrollResumeDelayMillis = 3_500,
         )
         androidx.compose.animation.AnimatedVisibility(

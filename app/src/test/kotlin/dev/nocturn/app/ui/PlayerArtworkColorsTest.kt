@@ -8,7 +8,7 @@ import com.materialkolor.hct.Hct
 import com.materialkolor.dynamiccolor.ColorSpec.SpecVersion
 import com.materialkolor.scheme.SchemeExpressive
 import com.materialkolor.scheme.SchemeTonalSpot
-import dev.nocturn.app.data.model.ColorSchemeKey
+import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.ui.theme.M3BaselineDarkColors
 import dev.nocturn.app.ui.theme.M3BaselineLightColors
@@ -128,12 +128,12 @@ class PlayerArtworkColorsTest {
             }
             for (hue in 0 until 360 step 30) {
                 val seed = Color(Hct.from(hue.toDouble(), 80.0, 50.0).toInt())
-                for (key in listOf(ColorSchemeKey.M3eDynamic, ColorSchemeKey.M3Dynamic)) {
-                    for (variant in DynamicVariant.entries) {
-                        val background = derivePlayerBackgroundColor(seed, dark, key, variant)
+                for (engine in ColorEngine.entries) {
+                    for (variant in engine.variants) {
+                        val background = derivePlayerBackgroundColor(seed, dark, engine, variant)
                         assertEquals(1f, background.alpha)
                         for (theme in themes) {
-                            val label = "dark=$dark hue=$hue key=$key variant=$variant"
+                            val label = "dark=$dark hue=$hue engine=$engine variant=$variant"
                             assertTrue("onSurface $label", contrast(theme.onSurface, background) >= 4.5f)
                             assertTrue("onSurfaceVariant $label", contrast(theme.onSurfaceVariant, background) >= 4.5f)
                         }
@@ -150,15 +150,15 @@ class PlayerArtworkColorsTest {
                 val source = Hct.fromInt(seed.toArgb())
                 val expressiveSurface = SchemeExpressive(source, dark, 0.0, SpecVersion.SPEC_2025).surface
                 val standardSurface = SchemeTonalSpot(source, dark, 0.0, SpecVersion.SPEC_2021).surface
-                val expressive = derivePlayerBackgroundColor(seed, dark, ColorSchemeKey.M3eDynamic)
-                val standard = derivePlayerBackgroundColor(seed, dark, ColorSchemeKey.M3Dynamic)
+                val expressive = derivePlayerBackgroundColor(seed, dark, ColorEngine.Expressive2025, DynamicVariant.Expressive)
+                val standard = derivePlayerBackgroundColor(seed, dark, ColorEngine.Material2021)
                 assertTrue(Hct.fromInt(expressive.toArgb()).chroma > Hct.fromInt(expressiveSurface).chroma + 3)
                 assertTrue(Hct.fromInt(standard.toArgb()).chroma > Hct.fromInt(standardSurface).chroma + 3)
                 assertNotEquals(expressive, standard)
             }
             val expressive = derivePlayerBackgroundColor(Color.Red, dark)
             assertNotEquals(expressive, derivePlayerBackgroundColor(Color.Blue, dark))
-            val monochrome = derivePlayerBackgroundColor(Color.Red, dark, variant = DynamicVariant.Monochrome)
+            val monochrome = derivePlayerBackgroundColor(Color.Red, dark, ColorEngine.Material2021, DynamicVariant.Monochrome)
             assertTrue(Hct.fromInt(monochrome.toArgb()).chroma < 5)
         }
     }

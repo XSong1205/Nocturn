@@ -26,7 +26,7 @@ import coil3.annotation.DelicateCoilApi
 import coil3.asImage
 import coil3.intercept.Interceptor
 import coil3.request.SuccessResult
-import dev.nocturn.app.data.model.ColorSchemeKey
+import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.adaptive.LocalWindowWidthClass
@@ -84,8 +84,8 @@ class PlayerMonetRenderingTest {
         val cases = listOf(
             RenderCase(),
             RenderCase(seed = Color.Blue),
-            RenderCase(seed = Color.Blue, key = ColorSchemeKey.M3Dynamic),
-            RenderCase(seed = Color.Blue, variant = DynamicVariant.Monochrome),
+            RenderCase(seed = Color.Blue, engine = ColorEngine.Material2021),
+            RenderCase(seed = Color.Blue, engine = ColorEngine.Material2021, variant = DynamicVariant.Monochrome),
             RenderCase(seed = Color.Blue, dark = false),
         )
         var previous: Int? = null
@@ -110,7 +110,7 @@ class PlayerMonetRenderingTest {
         val blue = PreviewData.songs[1].copy(coverUrl = "https://artwork.test/blue")
         val visible = mutableStateOf(false)
         val song = mutableStateOf(red)
-        val scheme = ColorSchemeKey.M3eDynamic
+        val engine = ColorEngine.Expressive2025
         val variant = DynamicVariant.Expressive
         val loader = ImageLoader.Builder(RuntimeEnvironment.getApplication())
             .memoryCache(null)
@@ -127,7 +127,7 @@ class PlayerMonetRenderingTest {
         SingletonImageLoader.setUnsafe(loader)
         try {
             compose.setContent {
-                NocturnTheme(themeMode = ThemeMode.Dark, colorSchemeKey = scheme, dynamicVariant = variant) {
+                NocturnTheme(themeMode = ThemeMode.Dark, colorEngine = engine, dynamicVariant = variant) {
                     CompositionLocalProvider(LocalWindowWidthClass provides WindowWidthClass.Expanded) {
                         val sheet = rememberPlayerSheetState()
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
@@ -142,7 +142,7 @@ class PlayerMonetRenderingTest {
                                         onCollapse = { visible.value = false },
                                         onNext = { song.value = blue },
                                         sheetDrag = sheet,
-                                        artworkColorSchemeKey = scheme,
+                                        artworkColorEngine = engine,
                                         artworkDynamicVariant = variant,
                                     )
                                 },
@@ -155,9 +155,9 @@ class PlayerMonetRenderingTest {
             val before = captureFrame()
             try {
                 compose.runOnIdle { visible.value = true }
-                awaitPlayerColor(derivePlayerBackgroundColor(Color.Red, true, scheme, variant))
+                awaitPlayerColor(derivePlayerBackgroundColor(Color.Red, true, engine, variant))
                 compose.onNodeWithContentDescription("下一首").performClick()
-                awaitPlayerColor(derivePlayerBackgroundColor(Color.Blue, true, scheme, variant))
+                awaitPlayerColor(derivePlayerBackgroundColor(Color.Blue, true, engine, variant))
                 compose.onNodeWithTag("player-collapse").performClick()
                 compose.onNodeWithTag("player-collapse").assertDoesNotExist()
                 val after = captureFrame()
@@ -202,13 +202,13 @@ class PlayerMonetRenderingTest {
             val case = current.value
             NocturnTheme(
                 themeMode = if (case.dark) ThemeMode.Dark else ThemeMode.Light,
-                colorSchemeKey = case.key,
+                colorEngine = case.engine,
                 dynamicVariant = case.variant,
             ) {
                 PlayerArtworkBackground(
                     seedColor = case.seed,
                     modifier = Modifier.requiredSize(case.width.dp, case.height.dp).testTag("artwork-background"),
-                    colorSchemeKey = case.key,
+                    engine = case.engine,
                     variant = case.variant,
                 )
             }
@@ -220,7 +220,7 @@ class PlayerMonetRenderingTest {
         val bitmap = compose.onNodeWithTag("artwork-background").captureToImage().asAndroidBitmap()
         assertEquals(case.width, bitmap.width)
         assertEquals(case.height, bitmap.height)
-        val expected = derivePlayerBackgroundColor(case.seed, case.dark, case.key, case.variant).toArgb()
+        val expected = derivePlayerBackgroundColor(case.seed, case.dark, case.engine, case.variant).toArgb()
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         assertEquals("opaque $case", 255, expected ushr 24)
@@ -233,7 +233,7 @@ class PlayerMonetRenderingTest {
         val height: Int = 915,
         val dark: Boolean = true,
         val seed: Color = Color.Red,
-        val key: ColorSchemeKey = ColorSchemeKey.M3eDynamic,
-        val variant: DynamicVariant = DynamicVariant.Expressive,
+        val engine: ColorEngine = ColorEngine.Expressive2025,
+        val variant: DynamicVariant = engine.defaultVariant,
     )
 }

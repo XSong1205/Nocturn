@@ -1,9 +1,11 @@
 package dev.nocturn.app.data
 
 import android.content.Context
+import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.ThemeMode
+import dev.nocturn.app.data.model.defaultColorEngine
 import dev.nocturn.app.data.model.isDynamic
 import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.localapi.client.ImmerseType
@@ -23,30 +25,38 @@ class SettingsStore(context: Context) {
             preferences.edit().putString(KEY_THEME, value.name).apply()
         }
 
-    var colorSchemeKey: ColorSchemeKey
-        get() = preferences.getString(KEY_COLOR_SCHEME, null)?.let {
-            runCatching { ColorSchemeKey.valueOf(it) }.getOrNull()
-        } ?: if (preferences.getBoolean(KEY_DYNAMIC_COLOR, true)) {
-            ColorSchemeKey.M3eDynamic
+    private fun readColorScheme(): ColorSchemeKey =
+        readEnum<ColorSchemeKey>(KEY_COLOR_SCHEME) ?: if (preferences.getBoolean(KEY_DYNAMIC_COLOR, true)) {
+            ColorEngine.Default.wallpaperScheme
         } else {
             ColorSchemeKey.NocturnClassic
         }
+
+    var colorSchemeKey: ColorSchemeKey
+        get() = readColorScheme().let { if (it.isDynamic) colorEngine.wallpaperScheme else it }
         set(value) {
-            preferences.edit()
+            val editor = preferences.edit()
                 .putString(KEY_COLOR_SCHEME, value.name)
                 .putBoolean(KEY_DYNAMIC_COLOR, value.isDynamic)
-                .apply()
+            val engine = if (value.isDynamic) value.defaultColorEngine else colorEngine
+            preserveLegacyVariant(editor)
+            editor.putString(KEY_COLOR_ENGINE, engine.name)
+            editor.apply()
         }
 
-    /** Android 12+ dynamic color (Material You / Monet); on by default. */
+    var colorEngine: ColorEngine
+        get() = readEnum<ColorEngine>(KEY_COLOR_ENGINE) ?: readColorScheme().defaultColorEngine
+        set(value) {
+            val editor = preferences.edit()
+            preserveLegacyVariant(editor)
+            editor.putString(KEY_COLOR_ENGINE, value.name).apply()
+        }
+
     var dynamicColor: Boolean
         get() = colorSchemeKey.isDynamic
         set(value) {
-            preferences.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply()
-            if (!value && colorSchemeKey.isDynamic) {
-                colorSchemeKey = ColorSchemeKey.NocturnClassic
-            } else if (value && !colorSchemeKey.isDynamic) {
-                colorSchemeKey = ColorSchemeKey.M3eDynamic
+            if (value != dynamicColor) {
+                colorSchemeKey = if (value) colorEngine.wallpaperScheme else ColorSchemeKey.NocturnClassic
             }
         }
 
@@ -57,12 +67,42 @@ class SettingsStore(context: Context) {
         }
 
     var dynamicVariant: DynamicVariant
-        get() = runCatching {
-            DynamicVariant.valueOf(preferences.getString(KEY_DYNAMIC_VARIANT, null) ?: "")
-        }.getOrDefault(DynamicVariant.Expressive)
-        set(value) {
-            preferences.edit().putString(KEY_DYNAMIC_VARIANT, value.name).apply()
+        get() {
+            val engine = colorEngine
+            val saved = readEnum<DynamicVariant>(variantKey(engine))
+            val legacy = readEnum<DynamicVariant>(KEY_DYNAMIC_VARIANT)
+                ?.takeIf { !preferences.contains(KEY_COLOR_ENGINE) }
+            return engine.resolve(saved ?: legacy)
         }
+        set(value) {
+            val engine = colorEngine
+            if (value in engine.variants) {
+                preferences.edit().putString(variantKey(engine), value.name).apply()
+            }
+        }
+
+    fun resetColorScheme() {
+        val engine = ColorEngine.Default
+        preferences.edit()
+            .putString(KEY_COLOR_SCHEME, engine.wallpaperScheme.name)
+            .putBoolean(KEY_DYNAMIC_COLOR, true)
+            .putString(KEY_COLOR_ENGINE, engine.name)
+            .remove(KEY_DYNAMIC_VARIANT)
+            .remove(variantKey(ColorEngine.Expressive2025))
+            .remove(variantKey(ColorEngine.Material2021))
+            .apply()
+    }
+
+    private fun preserveLegacyVariant(editor: android.content.SharedPreferences.Editor) {
+        if (preferences.contains(KEY_COLOR_ENGINE) || !preferences.contains(KEY_DYNAMIC_VARIANT)) return
+        val key = variantKey(colorEngine)
+        if (!preferences.contains(key)) editor.putString(key, dynamicVariant.name)
+    }
+
+    private fun variantKey(engine: ColorEngine): String = "$KEY_DYNAMIC_VARIANT-${engine.name}"
+
+    private inline fun <reified T : Enum<T>> readEnum(key: String): T? =
+        preferences.getString(key, null)?.let { runCatching { enumValueOf<T>(it) }.getOrNull() }
 
     var quality: AudioQuality
         get() = runCatching { AudioQuality.valueOf(preferences.getString(KEY_QUALITY, null) ?: "") }
@@ -141,6 +181,7 @@ class SettingsStore(context: Context) {
         const val KEY_DYNAMIC_COLOR = "dynamic-color"
         const val KEY_COLOR_SCHEME = "color-scheme-key"
         const val KEY_CUSTOM_SEED_COLOR = "custom-seed-color"
+        const val KEY_COLOR_ENGINE = "color-engine"
         const val KEY_DYNAMIC_VARIANT = "dynamic-variant"
         const val KEY_QUALITY = "audio-quality"
         const val KEY_IMMERSE_TYPE = "audio-immerse-type"

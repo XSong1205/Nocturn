@@ -3,16 +3,19 @@ package dev.nocturn.app.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -20,12 +23,14 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.screens.player.MiniPlayer
 import dev.nocturn.app.ui.screens.player.PlayerScreen
+import dev.nocturn.app.ui.state.PlaybackMode
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
 import java.io.File
@@ -124,6 +129,45 @@ class PlayerScreensTest {
 
         compose.onNodeWithTag("player-mode").performClick()
         assertEquals(1, cycleModeCount)
+        compose.onNodeWithTag("player-mode-feedback").assertDoesNotExist()
+    }
+
+    @Test
+    fun confirmedPlaybackModesReplaceTheLabelAboveTheButtonAndFadeOut() {
+        val cycle = listOf(
+            PlaybackMode.Heartbeat to "心动模式",
+            PlaybackMode.Shuffle to "随机播放",
+            PlaybackMode.SingleCycle to "单曲循环",
+            PlaybackMode.Sequence to "顺序播放",
+        )
+        var player by mutableStateOf(PreviewData.playerState.copy(playbackMode = PlaybackMode.Sequence))
+        var nextMode = 0
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                PlayerScreen(
+                    state = player,
+                    onCyclePlaybackMode = { player = player.copy(playbackMode = cycle[nextMode++].first) },
+                )
+            }
+        }
+
+        val button = compose.onNodeWithTag("player-mode")
+        val feedback = compose.onNodeWithTag("player-mode-feedback")
+        feedback.assertDoesNotExist()
+        val anchor = button.fetchSemanticsNode().boundsInRoot
+        cycle.forEachIndexed { index, (_, label) ->
+            button.performClick()
+            compose.onNodeWithText(label).assertIsDisplayed()
+            if (index > 0) compose.onNodeWithText(cycle[index - 1].second).assertDoesNotExist()
+            val bounds = feedback.fetchSemanticsNode().boundsInRoot
+            assertTrue("feedback sits above the mode icon", bounds.bottom < anchor.center.y)
+            assertTrue("feedback stays over the mode button", anchor.center.x in bounds.left..bounds.right)
+            assertEquals(anchor, button.fetchSemanticsNode().boundsInRoot)
+        }
+        capture("player-mode-feedback-dark.png")
+
+        compose.mainClock.advanceTimeBy(2_500)
+        feedback.assertDoesNotExist()
     }
 
     @Test
@@ -137,10 +181,10 @@ class PlayerScreensTest {
         compose.onNodeWithText("我怎么看不见").assertExists()
 
         waitForLyricRow(compose, 10)
-        // Accompanist anchors the row's top at 38% to leave room for the following lyrics.
+        // Accompanist anchors the row's top at 13% to leave room for the following lyrics.
         val listBounds = compose.onNodeWithTag("player-lyrics-list").fetchSemanticsNode().boundsInRoot
         val lineBounds = compose.onNode(lyricRow(10), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val anchorY = listBounds.top + listBounds.height * 0.38f
+        val anchorY = listBounds.top + listBounds.height * 0.13f
         assertTrue(
             "current lyric should sit at the reading anchor: line=${lineBounds.top} anchor=$anchorY",
             kotlin.math.abs(lineBounds.top - anchorY) <= lineBounds.height,
@@ -243,19 +287,28 @@ class PlayerScreensTest {
     }
 
     @Test
-    fun lyricToggleLivesInDockAndCaptionButtonSitsAboveSeekBar() {
+    fun captionControlsSitBelowLyricsAndAbovePlaybackControls() {
         compose.setContent {
             NocturnTheme(themeMode = ThemeMode.Dark) {
                 PlayerScreen(state = PreviewData.bilingualPlayerState, initialLyricsVisible = true)
             }
         }
         waitForLyricRow(compose, 2)
-        val dock = compose.onNodeWithTag("player-dock").fetchSemanticsNode().boundsInRoot
+        val header = compose.onNodeWithTag("player-header").fetchSemanticsNode().boundsInRoot
         val toggle = compose.onNodeWithTag("player-toggle-lyrics").assertIsOn().fetchSemanticsNode().boundsInRoot
-        assertTrue("lyrics toggle belongs inside dock", toggle.top >= dock.top && toggle.bottom <= dock.bottom)
+        assertTrue("lyrics toggle belongs in the header", toggle.top >= header.top && toggle.bottom <= header.bottom)
         val translation = compose.onNodeWithTag("lyrics-translation").fetchSemanticsNode().boundsInRoot
+        val lyrics = compose.onNodeWithTag("player-lyrics-list").fetchSemanticsNode().boundsInRoot
         val seek = compose.onNodeWithTag("player-seek").fetchSemanticsNode().boundsInRoot
-        assertTrue("compact translation control should sit above seek on the right", translation.bottom <= seek.top && translation.center.x > seek.center.x)
+        assertTrue("translation should sit between the lyric viewport and the seek bar", translation.top >= lyrics.bottom && translation.bottom <= seek.top)
+        val dp = compose.density.density
+        val artwork = compose.onNodeWithTag("player-cover-thumbnail").fetchSemanticsNode().boundsInRoot
+        val track = compose.onNodeWithTag("player-track-details").fetchSemanticsNode().boundsInRoot
+        assertTrue("the thumbnail should sit below the toolbar", artwork.top >= header.bottom + 11 * dp)
+        assertTrue("the full-height lyrics view should have a 64dp thumbnail", artwork.height >= 63 * dp)
+        assertEquals("the song information is vertically centered with the thumbnail", artwork.center.y, track.center.y, dp)
+        assertEquals("the thumbnail and lyrics share a start edge", lyrics.left + 16 * dp, artwork.left, dp)
+        assertTrue("compact visuals should retain full touch targets", toggle.height >= 48 * dp && translation.height >= 48 * dp)
         compose.onNodeWithText("译").assertExists()
         compose.onNodeWithText("译文").assertDoesNotExist()
         compose.onNodeWithText("Hi-Res").assertDoesNotExist()
@@ -423,6 +476,62 @@ class PlayerScreensTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         capture("player-cover-paused-dark.png")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h396dp")
+    fun shortPortraitKeepsArtworkAndPlaybackControlsAboveSystemBars() {
+        setPlayer()
+
+        val artwork = compose.onNodeWithTag("player-cover").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val details = compose.onNodeWithTag("player-track-details").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val seek = compose.onNodeWithTag("player-seek").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val dp = compose.density.density
+        capture("player-small-window-cover.png")
+        // Match the content height of a 320×480dp Pixel 10 window after status/navigation insets.
+        assertTrue("short window should fit a 156dp cover, measured ${artwork.width / dp}dp", artwork.width >= 156 * dp)
+        assertEquals(12 * dp, details.top - artwork.bottom, dp)
+        assertEquals(8 * dp, seek.top - details.bottom, 2 * dp)
+        compose.onNodeWithTag("player-queue").assertIsDisplayed()
+        val play = compose.onNodeWithTag("player-toggle-play").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("play button must fit without scrolling", play.height >= 55 * dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w680dp-h340dp-land")
+    fun shortLandscapeUsesHorizontalSpaceForArtworkAndLyrics() {
+        setPlayer(state = PreviewData.bilingualPlayerState)
+
+        val artwork = compose.onNodeWithTag("player-cover").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val dock = compose.onNodeWithTag("player-dock").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("cover and controls should be side by side", artwork.right < dock.left)
+        assertTrue("landscape should retain a large cover", artwork.width >= 200 * compose.density.density)
+        capture("player-short-landscape-cover.png")
+
+        compose.onNodeWithTag("player-toggle-lyrics").performClick()
+        waitForLyricRow(compose, 2)
+        val lyrics = compose.onNodeWithTag("player-lyrics-list").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("lyrics should stay beside the controls", lyrics.right < dock.left)
+        compose.onNodeWithTag("lyrics-translation").assertIsDisplayed()
+        capture("player-short-landscape-lyrics.png")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h400dp")
+    fun veryShortWindowWithLargeTextCanScrollToPlaybackControls() {
+        compose.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
+                NocturnTheme(themeMode = ThemeMode.Dark) {
+                    PlayerScreen(state = PreviewData.playerState)
+                }
+            }
+        }
+
+        compose.onNodeWithTag("player-track-title").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("player-seek").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("player-toggle-play").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("player-queue").assertIsDisplayed()
     }
 
     private fun capture(name: String) {

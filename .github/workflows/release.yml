@@ -21,6 +21,8 @@ jobs:
   release:
     name: Build & Publish Release
     runs-on: ubuntu-latest
+    outputs:
+      notes_path: ${{ steps.notes.outputs.path }}
 
     steps:
       - name: Checkout Code
@@ -132,3 +134,39 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  cleanup-release-notes:
+    name: Remove Published Release Notes
+    needs: release
+    if: github.ref == 'refs/heads/main' && needs.release.outputs.notes_path != ''
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Delete the published notes from main
+        env:
+          NOTES_PATH: ${{ needs.release.outputs.notes_path }}
+        run: |
+          if [[ ! "$NOTES_PATH" =~ ^docs/releases/v[0-9]+\.[0-9]+\.[0-9]+\.md$ ]]; then
+            echo "::error::Unexpected release notes path"
+            exit 1
+          fi
+          if ! git cat-file -e "HEAD:$NOTES_PATH"; then
+            echo "Release notes are already absent from main."
+            exit 0
+          fi
+          if ! git diff --quiet "$GITHUB_SHA" HEAD -- "$NOTES_PATH"; then
+            echo "::notice::Release notes changed after the published revision. Keeping them on main."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -- "$NOTES_PATH"
+          git commit -m "docs(release): remove published notes for $(basename "$NOTES_PATH" .md)"
+          git push origin HEAD:refs/heads/main

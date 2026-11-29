@@ -12,6 +12,7 @@ import dev.nocturn.app.data.model.ArtistDetail
 import dev.nocturn.app.data.model.FreeListenClaimResult
 import dev.nocturn.app.data.model.FreeListenRights
 import dev.nocturn.app.data.model.HomeFeed
+import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.Lyrics
@@ -30,6 +31,7 @@ import dev.nocturn.app.playback.PlayableSong
 import dev.nocturn.app.playback.PlaybackEngine
 import dev.nocturn.app.playback.PlaybackSnapshot
 import dev.nocturn.app.playback.RepeatMode
+import dev.nocturn.app.playback.StreamRequest
 import dev.nocturn.app.ui.state.AlbumUiState
 import dev.nocturn.app.ui.state.AppTab
 import dev.nocturn.app.ui.state.ArtistUiState
@@ -92,6 +94,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             themeMode = settings.themeMode,
             colorSchemeKey = settings.colorSchemeKey,
             customSeedColor = settings.customSeedColor,
+            colorEngine = settings.colorEngine,
             dynamicVariant = settings.dynamicVariant,
             dynamicColor = settings.dynamicColor,
             quality = settings.quality,
@@ -109,6 +112,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             themeMode = settings.themeMode,
             colorSchemeKey = settings.colorSchemeKey,
             customSeedColor = settings.customSeedColor,
+            colorEngine = settings.colorEngine,
             dynamicVariant = settings.dynamicVariant,
             dynamicColor = settings.dynamicColor,
             hapticsEnabled = settings.hapticsEnabled,
@@ -1105,44 +1109,44 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun setColorScheme(scheme: ColorSchemeKey, seed: Long? = null) {
         settings.colorSchemeKey = scheme
-        if (seed != null) {
-            settings.customSeedColor = seed
-        }
-        val isDyn = scheme.isDynamic
-        settings.dynamicColor = isDyn
-        val currentSeed = settings.customSeedColor
-        mutableLibrary.update {
-            it.copy(
-                colorSchemeKey = scheme,
-                customSeedColor = currentSeed,
-                dynamicColor = isDyn,
-            )
-        }
-        mutableSettings.update {
-            it.copy(
-                colorSchemeKey = scheme,
-                customSeedColor = currentSeed,
-                dynamicColor = isDyn,
-            )
-        }
+        if (seed != null) settings.customSeedColor = seed
+        refreshColorPreferences()
+    }
+
+    fun setColorEngine(engine: ColorEngine) {
+        settings.colorEngine = engine
+        refreshColorPreferences()
     }
 
     fun setDynamicVariant(variant: DynamicVariant) {
         settings.dynamicVariant = variant
-        mutableLibrary.update { it.copy(dynamicVariant = variant) }
-        mutableSettings.update { it.copy(dynamicVariant = variant) }
+        refreshColorPreferences()
     }
 
     fun resetColorScheme() {
-        setColorScheme(ColorSchemeKey.M3eDynamic)
-        setDynamicVariant(DynamicVariant.Expressive)
+        settings.resetColorScheme()
+        refreshColorPreferences()
     }
 
     fun setDynamicColor(enabled: Boolean) {
         settings.dynamicColor = enabled
+        refreshColorPreferences()
+    }
+
+    private fun refreshColorPreferences() {
         val scheme = settings.colorSchemeKey
-        mutableLibrary.update { it.copy(dynamicColor = enabled, colorSchemeKey = scheme) }
-        mutableSettings.update { it.copy(dynamicColor = enabled, colorSchemeKey = scheme) }
+        val engine = settings.colorEngine
+        val variant = settings.dynamicVariant
+        val seed = settings.customSeedColor
+        val dynamic = scheme.isDynamic
+        mutableLibrary.update {
+            it.copy(colorSchemeKey = scheme, customSeedColor = seed, dynamicColor = dynamic,
+                colorEngine = engine, dynamicVariant = variant)
+        }
+        mutableSettings.update {
+            it.copy(colorSchemeKey = scheme, customSeedColor = seed, dynamicColor = dynamic,
+                colorEngine = engine, dynamicVariant = variant)
+        }
     }
 
     /** Turns the app-wide tactile layer on or off and persists the choice. */
@@ -1256,6 +1260,20 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun playAll(songs: List<Song>) = playSongs(songs, 0)
 
+    private suspend fun resolvePlayableSongs(songs: List<Song>): List<PlayableSong> {
+        val quality = settings.quality
+        val immerseType = settings.immerseType
+        val unblock = settings.unblockEnabled
+        val requestedAtMs = SystemClock.elapsedRealtime()
+        val urls = repository.streamUrls(songs.map { it.id }, quality, immerseType, unblock)
+        return songs.mapNotNull { song ->
+            val url = urls[song.id]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            PlayableSong.from(song, url).copy(
+                streamRequest = StreamRequest(song.id, quality, immerseType, unblock, requestedAtMs),
+            )
+        }
+    }
+
     private fun startPlayback(songs: List<Song>, startIndex: Int) {
         playbackRequest?.cancel()
         playbackRequest = viewModelScope.launch {
@@ -1266,15 +1284,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     failPlayback("播放服务未就绪，请稍后重试。")
                     return@launch
                 }
-                val urls = repository.streamUrls(
-                    songs.map { it.id },
-                    settings.quality,
-                    settings.immerseType,
-                    settings.unblockEnabled,
-                )
-                val playable = songs.mapNotNull { song ->
-                    urls[song.id]?.takeIf { it.isNotBlank() }?.let { PlayableSong.from(song, it) }
-                }
+                val playable = resolvePlayableSongs(songs)
                 if (playable.isEmpty()) {
                     failPlayback("暂时没有可用音源，这首歌可能需要会员或登录。")
                     return@launch
@@ -1390,7 +1400,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     mutablePlayer.update {
                         it.copy(playbackMode = PlaybackMode.Shuffle, shuffle = true, repeatMode = RepeatMode.All)
                     }
-                    notify("已切换为随机播放")
                     return
                 }
                 savedQueueBeforeHeartbeat = queue.toList()
@@ -1406,15 +1415,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         )
                         if (recs.isNotEmpty()) {
                             val newQueue = if (recs.any { it.id == current.id }) recs else listOf(current) + recs
-                            val urls = repository.streamUrls(
-                                newQueue.map { it.id },
-                                settings.quality,
-                                settings.immerseType,
-                                settings.unblockEnabled,
-                            )
-                            val playable = newQueue.mapNotNull { song ->
-                                urls[song.id]?.takeIf { it.isNotBlank() }?.let { PlayableSong.from(song, it) }
-                            }
+                            val playable = resolvePlayableSongs(newQueue)
                             if (playable.isNotEmpty()) {
                                 val engineIndex = playable.indexOfFirst { it.id == current.id }.coerceAtLeast(0)
                                 queue = newQueue
@@ -1430,7 +1431,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                                         queue = newQueue,
                                     )
                                 }
-                                notify("已开启心动模式")
                                 return@launch
                             }
                         }
@@ -1447,15 +1447,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     queue = saved
                     val current = mutablePlayer.value.song
                     viewModelScope.launch {
-                        val urls = repository.streamUrls(
-                            saved.map { it.id },
-                            settings.quality,
-                            settings.immerseType,
-                            settings.unblockEnabled,
-                        )
-                        val playable = saved.mapNotNull { song ->
-                            urls[song.id]?.takeIf { it.isNotBlank() }?.let { PlayableSong.from(song, it) }
-                        }
+                        val playable = resolvePlayableSongs(saved)
                         if (playable.isNotEmpty()) {
                             val idx = current?.let { c -> playable.indexOfFirst { it.id == c.id } }
                                 ?.takeIf { it >= 0 } ?: 0
@@ -1474,7 +1466,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         queue = queue,
                     )
                 }
-                notify("已切换为随机播放")
             }
             PlaybackMode.Shuffle -> {
                 currentPlaybackMode = PlaybackMode.SingleCycle
@@ -1487,7 +1478,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         repeatMode = RepeatMode.One,
                     )
                 }
-                notify("已切换为单曲循环")
             }
             PlaybackMode.SingleCycle -> {
                 currentPlaybackMode = PlaybackMode.Sequence
@@ -1500,7 +1490,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         repeatMode = RepeatMode.All,
                     )
                 }
-                notify("已切换为列表循环")
             }
         }
     }

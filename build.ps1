@@ -9,6 +9,9 @@
 .PARAMETER Type
     编译类型：'release' (默认), 'debug', 或 'all' (两者均编译)
 
+.PARAMETER Bump
+    将 versionCode 和 versionName 的补丁号各加 1，可简写为 -b
+
 .PARAMETER Clean
     在编译前执行 clean 清理操作
 
@@ -40,6 +43,8 @@ param (
     [ValidateSet('release', 'debug', 'all', IgnoreCase = $true)]
     [string]$Type = 'release',
 
+    [Alias('b')]
+    [switch]$Bump,
     [switch]$Clean,
     [switch]$Install,
     [switch]$Open
@@ -125,7 +130,11 @@ if (-not (Test-Path $gradlew)) {
     exit 1
 }
 
-& $gradlew $gradleTasks
+$gradleArgs = @($gradleTasks)
+if ($Bump) {
+    $gradleArgs += '-PbumpVersion'
+}
+& $gradlew @gradleArgs
 $exitCode = $LASTEXITCODE
 
 $stopwatch.Stop()

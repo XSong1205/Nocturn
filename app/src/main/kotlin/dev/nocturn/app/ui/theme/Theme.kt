@@ -1,115 +1,79 @@
 package dev.nocturn.app.ui.theme
 
 import android.app.Activity
-import android.content.Context
-import android.os.Build
+import android.app.WallpaperManager
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.ThemeMode
+import dev.nocturn.app.data.model.defaultColorEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Whether the expressive theme currently renders its dark palette. */
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 
-/** Whether Android 12+ (API 31) dynamic color (Material You / Monet) is available. */
-fun isDynamicColorSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+internal val LocalWallpaperSeed = staticCompositionLocalOf<Color?> { null }
 
-fun resolveColorScheme(
-    key: ColorSchemeKey,
-    dark: Boolean,
-    customSeed: Long,
-    dynamicVariant: DynamicVariant = DynamicVariant.Expressive,
-    context: Context,
-    isEditMode: Boolean = false,
-): ColorScheme = when (key) {
-    ColorSchemeKey.M3eDynamic -> {
-        val seed = if (isDynamicColorSupported() && !isEditMode) {
-            runCatching {
-                (if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary
-            }.getOrNull()
-        } else null
-        generateM3eDynamicColorScheme(seed ?: Color(0xFF4F378B), dark, dynamicVariant)
-    }
-    ColorSchemeKey.M3Dynamic -> {
-        val seed = if (isDynamicColorSupported() && !isEditMode) {
-            runCatching {
-                (if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary
-            }.getOrNull()
-        } else null
-        generateM3DynamicColorScheme(seed ?: Color(0xFF6750A4), dark, dynamicVariant)
-    }
-    ColorSchemeKey.Custom -> generateCustomColorScheme(Color(customSeed), dark, dynamicVariant)
-    ColorSchemeKey.M3eOfficial -> {
-        if (dynamicVariant == DynamicVariant.Expressive) {
-            if (dark) M3eDarkColors else M3eLightColors
-        } else {
-            generateM3eDynamicColorScheme(presetSeedColor(key), dark, dynamicVariant)
+@Composable
+private fun rememberWallpaperSeed(): Color? {
+    val context = LocalContext.current
+    if (LocalView.current.isInEditMode || !isDynamicColorSupported()) return null
+    var seed by remember(context) { mutableStateOf<Color?>(null) }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(context) {
+        val manager = context.getSystemService(WallpaperManager::class.java)
+        var receivedUpdate = false
+        val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
+            if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+                receivedUpdate = true
+                seed = colors?.primaryColor?.toArgb()?.let(::Color)
+            }
+        }
+        val registered = runCatching {
+            manager?.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+            manager != null
+        }.getOrDefault(false)
+        val initialRead = scope.launch {
+            val initialSeed = withContext(Dispatchers.IO) { readWallpaperSeed(context) }
+            if (!receivedUpdate) seed = initialSeed
+        }
+        onDispose {
+            initialRead.cancel()
+            if (registered) manager?.removeOnColorsChangedListener(listener)
         }
     }
-    ColorSchemeKey.M3Baseline -> {
-        if (dynamicVariant == DynamicVariant.TonalSpot || dynamicVariant == DynamicVariant.Expressive) {
-            if (dark) M3BaselineDarkColors else M3BaselineLightColors
-        } else {
-            generateM3DynamicColorScheme(presetSeedColor(key), dark, dynamicVariant)
-        }
-    }
-    ColorSchemeKey.Amber -> {
-        if (dynamicVariant == DynamicVariant.Expressive) {
-            if (dark) AmberDarkColors else AmberLightColors
-        } else {
-            generateM3eDynamicColorScheme(presetSeedColor(key), dark, dynamicVariant)
-        }
-    }
-    ColorSchemeKey.Ocean -> {
-        if (dynamicVariant == DynamicVariant.Expressive) {
-            if (dark) OceanDarkColors else OceanLightColors
-        } else {
-            generateM3eDynamicColorScheme(presetSeedColor(key), dark, dynamicVariant)
-        }
-    }
-    ColorSchemeKey.Mint -> {
-        if (dynamicVariant == DynamicVariant.Expressive) {
-            if (dark) MintDarkColors else MintLightColors
-        } else {
-            generateM3eDynamicColorScheme(presetSeedColor(key), dark, dynamicVariant)
-        }
-    }
-    ColorSchemeKey.Rose -> {
-        if (dynamicVariant == DynamicVariant.Expressive) {
-            if (dark) RoseDarkColors else RoseLightColors
-        } else {
-            generateM3eDynamicColorScheme(presetSeedColor(key), dark, dynamicVariant)
-        }
-    }
-    ColorSchemeKey.NocturnClassic -> {
-        if (dynamicVariant == DynamicVariant.Expressive) {
-            if (dark) NocturnDarkColors else NocturnLightColors
-        } else {
-            generateM3eDynamicColorScheme(presetSeedColor(key), dark, dynamicVariant)
-        }
-    }
+    return seed
 }
 
 @Composable
 fun NocturnTheme(
     themeMode: ThemeMode = ThemeMode.System,
-    colorSchemeKey: ColorSchemeKey = ColorSchemeKey.M3eDynamic,
+    colorSchemeKey: ColorSchemeKey = ColorEngine.Default.wallpaperScheme,
     customSeedColor: Long = 0xFF6750A4L,
-    dynamicVariant: DynamicVariant = DynamicVariant.Expressive,
+    colorEngine: ColorEngine = colorSchemeKey.defaultColorEngine,
+    dynamicVariant: DynamicVariant = colorEngine.defaultVariant,
     dynamicColor: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
@@ -129,22 +93,17 @@ fun NocturnTheme(
             }
         }
     }
-    val context = LocalContext.current
-    val effectiveKey = when {
-        dynamicColor != null -> if (dynamicColor) ColorSchemeKey.M3eDynamic else ColorSchemeKey.NocturnClassic
-        else -> colorSchemeKey
+    val effectiveKey = when (dynamicColor) {
+        true -> colorEngine.wallpaperScheme
+        false -> ColorSchemeKey.NocturnClassic
+        null -> colorSchemeKey
+    }
+    val wallpaperSeed = rememberWallpaperSeed()
+    val colors = remember(effectiveKey, dark, customSeedColor, colorEngine, dynamicVariant, wallpaperSeed) {
+        resolveColorScheme(effectiveKey, dark, customSeedColor, colorEngine, dynamicVariant, wallpaperSeed)
     }
 
-    val colors = resolveColorScheme(
-        key = effectiveKey,
-        dark = dark,
-        customSeed = customSeedColor,
-        dynamicVariant = dynamicVariant,
-        context = context,
-        isEditMode = view.isInEditMode,
-    )
-
-    CompositionLocalProvider(LocalIsDarkTheme provides dark) {
+    CompositionLocalProvider(LocalIsDarkTheme provides dark, LocalWallpaperSeed provides wallpaperSeed) {
         MaterialExpressiveTheme(
             colorScheme = colors,
             motionScheme = MotionScheme.expressive(),

@@ -19,12 +19,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,8 +47,6 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -64,6 +65,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,12 +80,14 @@ import dev.nocturn.app.ui.adaptive.LocalWindowWidthClass
 import dev.nocturn.app.ui.adaptive.WindowWidthClass
 import dev.nocturn.app.ui.adaptive.shouldUseDesktopUi
 import dev.nocturn.app.ui.adaptive.windowWidthClassOf
+import dev.nocturn.app.ui.desktop.DesktopPlayerBarHeight
 import dev.nocturn.app.ui.desktop.DesktopScaffold
 import dev.nocturn.app.ui.components.FreeListenDialog
 import dev.nocturn.app.ui.components.GlassMaterials
 import dev.nocturn.app.ui.components.LocalBottomChromePadding
 import dev.nocturn.app.ui.components.LocalHapticsEnabled
 import dev.nocturn.app.ui.components.LocalShellBackdrop
+import dev.nocturn.app.ui.components.NocturnSnackbarHost
 import dev.nocturn.app.ui.components.blurAvailable
 import dev.nocturn.app.ui.components.glass
 import dev.nocturn.app.ui.components.rememberHaptics
@@ -135,18 +140,11 @@ fun NocturnApp(model: NocturnViewModel) {
     val searchBackActive by remember {
         derivedStateOf { searchState.value.let { it.expanded || it.submittedKeyword != null } }
     }
-    val snackbarHostState = remember { SnackbarHostState() }
-    var currentBottomPadding by remember { mutableStateOf(0.dp) }
+    var compactChromeHeight by remember { mutableStateOf(0.dp) }
+    var wideChromeHeight by remember { mutableStateOf(0.dp) }
     val playerSheet = rememberPlayerSheetState()
     val routedContent: @Composable (Screen) -> Unit = remember(model) {
         { screen -> ScreenContent(screen = screen, model = model) }
-    }
-
-    LaunchedEffect(model) {
-        model.messages.collect { message ->
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(message)
-        }
     }
 
     // Search keeps its own two-level back (close the expanded bar, then clear the results) so a
@@ -163,6 +161,7 @@ fun NocturnApp(model: NocturnViewModel) {
         themeMode = library.themeMode,
         colorSchemeKey = library.colorSchemeKey,
         customSeedColor = library.customSeedColor,
+        colorEngine = library.colorEngine,
         dynamicVariant = library.dynamicVariant,
     ) {
         // Routed pages are recorded once into a layer; the floating chrome blurs that capture.
@@ -183,6 +182,7 @@ fun NocturnApp(model: NocturnViewModel) {
                 val isWide = widthClass.isAtLeastMedium
                 val platform = LocalAppPlatform.current
                 val desktopUi = LocalDesktopUiEnabled.current ?: shouldUseDesktopUi(platform, widthClass)
+                val density = LocalDensity.current
                 CompositionLocalProvider(LocalWindowWidthClass provides widthClass) {
                     PlayerNavigationHost(
                         visible = playerVisible,
@@ -258,7 +258,6 @@ fun NocturnApp(model: NocturnViewModel) {
                                         val miniPlayer by model.miniPlayer.collectAsStateWithLifecycle()
                                         val hasSong = miniPlayer.song != null
                                         val bottomPadding = if (hasSong) 92.dp else (WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)
-                                        currentBottomPadding = bottomPadding
 
                                         CompositionLocalProvider(
                                             LocalBottomChromePadding provides bottomPadding,
@@ -272,15 +271,16 @@ fun NocturnApp(model: NocturnViewModel) {
                                             )
                                         }
 
-                                        if (hasSong) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .align(Alignment.BottomCenter)
-                                                    .padding(horizontal = 24.dp, vertical = 12.dp)
-                                                    .windowInsetsPadding(WindowInsets.navigationBars),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .align(Alignment.BottomCenter)
+                                                .onSizeChanged { wideChromeHeight = with(density) { it.height.toDp() } }
+                                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                                .then(if (hasSong) Modifier.padding(horizontal = 24.dp, vertical = 12.dp) else Modifier),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (hasSong) {
                                                 MiniPlayer(
                                                     state = miniPlayer,
                                                     modifier = Modifier
@@ -326,7 +326,7 @@ fun NocturnApp(model: NocturnViewModel) {
                                 ) { innerPadding ->
                                     // Screens draw edge-to-edge behind the floating chrome; scroll containers read
                                     // the chrome height from LocalBottomChromePadding for their content padding.
-                                    currentBottomPadding = innerPadding.calculateBottomPadding()
+                                    compactChromeHeight = innerPadding.calculateBottomPadding()
                                     CompositionLocalProvider(
                                         LocalBottomChromePadding provides innerPadding.calculateBottomPadding(),
                                     ) {
@@ -356,7 +356,7 @@ fun NocturnApp(model: NocturnViewModel) {
                             onCyclePlaybackMode = model::cyclePlaybackMode,
                             onQueueSongClick = model::playQueueIndex,
                             sheetDrag = playerSheet,
-                            artworkColorSchemeKey = library.colorSchemeKey,
+                            artworkColorEngine = library.colorEngine,
                             artworkDynamicVariant = library.dynamicVariant,
                         )
                     },
@@ -369,17 +369,27 @@ fun NocturnApp(model: NocturnViewModel) {
                     onSendCode = model::sendLoginCode,
                     onSubmitPhone = model::submitPhoneLogin,
                 )
-                SnackbarHost(
-                    hostState = snackbarHostState,
+                val safeBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+                val snackbarBottom = when {
+                    desktopUi -> maxOf(safeBottom, DesktopPlayerBarHeight)
+                    isWide -> maxOf(safeBottom, wideChromeHeight)
+                    else -> maxOf(safeBottom, compactChromeHeight)
+                }
+                NocturnSnackbarHost(
+                    messages = model.messages,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(
-                            bottom = if (playerVisible) {
-                                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 84.dp
+                        .align(if (playerVisible) Alignment.TopCenter else Alignment.BottomCenter)
+                        .then(
+                            if (playerVisible) {
+                                // Leave the player header and the bottom playback controls reachable.
+                                Modifier
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                                    .padding(top = 64.dp)
                             } else {
-                                currentBottomPadding
+                                Modifier.padding(bottom = snackbarBottom)
                             },
-                        ),
+                        )
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
                 )
                 val showFreeListenDialog by model.showFreeListenDialog.collectAsStateWithLifecycle()
                 val freeListenRights by model.freeListenRights.collectAsStateWithLifecycle()
@@ -618,6 +628,7 @@ private fun SettingsAppearanceRoute(model: NocturnViewModel) {
         onBack = { model.back() },
         onThemeModeChange = model::setThemeMode,
         onColorSchemeChange = model::setColorScheme,
+        onColorEngineChange = model::setColorEngine,
         onDynamicVariantChange = model::setDynamicVariant,
         onResetColorScheme = model::resetColorScheme,
         onDynamicColorChange = model::setDynamicColor,

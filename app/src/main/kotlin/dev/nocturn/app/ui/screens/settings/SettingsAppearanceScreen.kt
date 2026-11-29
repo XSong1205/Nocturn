@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,12 +36,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -63,7 +65,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,12 +74,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.data.model.description
 import dev.nocturn.app.data.model.displayName
-import dev.nocturn.app.data.model.isDynamic
 import dev.nocturn.app.ui.components.BarBackButton
 import dev.nocturn.app.ui.components.BarTitle
 import dev.nocturn.app.ui.components.GlassScaffold
@@ -91,8 +92,8 @@ import dev.nocturn.app.ui.components.scrolledPast
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.state.SettingsUiState
 import dev.nocturn.app.ui.theme.LocalIsDarkTheme
+import dev.nocturn.app.ui.theme.LocalWallpaperSeed
 import dev.nocturn.app.ui.theme.NocturnTheme
-import dev.nocturn.app.ui.theme.isDynamicColorSupported
 import dev.nocturn.app.ui.theme.resolvePalettePreview
 
 /**
@@ -107,6 +108,7 @@ fun SettingsAppearanceScreen(
     onBack: () -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit = {},
     onColorSchemeChange: (ColorSchemeKey, Long?) -> Unit = { _, _ -> },
+    onColorEngineChange: (ColorEngine) -> Unit = {},
     onDynamicVariantChange: (DynamicVariant) -> Unit = {},
     onResetColorScheme: () -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit = {},
@@ -116,7 +118,9 @@ fun SettingsAppearanceScreen(
     val haptics = rememberHaptics()
     val switchHaptics = rememberUnfilteredHaptics()
     val dark = LocalIsDarkTheme.current
-    val context = LocalContext.current
+    val wallpaperSeed = LocalWallpaperSeed.current
+    val engine = state.colorEngine
+    val variant = engine.resolve(state.dynamicVariant)
 
     var showVariantDialog by remember { mutableStateOf(false) }
     var showCustomColorDialog by remember { mutableStateOf(false) }
@@ -180,6 +184,46 @@ fun SettingsAppearanceScreen(
                     }
                 }
 
+                item(key = "color-engine") {
+                    Spacer(Modifier.height(24.dp))
+                    SectionHeader(
+                        title = "取色引擎",
+                        subtitle = "用于壁纸取色与自定义种子色。每个引擎分别保存取色风格。",
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .selectableGroup(),
+                    ) {
+                        ColorEngine.entries.forEach { choice ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .selectable(
+                                        selected = choice == engine,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            if (choice != engine) {
+                                                haptics.step()
+                                                onColorEngineChange(choice)
+                                            }
+                                        },
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("settings-color-engine-${choice.name.lowercase()}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = choice == engine, onClick = null)
+                                Spacer(Modifier.width(12.dp))
+                                Text(choice.label, style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                }
+
                 // ---------------------------------------------------------------------------------
                 // Theme Colors (主题色彩) Card
                 // ---------------------------------------------------------------------------------
@@ -197,28 +241,27 @@ fun SettingsAppearanceScreen(
                                 .fillMaxWidth()
                                 .padding(20.dp),
                         ) {
-                            // Header row: [Palette Icon + "主题色彩"] ... ["内容主题" Chip] [Reset Button]
-                            Row(
+                            // Color controls can wrap on narrow windows or at larger font sizes.
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Palette,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = "主题色彩",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Palette,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = "主题色彩",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
 
-                                Spacer(Modifier.weight(1f))
-
-                                // Content Theme / Dynamic Variant Chip
                                 FilledTonalButton(
                                     onClick = {
                                         haptics.step()
@@ -227,19 +270,16 @@ fun SettingsAppearanceScreen(
                                     shape = CircleShape,
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                     modifier = Modifier
-                                        .height(36.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("settings-dynamic-variant-chip"),
                                 ) {
                                     Text(
-                                        text = state.dynamicVariant.displayName(),
+                                        text = variant.displayName(),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Medium,
                                     )
                                 }
 
-                                Spacer(Modifier.width(8.dp))
-
-                                // Reset Button
                                 FilledTonalIconButton(
                                     onClick = {
                                         haptics.toggle(true)
@@ -247,7 +287,7 @@ fun SettingsAppearanceScreen(
                                     },
                                     shape = CircleShape,
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(48.dp)
                                         .testTag("settings-reset-colors"),
                                 ) {
                                     Icon(
@@ -262,8 +302,7 @@ fun SettingsAppearanceScreen(
 
                             // Grid of Color Palette Swatches
                             val paletteKeys = listOf(
-                                ColorSchemeKey.M3eDynamic,
-                                ColorSchemeKey.M3Dynamic,
+                                engine.wallpaperScheme,
                                 ColorSchemeKey.M3eOfficial,
                                 ColorSchemeKey.M3Baseline,
                                 ColorSchemeKey.Amber,
@@ -280,13 +319,9 @@ fun SettingsAppearanceScreen(
                             ) {
                                 paletteKeys.forEach { key ->
                                     val isSelected = state.colorSchemeKey == key
-                                    val previewColors = resolvePalettePreview(
-                                        key = key,
-                                        customSeed = state.customSeedColor,
-                                        dark = dark,
-                                        context = context,
-                                        dynamicVariant = state.dynamicVariant,
-                                    )
+                                    val previewColors = remember(key, dark, engine, variant, wallpaperSeed) {
+                                        resolvePalettePreview(key, state.customSeedColor, dark, engine, variant, wallpaperSeed)
+                                    }
 
                                     ColorPaletteSwatch(
                                         preview = previewColors,
@@ -307,13 +342,9 @@ fun SettingsAppearanceScreen(
                                 // Custom Color "+" Swatch Button
                                 val isCustomSelected = state.colorSchemeKey == ColorSchemeKey.Custom
                                 if (isCustomSelected) {
-                                    val customPreview = resolvePalettePreview(
-                                        key = ColorSchemeKey.Custom,
-                                        customSeed = state.customSeedColor,
-                                        dark = dark,
-                                        context = context,
-                                        dynamicVariant = state.dynamicVariant,
-                                    )
+                                    val customPreview = remember(state.customSeedColor, dark, engine, variant) {
+                                        resolvePalettePreview(ColorSchemeKey.Custom, state.customSeedColor, dark, engine, variant, null)
+                                    }
                                     ColorPaletteSwatch(
                                         preview = customPreview,
                                         isSelected = true,
@@ -336,90 +367,46 @@ fun SettingsAppearanceScreen(
 
                             Spacer(Modifier.height(18.dp))
 
-                            // Quick Dynamic Color Toggle (Ensuring testTag compatibility)
+                            // Switch and label share one accessibility action.
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(MaterialTheme.shapes.medium)
-                                    .clickable {
-                                        val next = !state.dynamicColor
-                                        switchHaptics.toggle(next)
-                                        onDynamicColorChange(next)
-                                    }
+                                    .toggleable(
+                                        value = state.dynamicColor,
+                                        role = Role.Switch,
+                                        onValueChange = { enabled ->
+                                            switchHaptics.toggle(enabled)
+                                            onDynamicColorChange(enabled)
+                                        },
+                                    )
+                                    .testTag("settings-dynamic-color-switch")
                                     .padding(vertical = 8.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "动态取色优先",
+                                        text = "使用壁纸取色",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = if (isDynamicColorSupported()) {
-                                            "当前已启用 Material You 壁纸动态色调提取"
-                                        } else {
-                                            "当前系统暂不支持壁纸提取（需 Android 12+）"
-                                        },
+                                        text = if (wallpaperSeed != null) "根据当前系统壁纸生成主题色" else "暂时无法读取壁纸色，使用默认种子色",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Switch(
-                                    checked = state.dynamicColor && isDynamicColorSupported(),
-                                    onCheckedChange = { enabled ->
-                                        switchHaptics.toggle(enabled)
-                                        onDynamicColorChange(enabled)
-                                    },
-                                    enabled = isDynamicColorSupported(),
-                                    modifier = Modifier.testTag("settings-dynamic-color-switch"),
+                                    checked = state.dynamicColor,
+                                    onCheckedChange = null,
                                 )
                             }
                         }
                     }
                 }
 
-                // ---------------------------------------------------------------------------------
-                // Material 3 Expressive Info Card
-                // ---------------------------------------------------------------------------------
-                item(key = "expressive-info") {
-                    Spacer(Modifier.height(20.dp))
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Icon(
-                                Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Material 3 Expressive",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "采用 Android 官方最新版 Material 3 Expressive 配色哲学，高饱和度与富有张力的对比层次，结合无渐变纯净底色与通透磨砂玻璃，提供自然、生动的视觉与触控体验。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -434,39 +421,42 @@ fun SettingsAppearanceScreen(
                 Text(text = "选择取色风格", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             },
             text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    DynamicVariant.entries.forEach { variant ->
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup(),
+                ) {
+                    engine.variants.forEach { choice ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(MaterialTheme.shapes.small)
                                 .selectable(
-                                    selected = state.dynamicVariant == variant,
+                                    selected = variant == choice,
                                     role = Role.RadioButton,
                                     onClick = {
                                         haptics.step()
-                                        onDynamicVariantChange(variant)
+                                        onDynamicVariantChange(choice)
                                         showVariantDialog = false
                                     },
                                 )
                                 .padding(vertical = 10.dp, horizontal = 4.dp)
-                                .testTag("settings-variant-${variant.name.lowercase()}"),
+                                .testTag("settings-variant-${choice.name.lowercase()}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
-                                selected = state.dynamicVariant == variant,
+                                selected = variant == choice,
                                 onClick = null,
                             )
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = variant.displayName(),
+                                    text = choice.displayName(),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = variant.description(),
+                                    text = choice.description(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -489,6 +479,8 @@ fun SettingsAppearanceScreen(
     if (showCustomColorDialog) {
         CustomSeedColorDialog(
             initialColor = Color(state.customSeedColor),
+            engine = engine,
+            variant = variant,
             onDismiss = { showCustomColorDialog = false },
             onConfirm = { chosenColor ->
                 onColorSchemeChange(ColorSchemeKey.Custom, chosenColor.toArgb().toLong() and 0xFFFFFFFFL)
@@ -651,12 +643,16 @@ fun CustomSeedColorDialog(
     initialColor: Color,
     onDismiss: () -> Unit,
     onConfirm: (Color) -> Unit,
+    engine: ColorEngine,
+    variant: DynamicVariant,
 ) {
     CustomSeedColorContent(
         initialColor = initialColor,
         onDismiss = onDismiss,
         onConfirm = onConfirm,
         asDialog = true,
+        engine = engine,
+        variant = variant,
     )
 }
 
@@ -666,6 +662,8 @@ fun CustomSeedColorContent(
     onDismiss: () -> Unit,
     onConfirm: (Color) -> Unit,
     asDialog: Boolean = false,
+    engine: ColorEngine = ColorEngine.Default,
+    variant: DynamicVariant = engine.defaultVariant,
 ) {
     val presetSeeds = listOf(
         Color(0xFFE53935), // Red
@@ -688,10 +686,15 @@ fun CustomSeedColorContent(
         mutableStateOf(String.format("%06X", 0xFFFFFF and argb))
     }
 
+    val dark = LocalIsDarkTheme.current
+    val preview = remember(selectedColor, dark, engine, variant) {
+        resolvePalettePreview(ColorSchemeKey.Custom, selectedColor.toArgb().toLong(), dark, engine, variant, null)
+    }
+
     val bodyContent = @Composable {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Text(
-                text = "选择预设种子色彩或输入 HEX 颜色代码：",
+                text = "选择预设种子色彩或输入 HEX 颜色代码",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -768,6 +771,19 @@ fun CustomSeedColorContent(
                     keyboardActions = KeyboardActions(onDone = { onConfirm(selectedColor) }),
                     modifier = Modifier.weight(1f),
                 )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("应用后预览", style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(32.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+                    .testTag("settings-custom-color-preview"),
+            ) {
+                for (roleColor in listOf(preview.primary, preview.secondary, preview.tertiary, preview.surface)) {
+                    Box(Modifier.weight(1f).fillMaxHeight().background(roleColor))
+                }
             }
         }
     }

@@ -6,47 +6,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.scale
 import com.materialkolor.hct.Hct
-import com.materialkolor.dynamiccolor.ColorSpec.SpecVersion
-import com.materialkolor.dynamiccolor.DynamicScheme
-import com.materialkolor.scheme.SchemeContent
-import com.materialkolor.scheme.SchemeExpressive
-import com.materialkolor.scheme.SchemeFruitSalad
-import com.materialkolor.scheme.SchemeMonochrome
-import com.materialkolor.scheme.SchemeTonalSpot
-import com.materialkolor.scheme.SchemeVibrant
 import com.materialkolor.score.Score
 import com.materialkolor.utils.ColorUtils
-import dev.nocturn.app.data.model.ColorSchemeKey
+import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.DynamicVariant
 import kotlin.math.roundToInt
 
 /**
  * One tinted surface from an MCU scheme, using the artwork as its seed and the app's
- * selected generation style. Standard M3 defaults to Tonal Spot; M3E defaults to Expressive.
+ * selected generation style. The tint only applies to the player surface.
  */
 internal fun derivePlayerBackgroundColor(
     seedColor: Color,
     dark: Boolean,
-    colorSchemeKey: ColorSchemeKey = ColorSchemeKey.M3eDynamic,
-    variant: DynamicVariant = DynamicVariant.Expressive,
+    engine: ColorEngine = ColorEngine.Default,
+    variant: DynamicVariant = engine.defaultVariant,
 ): Color {
     val source = Hct.fromInt(seedColor.toArgb())
-    val standard = colorSchemeKey == ColorSchemeKey.M3Dynamic || colorSchemeKey == ColorSchemeKey.M3Baseline
-    val selected = when {
-        source.chroma < 5.0 -> DynamicVariant.Monochrome
-        standard && variant == DynamicVariant.Expressive -> DynamicVariant.TonalSpot
-        else -> variant
+    if (source.chroma < 5.0 || engine.resolve(variant) == DynamicVariant.Monochrome) {
+        // Keep an achromatic cover neutral even in the 2025 engine, which has no monochrome variant.
+        return Color(Hct.from(source.hue, 0.0, if (dark) 6.0 else 98.0).toInt())
     }
-    val spec = if (standard) SpecVersion.SPEC_2021 else SpecVersion.SPEC_2025
-    val scheme: DynamicScheme = when (selected) {
-        DynamicVariant.Expressive -> SchemeExpressive(source, dark, 0.0, spec)
-        DynamicVariant.Content -> SchemeContent(source, dark, 0.0, spec)
-        DynamicVariant.TonalSpot -> SchemeTonalSpot(source, dark, 0.0, spec)
-        DynamicVariant.Vibrant -> SchemeVibrant(source, dark, 0.0, spec)
-        DynamicVariant.FruitSalad -> SchemeFruitSalad(source, dark, 0.0, spec)
-        DynamicVariant.Monochrome -> SchemeMonochrome(source, dark, 0.0, spec)
-    }
-    if (selected == DynamicVariant.Monochrome) return Color(scheme.surface)
+    val scheme = createMonetScheme(source, dark, engine, variant)
 
     // Add chroma to the scheme's neutral palette. Move slightly away from white and black so the
     // tint is visible in both themes, while keeping a surface tone for the player text.

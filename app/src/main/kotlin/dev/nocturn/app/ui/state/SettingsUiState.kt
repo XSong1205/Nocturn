@@ -1,5 +1,6 @@
 package dev.nocturn.app.ui.state
 
+import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.ThemeMode
@@ -14,9 +15,10 @@ data class SettingsUiState(
     val immerseType: ImmerseType = ImmerseType.C51,
     val unblockEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.System,
-    val colorSchemeKey: ColorSchemeKey = ColorSchemeKey.M3eDynamic,
+    val colorSchemeKey: ColorSchemeKey = ColorEngine.Default.wallpaperScheme,
     val customSeedColor: Long = 0xFF6750A4L,
-    val dynamicVariant: DynamicVariant = DynamicVariant.Expressive,
+    val colorEngine: ColorEngine = ColorEngine.Default,
+    val dynamicVariant: DynamicVariant = colorEngine.defaultVariant,
     val dynamicColor: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val lyriconEnabled: Boolean = true,

@@ -66,6 +66,8 @@ import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.util.formatDuration
 
+internal val DesktopPlayerBarHeight = 84.dp
+
 /**
  * Docked persistent player bar for desktop / PC / expanded windows.
  *
@@ -99,7 +101,7 @@ fun DesktopPlayerBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(84.dp)
+            .height(DesktopPlayerBarHeight)
             .testTag("desktop-player-bar"),
         color = MaterialTheme.colorScheme.surfaceContainer,
         tonalElevation = 3.dp,

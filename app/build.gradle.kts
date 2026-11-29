@@ -15,7 +15,7 @@ abstract class IncrementAppVersion : DefaultTask() {
     abstract val snapshotFile: RegularFileProperty
 
     @get:Input
-    abstract val ciEnabled: Property<Boolean>
+    abstract val bumpEnabled: Property<Boolean>
 
     init {
         outputs.upToDateWhen { false }
@@ -30,8 +30,8 @@ abstract class IncrementAppVersion : DefaultTask() {
                 val bytes = ByteArray(file.length().toInt())
                 file.readFully(bytes)
                 val version = Properties().apply { bytes.inputStream().use { load(it) } }
-                val isCi = ciEnabled.get()
-                val code = if (isCi) {
+                val shouldBump = bumpEnabled.get()
+                val code = if (!shouldBump) {
                     version.getProperty("versionCode").toInt()
                 } else {
                     Math.addExact(version.getProperty("versionCode").toInt(), 1)
@@ -39,13 +39,13 @@ abstract class IncrementAppVersion : DefaultTask() {
                 require(code <= 2_100_000_000) { "Android versionCode limit exceeded" }
                 val parts = version.getProperty("versionName").split('.').map { it.toInt() }
                 require(parts.size == 3 && parts.all { it >= 0 }) { "Expected major.minor.patch versionName" }
-                val name = if (isCi) {
+                val name = if (!shouldBump) {
                     version.getProperty("versionName")
                 } else {
                     "${parts[0]}.${parts[1]}.${Math.addExact(parts[2], 1)}"
                 }
                 val content = "versionCode=$code\nversionName=$name\n"
-                if (!isCi) {
+                if (shouldBump) {
                     file.seek(0)
                     file.write(content.toByteArray(Charsets.UTF_8))
                     file.setLength(file.filePointer)
@@ -54,7 +54,7 @@ abstract class IncrementAppVersion : DefaultTask() {
                     parentFile.mkdirs()
                     writeText(content)
                 }
-                logger.lifecycle("App version${if (isCi) " (CI/noIncrement)" else ""}: $name ($code)")
+                logger.lifecycle("App version${if (!shouldBump) " (unchanged)" else ""}: $name ($code)")
             }
         }
     }
@@ -63,7 +63,11 @@ abstract class IncrementAppVersion : DefaultTask() {
 val incrementAppVersion = tasks.register<IncrementAppVersion>("incrementAppVersion") {
     versionFile.set(layout.projectDirectory.file("version.properties"))
     snapshotFile.set(layout.buildDirectory.file("generated/app-version/version.properties"))
-    ciEnabled.set(providers.environmentVariable("CI").isPresent.or(providers.gradleProperty("noIncrement").isPresent))
+    bumpEnabled.set(
+        providers.gradleProperty("bumpVersion").isPresent &&
+            !providers.environmentVariable("CI").isPresent &&
+            !providers.gradleProperty("noIncrement").isPresent
+    )
 }
 
 androidComponents {
@@ -178,7 +182,7 @@ dependencies {
     implementation("androidx.navigation3:navigation3-ui:1.2.2")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
-    implementation("com.mocharealm.accompanist:lyrics-ui:2.0.0-rc.3")
+    implementation(project(":lyrics-ui"))
     implementation("com.mocharealm.accompanist:lyrics-core:0.5.0")
     implementation("io.github.proify.lyricon:provider:0.1.70")
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")

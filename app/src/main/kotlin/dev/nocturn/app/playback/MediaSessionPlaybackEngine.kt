@@ -68,6 +68,10 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
             publishSnapshot(player)
         }
 
+        override fun onPlayerErrorChanged(error: PlaybackException?) {
+            if (error == null) mutableSnapshot.update { it.copy(error = null) }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             mutableSnapshot.update {
                 it.copy(

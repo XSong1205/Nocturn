@@ -1,15 +1,21 @@
 package dev.nocturn.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -20,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.LyricLine
 import dev.nocturn.app.data.model.LyricWord
 import dev.nocturn.app.data.model.Lyrics
@@ -101,6 +108,54 @@ class LyricsViewTest {
     }
 
     @Test
+    fun fullscreenLyricsKeepLongLinesAndTranslationReadableWithAnInset() {
+        val lyrics = Lyrics(listOf(LyricLine(
+            startMs = 0,
+            text = "Tonight I do it all for love, I do it all for love",
+            translation = "今夜为了爱 我会全力以赴",
+        )))
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    LyricsView(lyrics, 1_500, false, durationMs = 10_000)
+                }
+            }
+        }
+        waitForLyricRow(compose, 0)
+
+        val image = compose.onNodeWithTag("player-lyrics-list").captureToImage().toPixelMap()
+        val brightGlyphStarts = mutableListOf<Int>()
+        val brightestGlyphs = mutableListOf<Float>()
+        var previousRowHasGlyphs = false
+        for (y in 0 until image.height) {
+            // 0.175 is 4.5:1 against the controlled black background.
+            var firstBrightPixel: Int? = null
+            var brightest = 0f
+            for (x in 0 until image.width) {
+                val luminance = image[x, y].luminance()
+                if (luminance >= 0.175f && firstBrightPixel == null) firstBrightPixel = x
+                brightest = maxOf(brightest, luminance)
+            }
+            if (firstBrightPixel != null && !previousRowHasGlyphs) {
+                brightGlyphStarts.add(firstBrightPixel)
+                brightestGlyphs.add(brightest)
+            } else if (firstBrightPixel != null) {
+                val last = brightGlyphStarts.lastIndex
+                brightGlyphStarts[last] = minOf(brightGlyphStarts[last], firstBrightPixel)
+                brightestGlyphs[last] = maxOf(brightestGlyphs[last], brightest)
+            }
+            previousRowHasGlyphs = firstBrightPixel != null
+        }
+        assertEquals("two lines of lyrics and one line of translation", 3, brightGlyphStarts.size)
+        assertTrue("the original should be emphasized over the translation: $brightestGlyphs",
+            brightestGlyphs.take(2).all { it > brightestGlyphs.last() })
+        val inset = with(compose.density) { 16.dp.roundToPx() }
+        val tolerance = with(compose.density) { 4.dp.roundToPx() }
+        assertTrue("original and translation should share an inset from the pane edge: $brightGlyphStarts",
+            brightGlyphStarts.all { it in inset..(inset + tolerance) })
+    }
+
+    @Test
     fun manualBrowsingOffersImmediateReturnToPlayback() {
         compose.setContent {
             NocturnTheme(themeMode = ThemeMode.Dark) {
@@ -176,7 +231,7 @@ class LyricsViewTest {
         val settled = compose.onNode(lyricRow(5), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("line should move upwards", initialTop > settled.top)
         assertTrue("line should carry towards its anchor over time", carriedTop > settled.top + 1f)
-        assertEquals(list.top + list.height * 0.38f, settled.top, 2f)
+        assertEquals(list.top + list.height * 0.13f, settled.top, 2f)
     }
 
     @Test

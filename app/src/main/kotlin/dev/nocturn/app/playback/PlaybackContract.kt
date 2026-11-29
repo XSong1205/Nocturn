@@ -14,6 +14,7 @@ data class PlayableSong(
     val coverUrl: String?,
     val durationMs: Long,
     val url: String,
+    val streamRequest: StreamRequest? = null,
 ) {
     companion object {
         fun from(song: Song, url: String) = PlayableSong(

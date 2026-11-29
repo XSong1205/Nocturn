@@ -31,15 +31,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.nocturn.app.data.model.LyricLine
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.ui.components.rememberHaptics
@@ -55,6 +55,8 @@ internal fun LegacyLyricsView(
     onLineClick: ((LyricLine) -> Unit)?,
     showTranslation: Boolean,
     showRomanization: Boolean,
+    mainStyle: TextStyle,
+    captionStyle: TextStyle,
 ) {
     val activeIndex by remember(lyrics, position) {
         derivedStateOf { lyrics.indexAt(position.intValue.toLong()) }
@@ -90,7 +92,9 @@ internal fun LegacyLyricsView(
                 val onClick = onLineClick?.let { seek ->
                     { haptics.confirm(); seek(line); browsing = false }
                 }
-                LegacyLyricsRow(line, active, position, onClick, showTranslation, showRomanization)
+                LegacyLyricsRow(
+                    line, active, position, onClick, showTranslation, showRomanization, mainStyle, captionStyle,
+                )
             }
         }
         if (browsing) {
@@ -122,6 +126,8 @@ private fun LegacyLyricsRow(
     onClick: (() -> Unit)?,
     showTranslation: Boolean,
     showRomanization: Boolean,
+    mainStyle: TextStyle,
+    captionStyle: TextStyle,
 ) {
     val colors = MaterialTheme.colorScheme
     val words = remember(line) { line.words.takeIf { words ->
@@ -141,7 +147,9 @@ private fun LegacyLyricsRow(
             }
         }
     }
-    val action = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    val action = if (onClick != null) {
+        Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick)
+    } else Modifier
     Column(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .semantics { selected = active }.then(action).padding(vertical = 6.dp),
@@ -150,14 +158,13 @@ private fun LegacyLyricsRow(
         Text(
             text = mainText,
             color = if (active && words.isEmpty()) colors.primary else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 36.sp),
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            style = mainStyle,
         )
         if (showTranslation) line.translation?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+            Text(it, style = captionStyle, modifier = Modifier.padding(top = 5.dp))
         }
         if (showRomanization) line.romanization?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Text(it, style = captionStyle, modifier = Modifier.padding(top = 5.dp))
         }
     }
 }

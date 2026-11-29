@@ -5,7 +5,9 @@ import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -38,7 +40,15 @@ class PlaybackService : MediaSessionService() {
             },
         )
 
+        val container = (application as NocturnApplication).container
+        val upstreamFactory = DefaultDataSource.Factory(this)
+        val streamFactory = RefreshingStreamDataSource.Factory(upstreamFactory) { request ->
+            container.repository.streamUrls(
+                listOf(request.songId), request.quality, request.immerseType, request.unblock,
+            )[request.songId]
+        }
         val exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(streamFactory))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -62,10 +72,10 @@ class PlaybackService : MediaSessionService() {
             contentIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        mediaSession = MediaSession.Builder(this, exoPlayer)
+        mediaSession = MediaSession.Builder(this, QueueRecoveryPlayer(exoPlayer))
             .setSessionActivity(sessionActivity)
             .build()
-        (application as NocturnApplication).container.lyriconManager.start()
+        container.lyriconManager.start()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession

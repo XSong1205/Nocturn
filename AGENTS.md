@@ -234,6 +234,13 @@ Use the deployed Docs (`https://ncmapi.rpixel.online/docs/`) and `home.md`, toge
 - Use concise imperative subjects, optionally scoped: e.g., `feat(ui): add desktop lyrics panel`, `fix(api): preserve unlike semantics`.
 - PR descriptions must explain behavioral changes, link issues, detail validation steps, and update affected documentation.
 
+### 7.1 Android Release Workflow
+
+1. Debug and Release builds use the checked-in version by default. To prepare a new release, run `.\build.bat -Type release -b` (`-bump` is equivalent). This increments `versionCode` and the `versionName` patch number once in `app/version.properties`.
+2. Write user-facing update notes in `docs/releases/v<versionName>.md`, such as `docs/releases/v0.1.122.md`. Summarize notable features, fixes, and any applicable upgrade steps. Commit the notes and `app/version.properties` together so CI reads both from the same revision.
+3. Merge the release commit into `main` or run **Build & Release** manually on the intended revision. CI builds the Release APKs with the committed version and publishes them under `v<versionName>`. It includes the Markdown file in the GitHub Release body alongside the generated notes. Docs-only changes require a manual run to publish. Reusing a version moves the existing tag and updates the corresponding release.
+4. After a successful release from `main`, the cleanup job removes the published notes file from `main` if it still matches the published revision. Verify that the GitHub Release shows the expected tag, APKs, and written update notes.
+
 ---
 
 ## 8. Security & Runtime Constraints

@@ -1,8 +1,10 @@
 package dev.nocturn.app.playback
 
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 
 /**
  * Pure translation between the playback domain model and Media3 media items.
@@ -41,6 +43,7 @@ internal object MediaItemMapping {
     }
 
     /** Builds a playable item, or returns null when the entry has no usable stream URL. */
+    @OptIn(UnstableApi::class)
     fun buildMediaItem(song: PlayableSong): MediaItem? {
         val streamUrl = normalizeUrl(song.url) ?: return null
         val metadata = MediaMetadata.Builder()
@@ -57,6 +60,7 @@ internal object MediaItemMapping {
         return MediaItem.Builder()
             .setMediaId(mediaIdFor(song.id))
             .setUri(streamUrl)
+            .setCustomCacheKey(song.streamRequest?.toDataSourceKey())
             .setMediaMetadata(metadata)
             .build()
     }

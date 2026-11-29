@@ -25,7 +25,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
-import dev.nocturn.app.data.model.ColorSchemeKey
+import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.ui.theme.LocalIsDarkTheme
@@ -89,8 +89,8 @@ fun PlayerMonetBackdrop(
     song: Song?,
     modifier: Modifier = Modifier,
     dark: Boolean = LocalIsDarkTheme.current,
-    colorSchemeKey: ColorSchemeKey = ColorSchemeKey.M3eDynamic,
-    variant: DynamicVariant = DynamicVariant.Expressive,
+    engine: ColorEngine = ColorEngine.Default,
+    variant: DynamicVariant = engine.defaultVariant,
 ) {
     val colors = MaterialTheme.colorScheme
     val fallback = remember(song?.id, song?.name, song?.cover, colors) {
@@ -102,7 +102,7 @@ fun PlayerMonetBackdrop(
         seedColor = seed,
         modifier = modifier,
         dark = dark,
-        colorSchemeKey = colorSchemeKey,
+        engine = engine,
         variant = variant,
     )
 }
@@ -112,11 +112,11 @@ internal fun PlayerArtworkBackground(
     seedColor: Color,
     modifier: Modifier = Modifier,
     dark: Boolean = LocalIsDarkTheme.current,
-    colorSchemeKey: ColorSchemeKey,
+    engine: ColorEngine,
     variant: DynamicVariant,
 ) {
-    val target = remember(seedColor, dark, colorSchemeKey, variant) {
-        derivePlayerBackgroundColor(seedColor, dark, colorSchemeKey, variant)
+    val target = remember(seedColor, dark, engine, variant) {
+        derivePlayerBackgroundColor(seedColor, dark, engine, variant)
     }
     // Compose honors the system MotionDurationScale, including instant reduced-motion updates.
     val spec = tween<Color>(durationMillis = 750, easing = FastOutSlowInEasing)
