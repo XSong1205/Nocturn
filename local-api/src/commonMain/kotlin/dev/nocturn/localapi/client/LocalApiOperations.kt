@@ -399,6 +399,18 @@ suspend fun LocalApiClient.topSong(type: Int = 0, cookie: String? = null): JsonO
         cookie?.takeIf { it.isNotBlank() }?.let { put("cookie", it) }
     })
 
+/** Non-upstream QQ Music song search; only used to resolve a songmid for [qqLyricQrc]. */
+suspend fun LocalApiClient.qqSearch(keywords: String): JsonObject {
+    requireKeywords(keywords)
+    return request(LocalApiEndpoint.QqSearch, buildJsonObject { put("keywords", keywords) })
+}
+
+/** Non-upstream QQ Music QRC lyrics. The response carries raw hex ciphertext; see QrcLyricConverter. */
+suspend fun LocalApiClient.qqLyricQrc(songmid: String): JsonObject {
+    require(Regex("[A-Za-z0-9]{1,32}").matches(songmid)) { "A valid QQ song mid is required." }
+    return request(LocalApiEndpoint.QqLyricQrc, buildJsonObject { put("songmid", songmid) })
+}
+
 private suspend fun LocalApiClient.requestWithCookie(endpoint: LocalApiEndpoint, cookie: String): JsonObject {
     require(cookie.isNotBlank()) { "An account cookie is required." }
     return request(endpoint, buildJsonObject { put("cookie", cookie) })

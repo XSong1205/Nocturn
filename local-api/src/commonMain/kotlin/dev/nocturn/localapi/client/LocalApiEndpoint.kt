@@ -77,4 +77,8 @@ enum class LocalApiEndpoint(val path: String) {
     Scrobble("scrobble"),
     RelayPlayStateSubmit("relay/play/state/submit"),
     TopSong("top/song"),
+    /** Non-upstream source: QQ Music QRC lyrics. Returns raw ciphertext; decryption and parsing stay on the Kotlin side. */
+    QqLyricQrc("qq/lyric/qrc"),
+    /** Non-upstream source: QQ Music song search, used only to resolve a songmid for [QqLyricQrc]. */
+    QqSearch("qq/search"),
 }

@@ -300,6 +300,14 @@ class LocalApiClientTest {
                     assertEquals("7", body["type"]?.jsonPrimitive?.content)
                     respondJson("""{"code":200,"data":[]}""")
                 }
+                "/api/qq/search" -> {
+                    assertEquals("Song Artist", body["keywords"]?.jsonPrimitive?.content)
+                    respondJson("""{"code":200,"songs":[]}""")
+                }
+                "/api/qq/lyric/qrc" -> {
+                    assertEquals("001abcDEF123", body["songmid"]?.jsonPrimitive?.content)
+                    respondJson("""{"code":200,"qrc":false,"lyric":"","trans":"","roma":""}""")
+                }
                 else -> error("Unexpected url: ${request.url.encodedPath}")
             }
         }) { client ->
@@ -328,6 +336,14 @@ class LocalApiClientTest {
 
             val topSongResult = client.topSong(type = 7)
             assertEquals("200", topSongResult["code"]?.jsonPrimitive?.content)
+
+            val qqSearchResult = client.qqSearch("Song Artist")
+            assertEquals("200", qqSearchResult["code"]?.jsonPrimitive?.content)
+
+            val qqLyricResult = client.qqLyricQrc("001abcDEF123")
+            assertEquals("200", qqLyricResult["code"]?.jsonPrimitive?.content)
+            kotlin.test.assertFailsWith<IllegalArgumentException> { client.qqLyricQrc("a/b") }
+            kotlin.test.assertFailsWith<IllegalArgumentException> { client.qqSearch("") }
         }
     }
 

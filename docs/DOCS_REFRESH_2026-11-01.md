@@ -4,7 +4,7 @@
 
 相较上次保存的正文，新增 **41 个正式接口声明**，另有仅在调用示例中新增的 **`/comment/add`**，共 **42 个新文档路径**；没有删除原有声明。11 个已有接口章节发生变化，其中 9 个涉及内容、2 个只是格式。这里的“新增”指相对旧文档新出现，不代表这些能力都在 npm 4.41.1 才首次实现。
 
-参考服务 `/inner/version` 已由此前观察到的 `4.36.2` 升至 **`4.41.1`**。本地依赖也是 `4.41.1`，但模块集合并不相同：新文档路径中有 34 个可找到同名 npm 模块，8 个没有。重抓时 LocalAPI 为 62 个接口；之后为首页“根据你喜爱的歌曲推荐”开放了旧文档已有的 `/personalized/newsong`（推荐新音乐），现为 63 个。下面 42 个新路径均尚未开放。
+参考服务 `/inner/version` 已由此前观察到的 `4.36.2` 升至 **`4.41.1`**。本地依赖也是 `4.41.1`，但模块集合并不相同：新文档路径中有 34 个可找到同名 npm 模块，8 个没有。重抓时 LocalAPI 为 62 个接口；之后为首页“根据你喜爱的歌曲推荐”开放了旧文档已有的 `/personalized/newsong`（推荐新音乐），现为 63 个（此后另加 2 个非上游 QQ 路由，共 65 个）。下面 42 个新路径均尚未开放。
 
 ## 抓取与计数依据
 
@@ -15,7 +15,7 @@
 | 声明和调用示例中的唯一字面路径 | 379 | 421 |
 | SHA-256 | `6e00b1ab1bcc04a5fa3cba4b530e993cdb9cf9cb2543992bc01a2142c1b407aa` | `c85d24646a6c21bf4e755f45df43f079a4c30b0b94114b2b61f1cdcd7560e02a` |
 
-计数处理了跨行的 `/msg/private/history` 声明，以及只有示例的 `/login/refresh`、`/logout`。`/album_songsaleboard` 声明与 `/album/songsaleboard` 示例存在旧有拼写差异，字面路径统计保留两者；合并它们后为 378→420 项能力。`/personal_fm` 对应本地既有别名 `personal/fm`，当前 63 个本地接口均有文档依据（`/personalized/newsong` 见“推荐新音乐”章节，只有可选 `limit`，不支持 `offset`）。
+计数处理了跨行的 `/msg/private/history` 声明，以及只有示例的 `/login/refresh`、`/logout`。`/album_songsaleboard` 声明与 `/album/songsaleboard` 示例存在旧有拼写差异，字面路径统计保留两者；合并它们后为 378→420 项能力。`/personal_fm` 对应本地既有别名 `personal/fm`，当前 63 个上游本地接口均有文档依据（另有 2 个非上游 QQ 路由 `qq/search`、`qq/lyric/qrc`，无上游文档）（`/personalized/newsong` 见“推荐新音乐”章节，只有可选 `limit`，不支持 `offset`）。
 
 抓取证据保存在 `build/reference/recrawl-2026-11-01/`：`index.html`、`_coverpage.md`、`previous-home.md`、`home.md`、`fetch.json`、`inventory.json` 和 `live-checks.json`。快照与分析中间文件位于已忽略的 build 目录。正文在带时间戳和不带时间戳的两次请求中哈希一致；响应的 Last-Modified 固定为 2018 年，不能用它判断文档是否更新。
 
