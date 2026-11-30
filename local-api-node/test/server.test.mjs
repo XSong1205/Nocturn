@@ -247,6 +247,8 @@ test('playback reporting endpoints validate bounds and dispatch valid payloads',
     ['scrobble/v1', { id: '347230', time: 120, total: 240, sourceid: '12345', name: '夜曲', artist: '周杰伦', level: 'lossless', vip: false }],
     ['relay/play/state/submit', { id: '347230', sessionId: 'ABC123XYZ456', progress: 30, playMode: 'list_loop', type: 'song' }],
     ['top/song', { type: 0 }],
+    ['qq/search', { keywords: 'Song Artist' }],
+    ['qq/lyric/qrc', { songmid: '001abcDEF123' }],
   ]) assert.equal((await post(api, route, params)).status, 200, route);
   for (const [route, params] of [
     ['scrobble', {}],
@@ -258,5 +260,9 @@ test('playback reporting endpoints validate bounds and dispatch valid payloads',
     ['relay/play/state/submit', { id: '347230', type: 'unsupported' }],
     ['relay/play/state/submit', { id: '347230', sessionId: '***invalid***' }],
     ['top/song', { type: 999 }],
+    ['qq/search', {}],
+    ['qq/search', { keywords: 'ok', cookie: 'x', url: 'https://evil.example' }],
+    ['qq/lyric/qrc', {}],
+    ['qq/lyric/qrc', { songmid: 'a/b' }],
   ]) assert.equal((await post(api, route, params)).status, 400, route);
 });
