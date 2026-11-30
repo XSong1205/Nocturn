@@ -76,6 +76,10 @@ export const endpoints = Object.freeze({
   scrobble: { module: 'scrobble', params: ['id', 'sourceid', 'time'], required: ['id'] },
   'relay/play/state/submit': { module: 'relay_play_state_submit', params: ['id', 'sessionId', 'progress', 'playMode', 'type'], required: ['id'] },
   'top/song': { module: 'top_song', params: ['type'] },
+  // Non-upstream source: QQ Music QRC lyrics (handled by ./qq-qrc.cjs, returns raw ciphertext).
+  'qq/lyric/qrc': { module: null, params: ['songmid'], required: ['songmid'] },
+  // Non-upstream source: QQ Music song search, only used to resolve a songmid (handled by ./qq-search.cjs).
+  'qq/search': { module: null, params: ['keywords'], required: ['keywords'] },
 });
 
 export const audioQualities = Object.freeze([
@@ -118,6 +122,7 @@ export function validateParameters(endpoint, body) {
     if (key === 'limit' && Number(value) < 1) return 'limit must be positive.';
     if (key === 'keywords' && (typeof value !== 'string' || value.trim().length < 1 || value.length > 200)) return 'keywords must contain 1–200 characters.';
     if (key === 'key' && (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(value))) return 'Invalid QR key.';
+    if (key === 'songmid' && (typeof value !== 'string' || !/^[A-Za-z0-9]{1,32}$/.test(value))) return 'Invalid songmid.';
     if (key === 'level' && !levels.has(value)) return 'Unsupported audio quality.';
     if (key === 'immerseType' && !immerseTypeSet.has(value)) return 'Unsupported immerse type.';
     if (key === 'unblock' && ![true, false, 'true', 'false'].includes(value)) return 'unblock must be boolean.';

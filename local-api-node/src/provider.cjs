@@ -94,6 +94,8 @@ module.exports = function createProvider(dataDirectory) {
   };
   const axios = require('axios').default;
   axios.defaults.timeout = 12000;
+  const qqQrc = require('./qq-qrc.cjs')(axios);
+  const qqSearch = require('./qq-search.cjs')(axios);
   const { cookieToJson } = require('@neteasecloudmusicapienhanced/api/util/index.js');
   const request = require('@neteasecloudmusicapienhanced/api/util/request.js');
   const registerXeapi = require('@neteasecloudmusicapienhanced/api/module/register_xeapikey.js');
@@ -115,6 +117,8 @@ module.exports = function createProvider(dataDirectory) {
     return keyPromise;
   }
   return async function provider(endpoint, params) {
+    if (endpoint === 'qq/lyric/qrc') return qqQrc(params);
+    if (endpoint === 'qq/search') return qqSearch(params);
     const handler = modules[endpoint];
     if (!handler) throw new Error('Unsupported endpoint.');
     if (endpoint === 'song/url/v1' || endpoint === 'register/anonimous' || endpoint === 'ad/get' || endpoint === 'ad/listening/rights' || endpoint === 'ad/listening/rights/gain') await ensureXeapiKey();

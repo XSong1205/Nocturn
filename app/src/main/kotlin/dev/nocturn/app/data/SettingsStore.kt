@@ -159,6 +159,13 @@ class SettingsStore(context: Context) {
             preferences.edit().putBoolean(KEY_AUTO_CLAIM_FREE_LISTEN, value).apply()
         }
 
+    /** When NetEase has no word-synced lyrics, fetch QQ Music QRC lyrics (with translation/romanization). Off by default. */
+    var qqLyricFallbackEnabled: Boolean
+        get() = preferences.getBoolean(KEY_QQ_LYRIC_FALLBACK, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_QQ_LYRIC_FALLBACK, value).apply()
+        }
+
     fun searchHistory(limit: Int = 10): List<String> {
         val raw = preferences.getString(KEY_HISTORY, null) ?: return emptyList()
         return raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.take(limit)
@@ -191,6 +198,7 @@ class SettingsStore(context: Context) {
         const val KEY_SCROBBLE_ENABLED = "scrobble-enabled"
         const val KEY_RELAY_PLAY_STATE_ENABLED = "relay-play-state-enabled"
         const val KEY_AUTO_CLAIM_FREE_LISTEN = "auto-claim-free-listen"
+        const val KEY_QQ_LYRIC_FALLBACK = "qq-lyric-fallback"
         const val KEY_HISTORY = "search-history"
     }
 }

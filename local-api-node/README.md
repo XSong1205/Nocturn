@@ -1,6 +1,6 @@
 # Nocturn LocalAPI — Node 层
 
-独立实现的 loopback HTTP 服务与 Android 资源打包工具；未复制 SPlayer 的实现。通过精选模块使用 `@neteasecloudmusicapienhanced/api@4.41.1`，共 63 个白名单端点。2026-11-01 Docs 重抓时参考服务已从此前 `4.36.2` 升为 `4.41.1`，但新版搜索与 banner 模块仍缺于锁定 npm 包；公开契约需单独核对。运行时只需要 Node.js 18+；此前已在 **Node.js 18.20.4** 上实际执行测试与在线调用。
+独立实现的 loopback HTTP 服务与 Android 资源打包工具；未复制 SPlayer 的实现。通过精选模块使用 `@neteasecloudmusicapienhanced/api@4.41.1`，共 65 个白名单端点（含 2 个非上游的 QQ 音乐路由 `qq/search`、`qq/lyric/qrc`：匿名、目标主机写死，前者返回规范化歌曲列表，后者返回未解密的 QRC 密文）。2026-11-01 Docs 重抓时参考服务已从此前 `4.36.2` 升为 `4.41.1`，但新版搜索与 banner 模块仍缺于锁定 npm 包；公开契约需单独核对。运行时只需要 Node.js 18+；此前已在 **Node.js 18.20.4** 上实际执行测试与在线调用。
 
 ## 开发与构建
 

@@ -643,6 +643,7 @@ private fun SettingsGeneralRoute(model: NocturnViewModel) {
         onBack = { model.back() },
         onHapticsChange = model::setHapticsEnabled,
         onLyriconChange = model::setLyriconEnabled,
+        onQqLyricFallbackChange = model::setQqLyricFallbackEnabled,
     )
 }
 

@@ -26,7 +26,7 @@ Closing a client releases its HTTP engine; it does not stop the embedded Node pr
 Node must run for the lifetime of the Android process.
 
 The low-level `request(LocalApiEndpoint, JsonObject)` method supports the server's curated
-63-route registry. It returns the provider JSON object unchanged, including QR polling
+65-route registry. It returns the provider JSON object unchanged, including QR polling
 states and music-service business errors. HTTP transport errors throw `LocalApiException`
 with a stable code and optional status. Server message text and response bodies are omitted
 from exception messages to avoid exposing credentials. Callers remain responsible for
