@@ -75,7 +75,9 @@ object LyricParser {
                     return@mapIndexedNotNull null
                 }
                 val end = markers.getOrNull(index + 1)?.range?.first ?: content.length
-                LyricWord(wordStart, wordDuration, content.substring(marker.range.last + 1, end))
+                // QrcLyricConverter hides literal parentheses in word text behind private-use characters.
+                val wordText = content.substring(marker.range.last + 1, end).replace('\uE000', '(').replace('\uE001', ')')
+                LyricWord(wordStart, wordDuration, wordText)
             }
             if (words.isEmpty()) null else LyricLine(start, duration, words.joinToString("") { it.text }, words)
         }.sortedBy { it.startTimeMs }.toList()
