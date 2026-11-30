@@ -22,6 +22,7 @@ data class SettingsUiState(
     val dynamicColor: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val lyriconEnabled: Boolean = true,
+    val qqLyricFallbackEnabled: Boolean = false,
     val scrobbleEnabled: Boolean = true,
     val relayPlayStateEnabled: Boolean = true,
     val searchHistoryCount: Int = 0,

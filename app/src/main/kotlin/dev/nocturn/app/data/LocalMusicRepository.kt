@@ -29,6 +29,8 @@ import dev.nocturn.localapi.client.LocalApiClient
 import dev.nocturn.localapi.client.LocalApiEndpoint
 import dev.nocturn.localapi.client.LocalApiException
 import dev.nocturn.localapi.client.createLocalApi
+import dev.nocturn.localapi.client.qqLyricQrc
+import dev.nocturn.localapi.client.qqSearch
 import dev.nocturn.localapi.client.relayPlayStateSubmit
 import dev.nocturn.localapi.client.scrobble
 import dev.nocturn.localapi.client.scrobbleV1
@@ -40,7 +42,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import dev.nocturn.localapi.client.QrcLyricConverter
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -57,8 +63,13 @@ import kotlinx.serialization.json.put
 class LocalMusicRepository(private val context: Context) : MusicRepository {
     private val applicationContext = context.applicationContext
     private val sessionStore = SessionStore(applicationContext)
+    private val settingsStore = SettingsStore(applicationContext)
     private val authenticator = AccountAuthenticator(::api, sessionStore::save)
     private val clientLock = Mutex()
+
+    /** Raw NetEase lyric body of the latest request, reused (not refetched) when QQ lyrics need translation extras. */
+    @Volatile
+    private var rawLyrics: Pair<Long, JsonObject>? = null
 
     @Volatile
     private var client: LocalApiClient? = null
@@ -499,7 +510,54 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
     }
 
     /** YRC word lyrics are preferred; a track without word timing keeps its ordinary LRC. */
-    override suspend fun lyrics(songId: Long): Lyrics = withContext(Dispatchers.IO) {
+    override suspend fun lyrics(songId: Long): Lyrics = neteaseLyrics(songId)
+
+    /** Optional QQ upgrade, run after the NetEase lyrics are already shown. Null keeps the NetEase lyrics. */
+    override suspend fun wordSyncedLyrics(songId: Long): Lyrics? {
+        if (!settingsStore.qqLyricFallbackEnabled) return null
+        val cached = rawLyrics?.takeIf { it.first == songId }?.second
+        return attempt { qqLyrics(songId, cached) }.getOrNull()
+    }
+
+    /** QQ Music word-synced lyrics for a NetEase song, or null when no confident match / no word timing. */
+    private suspend fun qqLyrics(songId: Long, cachedBody: JsonObject?): Lyrics? = withContext(Dispatchers.IO) {
+        val cookie = cookieOrNull()
+        val detail = requestOk(
+            LocalApiEndpoint.SongDetail,
+            buildJsonObject {
+                put("ids", songId.toString())
+                cookie?.let { put("cookie", it) }
+            },
+        )
+        val song = NeteaseJson.parseSongs(detail.array("songs")).firstOrNull() ?: return@withContext null
+        val keywords = "${song.name} ${song.artists.firstOrNull()?.name.orEmpty()}".trim().take(MAX_KEYWORD)
+        val found = api().qqSearch(keywords)
+        fun JsonObject.text(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        fun norm(value: String): String = value.filter { it.isLetterOrDigit() }.lowercase()
+        val candidates = (found["songs"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val target = norm(song.name)
+        val targetArtists = song.artists.map { norm(it.name) }.filter { it.isNotEmpty() }
+        // Title, artist and duration must be known on both sides; otherwise keep the NetEase lyrics.
+        if (target.isEmpty() || targetArtists.isEmpty() || song.durationMs <= 0) return@withContext null
+        fun seconds(candidate: JsonObject): Double = candidate.text("durationSec").toDoubleOrNull() ?: 0.0
+        fun durationDiff(candidate: JsonObject): Long =
+            kotlin.math.abs((seconds(candidate) * 1000).toLong() - song.durationMs)
+        // Exact normalized title, one exactly matching artist name, and a duration within 3 seconds.
+        val match = candidates.filter { candidate ->
+            val candidateArtists = (candidate["artists"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.map { norm(it) }.filter { it.isNotEmpty() }
+            norm(candidate.text("name")) == target &&
+                candidateArtists.any { it in targetArtists } &&
+                seconds(candidate) > 0.0 && durationDiff(candidate) <= 3_000L
+        }.minByOrNull { durationDiff(it) } ?: return@withContext null
+        val mid = match.text("mid").takeIf { it.isNotEmpty() } ?: return@withContext null
+        val response = api().qqLyricQrc(mid)
+        // Missing QQ translation / romanization is borrowed from the NetEase body fetched for the first display.
+        val lyrics = NeteaseJson.parseLyrics(QrcLyricConverter.convert(response, cachedBody))
+        lyrics.takeIf { parsed -> parsed.lines.any { it.words.isNotEmpty() } }
+    }
+
+    private suspend fun neteaseLyrics(songId: Long): Lyrics = withContext(Dispatchers.IO) {
         guarded {
             require(songId > 0) { "A positive song id is required." }
             val cookie = cookieOrNull()
@@ -508,14 +566,18 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                 cookie?.let { put("cookie", it) }
             }
             val primary = attempt {
-                NeteaseJson.parseLyrics(requestOk(LocalApiEndpoint.LyricNew, parameters))
+                val body = requestOk(LocalApiEndpoint.LyricNew, parameters)
+                rawLyrics = songId to body
+                NeteaseJson.parseLyrics(body)
             }
             val primaryLyrics = primary.getOrNull()
             if (primaryLyrics != null && !primaryLyrics.isEmpty) {
                 primaryLyrics
             } else {
                 val fallback = attempt {
-                    NeteaseJson.parseLyrics(requestOk(LocalApiEndpoint.Lyric, parameters))
+                    val body = requestOk(LocalApiEndpoint.Lyric, parameters)
+                    rawLyrics = songId to body
+                    NeteaseJson.parseLyrics(body)
                 }
                 val fallbackLyrics = fallback.getOrNull()
                 when {

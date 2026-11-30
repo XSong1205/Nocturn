@@ -65,6 +65,9 @@ interface MusicRepository {
     /** Parsed, time-stamped lyrics (YRC/LRC with translation when available). */
     suspend fun lyrics(songId: Long): Lyrics
 
+    /** Optional word-synced replacement fetched after [lyrics] was shown; null keeps the original lyrics. */
+    suspend fun wordSyncedLyrics(songId: Long): Lyrics? = null
+
     /** Batch playable URLs for a queue. Keys are song IDs; null values mean "no source". */
     suspend fun streamUrls(
         ids: List<Long>,

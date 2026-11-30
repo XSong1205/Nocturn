@@ -54,6 +54,7 @@ fun SettingsGeneralScreen(
     onBack: () -> Unit = {},
     onHapticsChange: (Boolean) -> Unit = {},
     onLyriconChange: (Boolean) -> Unit = {},
+    onQqLyricFallbackChange: (Boolean) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val collapsed by listState.scrolledPast(140)
@@ -215,6 +216,47 @@ fun SettingsGeneralScreen(
                                 onLyriconChange(enabled)
                             },
                             modifier = Modifier.testTag("settings-lyricon-switch"),
+                        )
+                    }
+                }
+            }
+
+            item(key = "qq-lyric-card") {
+                Spacer(Modifier.height(24.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "QQ 音乐逐字歌词补全",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "网易云没有逐字歌词时，自动从 QQ 音乐获取逐字歌词、翻译与读音",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = state.qqLyricFallbackEnabled,
+                            onCheckedChange = { enabled ->
+                                switchHaptics.toggle(enabled)
+                                onQqLyricFallbackChange(enabled)
+                            },
+                            modifier = Modifier.testTag("settings-qq-lyric-switch"),
                         )
                     }
                 }

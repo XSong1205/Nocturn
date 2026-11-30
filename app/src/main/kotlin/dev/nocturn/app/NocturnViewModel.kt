@@ -117,6 +117,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             dynamicColor = settings.dynamicColor,
             hapticsEnabled = settings.hapticsEnabled,
             lyriconEnabled = settings.lyriconEnabled,
+            qqLyricFallbackEnabled = settings.qqLyricFallbackEnabled,
             scrobbleEnabled = settings.scrobbleEnabled,
             relayPlayStateEnabled = settings.relayPlayStateEnabled,
             searchHistoryCount = settings.searchHistory().size,
@@ -1162,6 +1163,11 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         mutableSettings.update { it.copy(lyriconEnabled = enabled) }
     }
 
+    fun setQqLyricFallbackEnabled(enabled: Boolean) {
+        settings.qqLyricFallbackEnabled = enabled
+        mutableSettings.update { it.copy(qqLyricFallbackEnabled = enabled) }
+    }
+
     fun setScrobbleEnabled(enabled: Boolean) {
         settings.scrobbleEnabled = enabled
         mutableSettings.update { it.copy(scrobbleEnabled = enabled) }
@@ -1756,6 +1762,14 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 val lyrics = repository.lyrics(song.id)
                 if (mutablePlayer.value.song?.id == song.id) {
                     mutablePlayer.update { it.copy(lyrics = lyrics, lyricsLoading = false) }
+                }
+                // NetEase lyrics are already visible; a QQ word-synced version replaces them only if it arrives.
+                if (lyrics.lines.none { it.words.isNotEmpty() }) {
+                    repository.wordSyncedLyrics(song.id)?.let { better ->
+                        if (mutablePlayer.value.song?.id == song.id) {
+                            mutablePlayer.update { it.copy(lyrics = better) }
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
