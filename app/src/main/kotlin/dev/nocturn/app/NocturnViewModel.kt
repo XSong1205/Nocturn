@@ -1759,17 +1759,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         mutablePlayer.update { it.copy(lyrics = Lyrics.EMPTY, lyricsLoading = true) }
         lyricsRequest = viewModelScope.launch {
             try {
-                val lyrics = repository.lyrics(song.id)
+                var lyrics = repository.lyrics(song.id)
+                // Wait for the optional QQ word-synced version before showing anything, so the lyrics never flash and change.
+                if (lyrics.lines.none { it.words.isNotEmpty() }) {
+                    repository.wordSyncedLyrics(song.id)?.let { lyrics = it }
+                }
                 if (mutablePlayer.value.song?.id == song.id) {
                     mutablePlayer.update { it.copy(lyrics = lyrics, lyricsLoading = false) }
-                }
-                // NetEase lyrics are already visible; a QQ word-synced version replaces them only if it arrives.
-                if (lyrics.lines.none { it.words.isNotEmpty() }) {
-                    repository.wordSyncedLyrics(song.id)?.let { better ->
-                        if (mutablePlayer.value.song?.id == song.id) {
-                            mutablePlayer.update { it.copy(lyrics = better) }
-                        }
-                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
