@@ -191,33 +191,21 @@ open class LyriconManager(
     private fun loadLyrics(songId: Long) {
         lyricsJob = coroutineScope.launch {
             val lyrics = try {
-                repository.lyrics(songId)
+                val base = repository.lyrics(songId)
+                // Wait for the optional QQ word-synced version so the lyrics never flash and change.
+                if (base.lines.none { it.words.isNotEmpty() }) repository.wordSyncedLyrics(songId) ?: base else base
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
                 NocturnLyrics.EMPTY
             }
-            val apply = { value: NocturnLyrics ->
-                val snapshot = playback.snapshot.value
-                if (isActive && started && !destroyed && isEnabled() && registrationRequested &&
-                    lastSnapshot?.currentSongId == songId && snapshot.currentSongId == songId
-                ) {
-                    currentLyrics = value
-                    // A seek, pause or metadata update may have happened during the lookup.
-                    synchronize(snapshot)
-                }
-            }
-            apply(lyrics)
-            // The ordinary lyrics are already published; an optional word-synced version replaces them if it arrives.
-            if (lyrics.lines.none { it.words.isNotEmpty() }) {
-                val better = try {
-                    repository.wordSyncedLyrics(songId)
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    null
-                }
-                if (better != null) apply(better)
+            val snapshot = playback.snapshot.value
+            if (isActive && started && !destroyed && isEnabled() && registrationRequested &&
+                lastSnapshot?.currentSongId == songId && snapshot.currentSongId == songId
+            ) {
+                currentLyrics = lyrics
+                // A seek, pause or metadata update may have happened during the lookup.
+                synchronize(snapshot)
             }
         }
     }
