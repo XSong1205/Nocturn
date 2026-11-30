@@ -13,40 +13,32 @@ test('qq/search is registered and only accepts keywords', () => {
   }
 });
 
-test('qq-search uses the fixed musicu host and normalizes songs', async () => {
+test('qq-search queries only the legacy host with the required Referer and normalizes songs', async () => {
   const calls = [];
   const axios = {
-    post: async (url, body) => {
-      calls.push(url);
-      return { data: { req: { data: { body: { song: { list: [{ mid: 'm1', name: 'Song', singer: [{ name: 'A' }, { name: 'B' }], interval: 240 }, { name: 'no mid' }] } } } } } };
+    post: async () => { throw new Error('musicu must not be used'); },
+    get: async (url, config) => {
+      calls.push({ url, config });
+      return { data: { data: { song: { list: [{ songmid: 'm1', songname: 'Song', singer: [{ name: 'A' }, { name: 'B' }], interval: 240 }, { songname: 'no mid' }] } } } };
     },
-    get: async () => { throw new Error('legacy must not be used when musicu has results'); },
   };
   const result = await createQqSearch(axios)({ keywords: 'Song A', cookie: 'MUSIC_U=secret' });
-  assert.deepEqual(calls, ['https://u.y.qq.com/cgi-bin/musicu.fcg']);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp');
+  assert.equal(calls[0].config.params.w, 'Song A');
+  // The endpoint returns nothing without this Referer; no User-Agent is sent.
+  assert.equal(calls[0].config.headers.Referer, 'https://y.qq.com/');
+  assert.equal(calls[0].config.headers['User-Agent'], undefined);
+  assert.ok(!JSON.stringify(calls).includes('secret'), 'cookie must not be forwarded');
   assert.deepEqual(result, { status: 200, body: { code: 200, songs: [{ mid: 'm1', name: 'Song', artists: ['A', 'B'], durationSec: 240 }] } });
 });
 
-test('qq-search falls back to the legacy endpoint when musicu is empty or fails', async () => {
-  let legacyUrl;
-  const axios = {
-    post: async () => { throw new Error('boom'); },
-    get: async (url) => { legacyUrl = url; return { data: { data: { song: { list: [{ songmid: 'm2', songname: 'Old', singer: [{ name: 'C' }], interval: 100 }] } } } }; },
-  };
-  const result = await createQqSearch(axios)({ keywords: 'Old' });
-  assert.equal(legacyUrl, 'https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp');
-  assert.equal(result.body.songs[0].mid, 'm2');
-});
-
-test('qq-search surfaces failure when both endpoints fail', async () => {
-  const axios = { post: async () => { throw new Error('x'); }, get: async () => { throw new Error('y'); } };
+test('qq-search surfaces transport failures instead of hiding them as an empty result', async () => {
+  const axios = { get: async () => { throw new Error('boom'); } };
   await assert.rejects(createQqSearch(axios)({ keywords: 'none' }));
 });
 
-test('qq-search returns an empty list when musicu is empty and legacy is empty', async () => {
-  const axios = {
-    post: async () => ({ data: { req: { data: { body: { song: { list: [] } } } } } }),
-    get: async () => ({ data: { data: { song: { list: [] } } } }),
-  };
+test('qq-search returns an empty list when the endpoint finds nothing', async () => {
+  const axios = { get: async () => ({ data: { data: { song: { list: [] } } } }) };
   assert.deepEqual((await createQqSearch(axios)({ keywords: 'none' })).body, { code: 200, songs: [] });
 });
