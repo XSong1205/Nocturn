@@ -540,7 +540,7 @@ private fun PlayerCaptionToggle(
     ) {
         Box(
             modifier = Modifier.sizeIn(minWidth = 28.dp, minHeight = 28.dp)
-                .background(colors.surfaceContainerHigh, MaterialTheme.shapes.extraSmall)
+                .background(colors.onSurface.copy(alpha = SecondaryControlContainerAlpha), MaterialTheme.shapes.extraSmall)
                 .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
