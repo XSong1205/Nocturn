@@ -2,6 +2,7 @@ package dev.nocturn.app.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
 import android.os.SystemClock
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -10,6 +11,8 @@ import dev.nocturn.app.data.rankedStreams
 import java.io.FileNotFoundException
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -17,25 +20,50 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import dev.nocturn.app.MainActivity
 import dev.nocturn.app.NocturnApplication
 import dev.nocturn.app.R
+import dev.nocturn.app.data.FavoriteStateStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Process-wide audio playback host.
  *
  * Owns the single [ExoPlayer] instance and publishes it through a [MediaSession], so playback
  * continues while the app is in the background, keeps following the system audio focus route, and
- * appears in the media notification. [MediaSessionPlaybackEngine] is the only client and reaches
- * this service through a Media3 `MediaController`.
+ * appears in the media notification. [MediaSessionPlaybackEngine] is the only in-app client and
+ * reaches this service through a Media3 `MediaController`.
  *
- * The default notification provider is still marked unstable in Media3 1.8.0, hence the explicit
- * opt-in.
+ * The session also exposes a heart button (see [LikeMediaButton]) whose state mirrors the shared
+ * [FavoriteStateStore], so favoriting from the system media controls and from the app stay in sync.
+ *
+ * The default notification provider is still marked unstable in Media3, hence the explicit opt-in.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val currentMediaId = MutableStateFlow<String?>(null)
+    private var favoriteSync: Job? = null
+    private var mediaItemListener: Player.Listener? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -104,10 +132,52 @@ class PlaybackService : MediaSessionService() {
             contentIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        mediaSession = MediaSession.Builder(this, QueueRecoveryPlayer(exoPlayer))
+        val session = MediaSession.Builder(this, QueueRecoveryPlayer(exoPlayer))
             .setSessionActivity(sessionActivity)
+            .setCallback(LikeCallback(container.favorites))
             .build()
+        mediaSession = session
+        startFavoriteSync(session, exoPlayer, container.favorites)
         container.lyriconManager.start()
+    }
+
+    /** Keeps the heart button's icon and enabled state in step with the shared favorite state. */
+    private fun startFavoriteSync(session: MediaSession, exoPlayer: ExoPlayer, favorites: FavoriteStateStore) {
+        currentMediaId.value = exoPlayer.currentMediaItem?.mediaId
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentMediaId.value = mediaItem?.mediaId
+            }
+        }
+        mediaItemListener = listener
+        exoPlayer.addListener(listener)
+        favoriteSync = serviceScope.launch {
+            combine(favorites.snapshot, currentMediaId) { favorite, mediaId ->
+                LikeMediaButton.stateOf(MediaItemMapping.songIdOf(mediaId), favorite)
+            }
+                .distinctUntilChanged()
+                .collect { state ->
+                    val buttons = if (state.enabled) {
+                        listOf(LikeMediaButton.create(isLiked = state.isLiked, enabled = true))
+                    } else {
+                        emptyList()
+                    }
+                    session.setMediaButtonPreferences(buttons)
+                }
+        }
+        val repository = (application as NocturnApplication).container.repository
+        serviceScope.launch {
+            repository.session.map { it?.id }.distinctUntilChanged().collectLatest {
+                favorites.syncAccount()
+                try {
+                    favorites.ensureLoaded()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The heart stays hidden until a later library refresh loads the list.
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -126,6 +196,11 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         (application as NocturnApplication).container.lyriconManager.stop()
+        favoriteSync?.cancel()
+        favoriteSync = null
+        mediaItemListener?.let { player?.removeListener(it) }
+        mediaItemListener = null
+        serviceScope.cancel()
         mediaSession?.let { session ->
             player?.release()
             player = null
@@ -133,6 +208,56 @@ class PlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    /** Accepts the favorite command and runs it against the shared [FavoriteStateStore]. */
+    private inner class LikeCallback(private val favorites: FavoriteStateStore) : MediaSession.Callback {
+        override fun onConnectAsync(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.ConnectionResult> {
+            val resultBuilder = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            LikeMediaButton.sessionCommandsForController(
+                MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS,
+                controller.isTrusted,
+            )?.let(resultBuilder::setAvailableSessionCommands)
+            return Futures.immediateFuture(resultBuilder.build())
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (!controller.isTrusted) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            if (customCommand.customAction != LikeMediaButton.ACTION_TOGGLE_LIKE) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            val future = SettableFuture.create<SessionResult>()
+            val displayedAccount = favorites.snapshot.value
+            serviceScope.launch {
+                val code = try {
+                    val songId = MediaItemMapping.songIdOf(session.player.currentMediaItem?.mediaId)
+                    when {
+                        songId == null -> SessionError.ERROR_BAD_VALUE
+                        !displayedAccount.loaded || !displayedAccount.loggedIn -> SessionError.ERROR_INVALID_STATE
+                        favorites.toggle(songId, displayedAccount.accountId, requireLoaded = true) == null ->
+                            SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED
+                        else -> SessionResult.RESULT_SUCCESS
+                    }
+                } catch (cancelled: CancellationException) {
+                    future.cancel(false)
+                    throw cancelled
+                } catch (_: Exception) {
+                    SessionError.ERROR_UNKNOWN
+                }
+                future.set(SessionResult(code))
+            }.invokeOnCompletion { future.cancel(false) }
+            return future
+        }
     }
 
     private companion object {
