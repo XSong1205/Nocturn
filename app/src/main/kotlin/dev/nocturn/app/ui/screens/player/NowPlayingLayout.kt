@@ -3,8 +3,11 @@
 package dev.nocturn.app.ui.screens.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,11 +40,14 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -57,6 +64,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -95,19 +103,11 @@ internal fun NowPlayingLayout(
             landscape -> 820.dp
             else -> 496.dp
         }
-        Column(
-            modifier = Modifier
-                .widthIn(max = contentWidth + gutter * 2)
-                .fillMaxSize()
-                .padding(horizontal = gutter),
-        ) {
-            PlayerHeader(
-                showLyricsToggle = hasSong && compact,
-                showLyrics = showLyrics,
-                onShowLyricsChange = onShowLyricsChange,
-                onCollapse = onCollapse,
-                modifier = dismissDrag,
-            )
+        val showHeaderToggle = hasSong && compact
+        val headerHeight = if (showHeaderToggle) 48.dp else 32.dp
+        val contentBounds = Modifier.widthIn(max = contentWidth + gutter * 2)
+            .fillMaxWidth().padding(horizontal = gutter)
+        Column(contentBounds.fillMaxHeight().padding(top = headerHeight)) {
             if (error != null) PlayerErrorBanner(error)
 
             if (!hasSong) {
@@ -237,6 +237,15 @@ internal fun NowPlayingLayout(
                 }
             }
         }
+        PlayerHeader(
+            showLyricsToggle = showHeaderToggle,
+            showLyrics = showLyrics,
+            onShowLyricsChange = onShowLyricsChange,
+            onCollapse = onCollapse,
+            headerHeight = headerHeight,
+            dismissDrag = dismissDrag,
+            modifier = contentBounds,
+        )
     }
 }
 
@@ -246,24 +255,29 @@ private fun PlayerHeader(
     showLyrics: Boolean,
     onShowLyricsChange: (Boolean) -> Unit,
     onCollapse: () -> Unit,
+    headerHeight: Dp,
     modifier: Modifier = Modifier,
+    dismissDrag: Modifier,
 ) {
     val haptics = rememberHaptics()
-    Box(modifier.fillMaxWidth().height(48.dp).testTag("player-header")) {
+    Box(modifier) {
+        Spacer(Modifier.fillMaxWidth().height(headerHeight).then(dismissDrag).testTag("player-header"))
         Box(
             modifier = Modifier
-                .align(Alignment.Center)
+                .align(Alignment.TopCenter)
                 .size(64.dp, 48.dp)
+                .then(dismissDrag)
                 .clip(MaterialTheme.shapes.medium)
                 .clickable(role = Role.Button) { haptics.step(); onCollapse() }
                 .semantics { contentDescription = "收起播放器" }
                 .testTag("player-collapse"),
-            contentAlignment = Alignment.BottomCenter,
+            contentAlignment = Alignment.TopCenter,
         ) {
             Box(
                 Modifier
-                    .padding(bottom = if (showLyricsToggle) 16.dp else 4.dp)
+                    .padding(top = 8.dp)
                     .size(40.dp, 4.5.dp)
+                    .testTag("player-drag-handle")
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f), CircleShape),
             )
         }
@@ -286,13 +300,10 @@ private fun PlayerLyricsPane(
     captions: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier) {
-        lyrics(Modifier.weight(1f).fillMaxWidth())
+    Box(modifier) {
+        lyrics(Modifier.fillMaxSize())
         if (captions != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth().testTag("player-caption-actions"),
-                horizontalArrangement = Arrangement.End,
-            ) {
+            Row(Modifier.align(Alignment.BottomEnd).testTag("player-caption-actions")) {
                 captions()
             }
         }
@@ -318,6 +329,9 @@ private fun PlayerErrorBanner(message: String) {
     }
 }
 
+private val LocalArtworkTransition = staticCompositionLocalOf<Modifier> { Modifier }
+private val artworkBoundsTransform = BoundsTransform { _, _ -> spring(dampingRatio = 0.80f, stiffness = 380f) }
+
 @Composable
 private fun PlayerStage(
     showLyrics: Boolean,
@@ -329,23 +343,32 @@ private fun PlayerStage(
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val size = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
     val travel = with(LocalDensity.current) { 16.dp.roundToPx() }
-    AnimatedContent(
-        targetState = showLyrics,
-        modifier = modifier,
-        transitionSpec = {
-            val offset = if (targetState) travel else -travel
-            ((fadeIn(effects) + slideInVertically(spatial) { offset }) togetherWith
-                (fadeOut(effects) + slideOutVertically(spatial) { -offset })) using
-                SizeTransform { _, _ -> size }
-        },
-        label = "now-playing-stage",
-    ) { lyricsShown ->
-        Box(
-            Modifier.fillMaxWidth().then(
-                if (lyricsShown != showLyrics) Modifier.clearAndSetSemantics {} else Modifier,
-            ),
-        ) {
-            if (lyricsShown) lyrics() else cover()
+    SharedTransitionLayout(modifier) {
+        AnimatedContent(
+            targetState = showLyrics,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                val offset = if (targetState) travel else -travel
+                ((fadeIn(effects) + slideInVertically(spatial) { offset }) togetherWith
+                    (fadeOut(effects) + slideOutVertically(spatial) { -offset })) using
+                    SizeTransform { _, _ -> size }
+            },
+            label = "now-playing-stage",
+        ) { lyricsShown ->
+            val artworkTransition = Modifier.sharedElement(
+                rememberSharedContentState(key = "player-artwork"),
+                animatedVisibilityScope = this@AnimatedContent,
+                boundsTransform = artworkBoundsTransform,
+            )
+            Box(
+                Modifier.fillMaxWidth().then(
+                    if (lyricsShown != showLyrics) Modifier.clearAndSetSemantics {} else Modifier,
+                ),
+            ) {
+                CompositionLocalProvider(LocalArtworkTransition provides artworkTransition) {
+                    if (lyricsShown) lyrics() else cover()
+                }
+            }
         }
     }
 }
@@ -403,6 +426,7 @@ internal fun PlayerArtwork(
             contentKey = { it.id },
             modifier = Modifier
                 .size(side)
+                .then(LocalArtworkTransition.current)
                 .testTag(if (thumbnail) "player-cover-thumbnail" else "player-cover")
                 .graphicsLayer {
                     scaleX = scale
@@ -479,20 +503,53 @@ internal fun PlayerLyricsOptions(
     onShowRomanizationChange: (Boolean) -> Unit,
 ) {
     if (hasRomanization) {
-        PlayerHeaderToggle(
+        PlayerCaptionToggle(
             checked = showRomanization,
+            label = "音",
             onCheckedChange = onShowRomanizationChange,
             description = if (showRomanization) "隐藏音译" else "显示音译",
             modifier = Modifier.testTag("lyrics-romanization"),
-        ) { Text("音", style = MaterialTheme.typography.labelLarge) }
+        )
     }
     if (hasTranslation) {
-        PlayerHeaderToggle(
+        PlayerCaptionToggle(
             checked = showTranslation,
+            label = "译",
             onCheckedChange = onShowTranslationChange,
             description = if (showTranslation) "隐藏译文" else "显示译文",
             modifier = Modifier.testTag("lyrics-translation"),
-        ) { Text("译", style = MaterialTheme.typography.labelLarge) }
+        )
+    }
+}
+
+@Composable
+private fun PlayerCaptionToggle(
+    checked: Boolean,
+    label: String,
+    onCheckedChange: (Boolean) -> Unit,
+    description: String,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    val colors = MaterialTheme.colorScheme
+    IconToggleButton(
+        checked = checked,
+        onCheckedChange = { haptics.toggle(it); onCheckedChange(it) },
+        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = description },
+    ) {
+        Box(
+            modifier = Modifier.sizeIn(minWidth = 28.dp, minHeight = 28.dp)
+                .background(colors.surfaceContainerHigh, MaterialTheme.shapes.extraSmall)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = if (checked) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                color = if (checked) colors.primary else colors.onSurfaceVariant,
+            )
+        }
     }
 }
 

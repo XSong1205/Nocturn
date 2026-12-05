@@ -101,7 +101,7 @@ internal fun LegacyLyricsView(
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
             ) {
                 TextButton(
                     onClick = {

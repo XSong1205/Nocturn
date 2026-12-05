@@ -325,7 +325,33 @@ class PlayerScreensTest {
     }
 
     @Test
-    fun captionControlsSitBelowLyricsAndAbovePlaybackControls() {
+    fun artworkTravelsBetweenTheCoverAndTheLyricsThumbnail() {
+        setPlayer()
+        val cover = compose.onNodeWithTag("player-cover")
+        val thumbnail = compose.onNodeWithTag("player-cover-thumbnail")
+        val large = cover.fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = false
+        cover.performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(112)
+        capture("player-cover-to-lyrics-midpoint.png")
+        val shrinking = thumbnail.fetchSemanticsNode().boundsInRoot
+        compose.mainClock.advanceTimeBy(1_000)
+        val small = thumbnail.fetchSemanticsNode().boundsInRoot
+        assertTrue("the cover shrinks towards the thumbnail", shrinking.width > small.width && shrinking.width < large.width)
+        assertTrue("the cover moves towards the song information", shrinking.center.x > small.center.x && shrinking.center.x < large.center.x)
+
+        thumbnail.performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(112)
+        val growing = cover.fetchSemanticsNode().boundsInRoot
+        assertTrue("the thumbnail expands back towards the cover", growing.width > small.width && growing.width < large.width)
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(large, cover.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    fun captionControlsFloatOverTheBottomEndOfLyrics() {
         compose.setContent {
             NocturnTheme(themeMode = ThemeMode.Dark) {
                 PlayerScreen(state = PreviewData.bilingualPlayerState, initialLyricsVisible = true)
@@ -339,8 +365,15 @@ class PlayerScreensTest {
         val translation = compose.onNodeWithTag("lyrics-translation").fetchSemanticsNode().boundsInRoot
         val lyrics = compose.onNodeWithTag("player-lyrics-list").fetchSemanticsNode().boundsInRoot
         val seek = compose.onNodeWithTag("player-seek").fetchSemanticsNode().boundsInRoot
-        assertTrue("translation should sit between the lyric viewport and the seek bar", translation.top >= lyrics.bottom && translation.bottom <= seek.top)
         val dp = compose.density.density
+        val handle = compose.onNodeWithTag("player-drag-handle", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val collapse = compose.onNodeWithTag("player-collapse").fetchSemanticsNode().boundsInRoot
+        assertEquals("the handle sits near the safe top edge", header.top + 8 * dp, handle.top, dp)
+        assertEquals("the header reserves just 32dp for the handle", 32 * dp, header.height, dp)
+        assertTrue("the collapse control remains easy to tap", collapse.width >= 48 * dp && collapse.height >= 48 * dp)
+        assertEquals("lyrics continue behind the caption controls", lyrics.bottom, translation.bottom, dp)
+        assertEquals("translation floats at the end of the viewport", lyrics.right, translation.right, dp)
+        assertTrue("the seek bar stays below the lyrics", lyrics.bottom <= seek.top)
         val artwork = compose.onNodeWithTag("player-cover-thumbnail").fetchSemanticsNode().boundsInRoot
         val track = compose.onNodeWithTag("player-track-details").fetchSemanticsNode().boundsInRoot
         assertTrue("the thumbnail should sit below the toolbar", artwork.top >= header.bottom + 11 * dp)

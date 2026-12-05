@@ -86,15 +86,15 @@ private val LineScrollChain = LyricsScrollChain(
 private val LineScrollAnimation = tween<Float>(580, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
 
 private fun Typography.lyricLineStyle(compact: Boolean) = if (compact) {
-    headlineSmall.copy(fontSize = 21.sp, lineHeight = 26.sp)
+    headlineMedium
 } else {
-    headlineMedium.copy(fontSize = 30.sp, lineHeight = 36.sp)
+    headlineLarge
 }
 
 private fun Typography.lyricCaptionStyle(compact: Boolean, color: Color) = bodyMedium.copy(
     color = color.copy(alpha = 0.68f),
-    fontSize = if (compact) 13.sp else 16.sp,
-    lineHeight = if (compact) 17.sp else 21.sp,
+    fontSize = if (compact) 16.sp else 18.sp,
+    lineHeight = if (compact) 21.sp else 24.sp,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
     fontWeight = FontWeight.Medium,
 )
@@ -261,7 +261,8 @@ private fun LyricsRenderer(
             textColor = colors.onSurface,
             blendMode = BlendMode.SrcOver,
             // Blur cached row layers, never the whole scrolling viewport. Browsing removes the blur.
-            useBlurEffect = false,
+            useBlurEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            blurDelta = 1.5f,
             showTranslation = showTranslation,
             showPhonetic = showRomanization,
             anchor = LyricsAnchor.Fraction(if (compact) 0.20f else 0.13f),
@@ -275,7 +276,7 @@ private fun LyricsRenderer(
         )
         androidx.compose.animation.AnimatedVisibility(
             visible = listState.isManualScrolling,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
         ) {
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 TextButton(

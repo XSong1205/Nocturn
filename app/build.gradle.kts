@@ -72,6 +72,11 @@ val incrementAppVersion = tasks.register<IncrementAppVersion>("incrementAppVersi
 
 androidComponents {
     onVariants { variant ->
+        val versionSuffix = if (variant.buildType == "release") {
+            providers.gradleProperty("releaseVersionSuffix").orElse("")
+        } else {
+            providers.provider { "" }
+        }
         val packagingRequested = gradle.startParameter.taskNames.any { path ->
             val task = path.substringAfterLast(':')
             val targetsApp = !path.contains(':') || path.substringBeforeLast(':') in listOf("", ":app", "app")
@@ -87,17 +92,20 @@ androidComponents {
         val version = versionText.map { text ->
             Properties().apply { text.reader().use { load(it) } }
         }
+        val versionName = version.zip(versionSuffix) { properties, suffix ->
+            properties.getProperty("versionName") + suffix
+        }
         val variantName = variant.name
         variant.outputs.forEach { output ->
             output.versionCode.set(version.map { it.getProperty("versionCode").toInt() })
-            output.versionName.set(version.map { it.getProperty("versionName") })
+            output.versionName.set(versionName)
             val abi = output.filters.find {
                 it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI
             }?.identifier ?: "universal"
             val sanitizedAbi = abi.replace('-', '_')
             if (output is VariantOutputImpl) {
-                output.outputFileName.set(version.map {
-                    "Nocturn_${it.getProperty("versionName")}_${sanitizedAbi}_$variantName.apk"
+                output.outputFileName.set(versionName.map {
+                    "Nocturn_${it.replace('+', '_')}_${sanitizedAbi}_$variantName.apk"
                 })
             }
         }

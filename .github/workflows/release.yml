@@ -11,8 +11,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -56,35 +56,46 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Read Version from Repository
+      - name: Resolve Release Version
         id: versioning
         run: |
           VERSION_NAME=$(grep '^versionName=' app/version.properties | cut -d'=' -f2 | tr -d '\r\n ')
           VERSION_CODE=$(grep '^versionCode=' app/version.properties | cut -d'=' -f2 | tr -d '\r\n ')
 
-          if [ -z "$VERSION_NAME" ]; then
-            echo "::error::Could not read versionName from app/version.properties"
+          if [[ ! "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected major.minor.patch in app/version.properties"
             exit 1
           fi
 
-          if [[ "$VERSION_NAME" == v* ]]; then
-            TAG_NAME="$VERSION_NAME"
-          else
-            TAG_NAME="v$VERSION_NAME"
+          TAG_NAME="v$VERSION_NAME"
+          VERSION_SUFFIX=""
+          if TAG_COMMIT=$(git rev-parse --verify --quiet "refs/tags/$TAG_NAME^{commit}") && [[ "$TAG_COMMIT" != "$GITHUB_SHA" ]]; then
+            FIX_NUMBER=1
+            while IFS= read -r FIX_TAG; do
+              SUFFIX=${FIX_TAG#"$TAG_NAME"}
+              if [[ ! "$SUFFIX" =~ ^\+fix([1-9][0-9]*)$ ]]; then
+                continue
+              fi
+              if [[ $(git rev-parse "refs/tags/$FIX_TAG^{commit}") == "$GITHUB_SHA" ]]; then
+                VERSION_SUFFIX=$SUFFIX
+                break
+              fi
+              EXISTING_NUMBER=${BASH_REMATCH[1]}
+              if (( EXISTING_NUMBER >= FIX_NUMBER )); then
+                FIX_NUMBER=$((EXISTING_NUMBER + 1))
+              fi
+            done < <(git tag --list "$TAG_NAME+fix*")
+            VERSION_SUFFIX=${VERSION_SUFFIX:-+fix$FIX_NUMBER}
+            TAG_NAME+="$VERSION_SUFFIX"
           fi
 
-          echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
-          echo "VERSION_CODE=$VERSION_CODE" >> $GITHUB_ENV
+          echo "VERSION_SUFFIX=$VERSION_SUFFIX" >> $GITHUB_ENV
           echo "TAG_NAME=$TAG_NAME" >> $GITHUB_ENV
 
           echo "========================================="
-          echo "📦 Target Version: $VERSION_NAME ($VERSION_CODE)"
+          echo "📦 Target Version: $VERSION_NAME$VERSION_SUFFIX ($VERSION_CODE)"
           echo "🏷️ Git Tag: $TAG_NAME"
           echo "========================================="
-
-      - name: Clean Windows Specific Java Config
-        run: |
-          sed -i '/org.gradle.java.home/d' gradle.properties || true
 
       - name: Grant Execute Permission to Gradlew
         run: chmod +x gradlew
@@ -111,12 +122,23 @@ jobs:
           trap 'rm -f -- "$NOCTURN_RELEASE_STORE_FILE"' EXIT
           printf '%s' "$NOCTURN_RELEASE_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$NOCTURN_RELEASE_STORE_FILE"
           unset NOCTURN_RELEASE_KEYSTORE_BASE64
-          ./gradlew :app:assembleRelease --stacktrace --no-configuration-cache
+          ./gradlew "-Dorg.gradle.java.home=$JAVA_HOME" :app:assembleRelease \
+            "-PreleaseVersionSuffix=$VERSION_SUFFIX" --stacktrace --no-configuration-cache
 
       - name: Prepare Artifacts
         run: |
           mkdir -p release-apks
-          cp app/build/outputs/apk/release/*.apk release-apks/
+          node --input-type=module <<'JS'
+          import { copyFileSync, readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+
+          const directory = 'app/build/outputs/apk/release';
+          const { elements } = JSON.parse(readFileSync(join(directory, 'output-metadata.json'), 'utf8'));
+          if (!elements.length) throw new Error('Release build produced no APKs');
+          for (const { outputFile } of elements) {
+            copyFileSync(join(directory, outputFile), join('release-apks', outputFile));
+          }
+          JS
           echo "Found APKs:"
           ls -lh release-apks/
 
@@ -135,12 +157,20 @@ jobs:
             echo "path=$NOTES_PATH" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Update Git Tag
+      - name: Publish Git Tag
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -f "${{ env.TAG_NAME }}" "${{ github.sha }}"
-          git push origin "${{ env.TAG_NAME }}" --force
+          TAG_REF="refs/tags/$TAG_NAME"
+          if TAG_COMMIT=$(git rev-parse --verify --quiet "$TAG_REF^{commit}"); then
+            if [[ "$TAG_COMMIT" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $TAG_NAME already points to a different commit"
+              exit 1
+            fi
+          else
+            git tag "$TAG_NAME" "$GITHUB_SHA"
+          fi
+          git push origin "$TAG_REF"
 
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
@@ -172,7 +202,7 @@ jobs:
         env:
           NOTES_PATH: ${{ needs.release.outputs.notes_path }}
         run: |
-          if [[ ! "$NOTES_PATH" =~ ^docs/releases/v[0-9]+\.[0-9]+\.[0-9]+\.md$ ]]; then
+          if [[ ! "$NOTES_PATH" =~ ^docs/releases/v[0-9]+\.[0-9]+\.[0-9]+(\+fix[1-9][0-9]*)?\.md$ ]]; then
             echo "::error::Unexpected release notes path"
             exit 1
           fi
