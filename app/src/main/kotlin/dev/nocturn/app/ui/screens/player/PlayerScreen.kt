@@ -85,6 +85,7 @@ import dev.nocturn.app.ui.components.GlassMaterials
 import dev.nocturn.app.ui.components.LocalShellBackdrop
 import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.PlayerMonetBackdrop
+import dev.nocturn.app.ui.components.rememberPlayerArtworkSeed
 import dev.nocturn.app.ui.components.glass
 import dev.nocturn.app.ui.components.pressScale
 import dev.nocturn.app.ui.components.rememberHaptics
@@ -116,6 +117,7 @@ fun PlayerScreen(
     sheetDrag: PlayerSheetDrag? = null,
     artworkColorEngine: ColorEngine = ColorEngine.Default,
     artworkDynamicVariant: DynamicVariant = artworkColorEngine.defaultVariant,
+    artworkSeed: Color = rememberPlayerArtworkSeed(state.song).value,
 ) {
     var showLyrics by rememberSaveable { mutableStateOf(initialLyricsVisible) }
     var queueVisible by rememberSaveable { mutableStateOf(false) }
@@ -193,7 +195,7 @@ fun PlayerScreen(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             PlayerMonetBackdrop(
-                song = song,
+                seed = artworkSeed,
                 engine = artworkColorEngine,
                 variant = artworkDynamicVariant,
             )
@@ -245,7 +247,7 @@ fun PlayerScreen(
                         )
                     }
                 } else null,
-                controls = { compact ->
+                controls = { compact, showLyricsToggle ->
                     PlayerControls(
                         progress = displayedProgress,
                         positionMs = displayedPositionMs,
@@ -254,6 +256,7 @@ fun PlayerScreen(
                         buffering = state.buffering,
                         seeking = seekPreview != null,
                         playbackMode = state.playbackMode,
+                        heartbeatLoading = state.heartbeatLoading,
                         compact = compact,
                         onSeekPreview = { seekPreview = it },
                         onSeekCommit = {
@@ -265,6 +268,10 @@ fun PlayerScreen(
                         onNext = onNext,
                         onCyclePlaybackMode = onCyclePlaybackMode,
                         onOpenQueue = { queueVisible = true },
+                        lyricsVisible = showLyrics,
+                        onLyricsVisibleChange = if (showLyricsToggle) {
+                            { showLyrics = it }
+                        } else null,
                     )
                 },
             )

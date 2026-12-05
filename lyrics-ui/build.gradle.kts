@@ -63,9 +63,6 @@ abstract class PrepareLyricsSources : DefaultTask() {
                     }
                 }
             }
-            filesMatching("**/RowPaints.kt") {
-                filter { line: String -> line.replace("const val FocusedRowUnlitAlpha = 0.2f", "const val FocusedRowUnlitAlpha = 0.74f") }
-            }
             filesMatching("**/LyricsItemHeight.kt") {
                 filter { line: String -> line.replace("extent += 8f * density", "extent += $captionGap * density") }
             }

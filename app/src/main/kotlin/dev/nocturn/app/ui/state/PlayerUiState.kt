@@ -29,6 +29,7 @@ data class PlayerUiState(
     val shuffle: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.Off,
     val playbackMode: PlaybackMode = PlaybackMode.Sequence,
+    val heartbeatLoading: Boolean = false,
     val lyrics: Lyrics = Lyrics.EMPTY,
     val lyricsLoading: Boolean = false,
     val queue: List<Song> = emptyList(),

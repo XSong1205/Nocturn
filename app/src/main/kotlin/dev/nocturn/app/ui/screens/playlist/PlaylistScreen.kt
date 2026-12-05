@@ -22,12 +22,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
@@ -42,7 +40,6 @@ import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -54,9 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +68,6 @@ import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
 import dev.nocturn.app.ui.components.LocalBottomChromePadding
-import dev.nocturn.app.ui.components.MetaChip
 import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.ScreenError
 import dev.nocturn.app.ui.components.ScreenLoading
@@ -194,11 +187,11 @@ private fun PlaylistContent(
             info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
         }
     }
-    LaunchedEffect(shouldLoadMore, state.hasMore, state.loadingMore, state.songs.size) {
-        if (shouldLoadMore && state.hasMore && !state.loadingMore) onLoadMore()
+    LaunchedEffect(shouldLoadMore, state.hasMore, state.loadingMore, state.songs.size, state.error) {
+        if (shouldLoadMore && state.hasMore && !state.loadingMore && state.error == null) onLoadMore()
     }
     // Once the hero has scrolled away the playlist name appears in the frosted bar.
-    val heroScrolledAway by listState.scrolledPast(420)
+    val heroScrolledAway by listState.scrolledPast(180)
 
     val widthClass = LocalWindowWidthClass.current
     val isExpanded = widthClass.isExpanded
@@ -240,7 +233,6 @@ private fun PlaylistContent(
                 PlaylistHero(
                     topInset = topPadding,
                     detail = detail,
-                    hasMore = state.hasMore,
                     expanded = descriptionExpanded,
                     onToggleDescription = { descriptionExpanded = !descriptionExpanded },
                 )
@@ -262,7 +254,7 @@ private fun PlaylistContent(
                         append(" 首")
                         if (state.hasMore) append(" · 上滑加载更多")
                     },
-                    modifier = Modifier.padding(top = 26.dp, bottom = 8.dp),
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                 )
             }
             if (state.songs.isEmpty() && !state.loadingMore) {
@@ -354,158 +346,18 @@ private fun PlaylistContent(
 private fun PlaylistHero(
     topInset: Dp,
     detail: PlaylistDetail,
-    hasMore: Boolean,
     expanded: Boolean,
     onToggleDescription: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("playlist-header"),
+            .testTag("playlist-header")
+            .padding(start = 20.dp, end = 20.dp, top = topInset + 12.dp, bottom = 12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to colors.primaryContainer.copy(alpha = 0.5f),
-                        0.5f to colors.surfaceContainerLow.copy(alpha = 0.55f),
-                        1f to Color.Transparent,
-                    ),
-                ),
-        )
-        val isWide = LocalWindowWidthClass.current.isAtLeastMedium
-        if (isWide) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 28.dp, end = 28.dp, top = topInset + 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val playlistIcon = if (detail.name.contains("喜欢") || detail.name.contains("Favorite", ignoreCase = true)) {
-                    Icons.Rounded.Favorite
-                } else {
-                    Icons.AutoMirrored.Rounded.QueueMusic
-                }
-                CoverArt(
-                    imageUrl = detail.coverUrl,
-                    modifier = Modifier
-                        .size(200.dp)
-                        .shadow(
-                            elevation = 22.dp,
-                            shape = MaterialTheme.shapes.extraLarge,
-                            ambientColor = colors.primary.copy(alpha = 0.42f),
-                            spotColor = colors.primary.copy(alpha = 0.48f),
-                        ),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    seed = detail.id.hashCode(),
-                    contentDescription = detail.name,
-                    placeholderIcon = playlistIcon,
-                )
-                Spacer(Modifier.width(28.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    Text(
-                        text = detail.name,
-                        style = MaterialTheme.typography.headlineMediumEmphasized,
-                        color = colors.onSurface,
-                        textAlign = TextAlign.Start,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val creator = detail.creatorName
-                    if (!creator.isNullOrBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CoverArt(
-                                imageUrl = detail.creatorAvatarUrl,
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape),
-                                shape = CircleShape,
-                                seed = creator.hashCode(),
-                                contentDescription = null,
-                                placeholderIcon = Icons.Rounded.Person,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = creator,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        MetaChip(text = "${formatCount(detail.playCount)} 次播放")
-                        MetaChip(text = "${detail.trackCount} 首歌曲")
-                        val frequency = detail.updateFrequency
-                        if (!frequency.isNullOrBlank()) {
-                            MetaChip(
-                                text = frequency,
-                                containerColor = colors.secondaryContainer,
-                                contentColor = colors.onSecondaryContainer,
-                            )
-                        }
-                    }
-                    if (detail.tags.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            detail.tags.take(3).forEach { tag ->
-                                MetaChip(
-                                    text = "# $tag",
-                                    containerColor = colors.tertiaryContainer,
-                                    contentColor = colors.onTertiaryContainer,
-                                )
-                            }
-                        }
-                    }
-                    val description = detail.description
-                    if (!description.isNullOrBlank()) {
-                        Spacer(Modifier.height(12.dp))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.large,
-                            color = colors.surfaceContainerLow,
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Text(
-                                    text = description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = if (expanded) 40 else 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (description.length > 60) {
-                                    ToggleButton(
-                                        checked = expanded,
-                                        onCheckedChange = { onToggleDescription() },
-                                        modifier = Modifier
-                                            .padding(top = 4.dp)
-                                            .testTag("playlist-description-toggle"),
-                                    ) {
-                                        Text(if (expanded) "收起" else "展开完整简介")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = topInset + 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             val playlistIcon = if (detail.name.contains("喜欢") || detail.name.contains("Favorite", ignoreCase = true)) {
                 Icons.Rounded.Favorite
             } else {
@@ -513,114 +365,60 @@ private fun PlaylistHero(
             }
             CoverArt(
                 imageUrl = detail.coverUrl,
-                modifier = Modifier
-                    .size(184.dp)
-                    .shadow(
-                        elevation = 22.dp,
-                        shape = MaterialTheme.shapes.extraLarge,
-                        ambientColor = colors.primary.copy(alpha = 0.42f),
-                        spotColor = colors.primary.copy(alpha = 0.48f),
-                    ),
-                shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier.size(if (LocalWindowWidthClass.current.isAtLeastMedium) 144.dp else 104.dp),
+                shape = MaterialTheme.shapes.large,
                 seed = detail.id.hashCode(),
-                contentDescription = detail.name,
+                contentDescription = null,
                 placeholderIcon = playlistIcon,
             )
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = detail.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!detail.creatorName.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = detail.creatorName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "${detail.trackCount} 首歌曲 · ${formatCount(detail.playCount)} 次播放",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                if (!detail.updateFrequency.isNullOrBlank()) {
+                    Text(detail.updateFrequency, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+        val description = detail.description
+        if (!description.isNullOrBlank()) {
+            Spacer(Modifier.height(10.dp))
             Text(
-                text = detail.name,
-                style = MaterialTheme.typography.headlineMediumEmphasized,
-                color = colors.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 3,
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val creator = detail.creatorName
-            if (!creator.isNullOrBlank()) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CoverArt(
-                        imageUrl = detail.creatorAvatarUrl,
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape),
-                        shape = CircleShape,
-                        seed = creator.hashCode(),
-                        contentDescription = null,
-                        placeholderIcon = Icons.Rounded.Person,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = creator,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MetaChip(text = "${formatCount(detail.playCount)} 次播放")
-                MetaChip(text = "${detail.trackCount} 首歌曲")
-                val frequency = detail.updateFrequency
-                if (!frequency.isNullOrBlank()) {
-                    MetaChip(
-                        text = frequency,
-                        containerColor = colors.secondaryContainer,
-                        contentColor = colors.onSecondaryContainer,
-                    )
-                }
-            }
-            if (detail.tags.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    detail.tags.take(3).forEach { tag ->
-                        MetaChip(
-                            text = "# $tag",
-                            containerColor = colors.tertiaryContainer,
-                            contentColor = colors.onTertiaryContainer,
-                        )
-                    }
-                }
-            }
-            val description = detail.description
-            if (!description.isNullOrBlank()) {
-                Spacer(Modifier.height(18.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = colors.surfaceContainerLow,
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = if (expanded) 40 else 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (description.length > 60) {
-                            ToggleButton(
-                                checked = expanded,
-                                onCheckedChange = { onToggleDescription() },
-                                modifier = Modifier
-                                    .padding(top = 6.dp)
-                                    .testTag("playlist-description-toggle"),
-                            ) {
-                                Text(if (expanded) "收起" else "展开完整简介")
-                            }
-                        }
-                    }
-                }
-            }
-            if (hasMore) {
-                Spacer(Modifier.height(4.dp))
+            if (description.length > 60) {
+                TextButton(
+                    onClick = onToggleDescription,
+                    modifier = Modifier.testTag("playlist-description-toggle"),
+                ) { Text(if (expanded) "收起" else "展开简介") }
             }
         }
     }
-}
 }
 
 @Composable
@@ -651,7 +449,7 @@ private fun PlaylistActions(
                             onPlayAll(state.songs)
                         },
                         modifier = Modifier.testTag("playlist-play-all"),
-                        enabled = state.songs.isNotEmpty(),
+                        enabled = state.songs.isNotEmpty() && !state.preparingPlayback,
                     ) {
                         Icon(
                             Icons.Rounded.PlayArrow,
@@ -659,7 +457,7 @@ private fun PlaylistActions(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("播放全部")
+                        Text(if (state.preparingPlayback) "正在准备队列…" else "播放全部")
                     }
                 },
                 trailingButton = {

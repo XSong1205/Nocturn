@@ -1,18 +1,27 @@
 package dev.nocturn.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
@@ -24,6 +33,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.ThemeMode
@@ -171,6 +181,34 @@ class PlayerScreensTest {
     }
 
     @Test
+    fun heartbeatLoadingFeedbackAppearsImmediatelyAndDoesNotBlockSwitching() {
+        var player by mutableStateOf(PreviewData.playerState.copy(playbackMode = PlaybackMode.Sequence))
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                PlayerScreen(
+                    state = player,
+                    onCyclePlaybackMode = {
+                        player = if (player.playbackMode == PlaybackMode.Sequence) {
+                            player.copy(playbackMode = PlaybackMode.Heartbeat, heartbeatLoading = true)
+                        } else {
+                            player.copy(playbackMode = PlaybackMode.Shuffle, heartbeatLoading = false)
+                        }
+                    },
+                )
+            }
+        }
+
+        val button = compose.onNodeWithTag("player-mode")
+        button.performClick()
+        compose.onNodeWithText("心动模式开启中").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_500)
+        compose.onNodeWithText("心动模式开启中").assertIsDisplayed()
+        button.performClick()
+        compose.onNodeWithText("随机播放").assertIsDisplayed()
+        compose.onNodeWithText("心动模式开启中").assertDoesNotExist()
+    }
+
+    @Test
     fun lyricsToggleShowsCurrentSyncedLine() {
         setPlayer()
 
@@ -296,7 +334,8 @@ class PlayerScreensTest {
         waitForLyricRow(compose, 2)
         val header = compose.onNodeWithTag("player-header").fetchSemanticsNode().boundsInRoot
         val toggle = compose.onNodeWithTag("player-toggle-lyrics").assertIsOn().fetchSemanticsNode().boundsInRoot
-        assertTrue("lyrics toggle belongs in the header", toggle.top >= header.top && toggle.bottom <= header.bottom)
+        val actions = compose.onNodeWithTag("player-supporting-actions").fetchSemanticsNode().boundsInRoot
+        assertTrue("lyrics toggle belongs in the playback toolbar", toggle.top >= actions.top && toggle.bottom <= actions.bottom)
         val translation = compose.onNodeWithTag("lyrics-translation").fetchSemanticsNode().boundsInRoot
         val lyrics = compose.onNodeWithTag("player-lyrics-list").fetchSemanticsNode().boundsInRoot
         val seek = compose.onNodeWithTag("player-seek").fetchSemanticsNode().boundsInRoot
@@ -307,7 +346,7 @@ class PlayerScreensTest {
         assertTrue("the thumbnail should sit below the toolbar", artwork.top >= header.bottom + 11 * dp)
         assertTrue("the full-height lyrics view should have a 64dp thumbnail", artwork.height >= 63 * dp)
         assertEquals("the song information is vertically centered with the thumbnail", artwork.center.y, track.center.y, dp)
-        assertEquals("the thumbnail and lyrics share a start edge", lyrics.left + 16 * dp, artwork.left, dp)
+        assertEquals("the thumbnail aligns with the lyrics viewport", lyrics.left, artwork.left, dp)
         assertTrue("compact visuals should retain full touch targets", toggle.height >= 48 * dp && translation.height >= 48 * dp)
         compose.onNodeWithText("译").assertExists()
         compose.onNodeWithText("译文").assertDoesNotExist()
@@ -352,6 +391,95 @@ class PlayerScreensTest {
     }
 
     @Test
+    fun seekSliderCenterTapCommitsHalfwayOnce() {
+        val seeked = mutableListOf<Float>()
+        setPlayer(onSeek = { seeked.add(it) })
+
+        compose.onNodeWithTag("player-seek").performTouchInput { click(center) }
+
+        assertEquals(1, seeked.size)
+        assertEquals(0.5f, seeked.single(), 0.01f)
+    }
+
+    @Test
+    fun draggingCenteredSeekThumbCommitsOnlyOnRelease() {
+        val seeked = mutableListOf<Float>()
+        setPlayer(
+            state = PreviewData.playerState.copy(positionMs = 50_000L, durationMs = 100_000L),
+            onSeek = { seeked.add(it) },
+        )
+
+        val seek = compose.onNodeWithTag("player-seek")
+        seek.assertRangeInfoEquals(ProgressBarRangeInfo(0.5f, 0f..1f))
+        seek.performTouchInput {
+            down(center)
+            moveTo(centerRight)
+        }
+        compose.runOnIdle { assertTrue("dragging only previews progress", seeked.isEmpty()) }
+        seek.performTouchInput { up() }
+
+        assertEquals(1, seeked.size)
+        assertTrue("release commits the final position", seeked.single() > 0.9f)
+    }
+
+    @Test
+    fun playingSeekWaveStaysBeforeTheThumbAtDifferentPositions() {
+        val durationMs = 100_000L
+        val positions = listOf(18_000L, 60_000L, 75_000L, 96_000L)
+        var positionMs by mutableStateOf(positions.first())
+        var layoutDirection by mutableStateOf(LayoutDirection.Ltr)
+        var primaryArgb = 0
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                val primary = MaterialTheme.colorScheme.primary.toArgb()
+                SideEffect { primaryArgb = primary }
+                CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                    PlayerScreen(
+                        state = PreviewData.playerState.copy(
+                            playing = true,
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                        ),
+                    )
+                }
+            }
+        }
+
+        val thumbPixelThreshold = 24 * compose.density.density
+        val seek = compose.onNodeWithTag("player-seek")
+        for (direction in LayoutDirection.entries) {
+            compose.runOnIdle { layoutDirection = direction }
+            for (position in positions) {
+                compose.runOnIdle { positionMs = position }
+                seek.assertRangeInfoEquals(ProgressBarRangeInfo(position.toFloat() / durationMs, 0f..1f))
+                for (phaseStepMs in listOf(144L, 848L)) {
+                    compose.mainClock.advanceTimeBy(phaseStepMs)
+                    val image = seek.captureToImage().asAndroidBitmap()
+                    val primaryPixelsByColumn = IntArray(image.width) { fromStart ->
+                        val x = if (direction == LayoutDirection.Ltr) fromStart else image.width - 1 - fromStart
+                        (0 until image.height).count { y -> image.getPixel(x, y) == primaryArgb }
+                    }
+                    // The tall thumb and short wave share a color. Their heights identify the thumb.
+                    val thumb = primaryPixelsByColumn.indices.filter { primaryPixelsByColumn[it] >= thumbPixelThreshold }
+                    val sample = "$direction, $position ms, animation phase ${compose.mainClock.currentTime} ms"
+                    assertTrue("seek thumb should be visible at $sample", thumb.isNotEmpty())
+                    assertTrue(
+                        "active wave should be visible before the thumb at $sample",
+                        (0 until thumb.first()).any { primaryPixelsByColumn[it] > 0 },
+                    )
+                    assertTrue(
+                        "active wave should end before the thumb at $sample",
+                        (thumb.last() + 1 until image.width).none { primaryPixelsByColumn[it] > 0 },
+                    )
+                }
+                if (direction == LayoutDirection.Ltr && position == 75_000L) {
+                    capture("player-cover-progress-75-dark.png")
+                }
+            }
+        }
+    }
+
+    @Test
     fun playbackErrorIsSurfaced() {
         setPlayer(state = PreviewData.playerState.copy(error = "获取播放地址失败"))
 
@@ -359,7 +487,7 @@ class PlayerScreensTest {
     }
 
     @Test
-    fun queueSheetOpensFromToolbar() {
+    fun queueSheetOpensFromQueueButton() {
         setPlayer()
 
         compose.onNodeWithTag("player-queue").performClick()
@@ -449,12 +577,38 @@ class PlayerScreensTest {
 
     @Test
     fun capturePlayerScreenshotsForReview() {
+        val theme = mutableStateOf(ThemeMode.Light)
+        var bottomSystemInset = 0
         compose.setContent {
-            NocturnTheme(themeMode = ThemeMode.Dark) {
+            val safeDrawingBottom = WindowInsets.safeDrawing.getBottom(LocalDensity.current)
+            SideEffect { bottomSystemInset = safeDrawingBottom }
+            NocturnTheme(themeMode = theme.value) {
                 PlayerScreen(state = PreviewData.playerState)
             }
         }
         compose.waitForIdle()
+        capture("player-cover-light.png")
+        val dp = compose.density.density
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val dock = compose.onNodeWithTag("player-dock").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val play = compose.onNodeWithTag("player-toggle-play").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val mode = compose.onNodeWithTag("player-mode").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val queue = compose.onNodeWithTag("player-queue").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val bottomMargin = (root.bottom - dock.bottom - bottomSystemInset) / dp
+        assertTrue("regular portrait leaves room below the controls: ${bottomMargin}dp", bottomMargin in 36f..52f)
+        val lyrics = compose.onNodeWithTag("player-toggle-lyrics").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("supporting actions have their own row below transport", lyrics.top > play.bottom && mode.top > play.bottom && queue.top > play.bottom)
+        assertEquals("lyrics and mode share the supporting row", lyrics.center.y, mode.center.y, dp)
+        assertEquals("mode and queue share the supporting row", mode.center.y, queue.center.y, dp)
+        assertTrue("the toolbar orders lyrics, mode, then queue", lyrics.center.x < mode.center.x && mode.center.x < queue.center.x)
+        assertTrue("the play button is more prominent than the supporting actions", play.height > mode.height && play.height > queue.height)
+        val previous = compose.onNodeWithTag("player-previous").fetchSemanticsNode().boundsInRoot
+        val next = compose.onNodeWithTag("player-next").fetchSemanticsNode().boundsInRoot
+        assertEquals("play is centered", root.center.x, play.center.x, dp)
+        assertEquals("skip buttons sit symmetrically around play", play.center.x - previous.center.x, next.center.x - play.center.x, dp)
+        assertTrue("skip controls have enough space around play", play.left - previous.right >= 15 * dp)
+
+        compose.runOnIdle { theme.value = ThemeMode.Dark }
         capture("player-cover-dark.png")
         compose.onNodeWithTag("player-toggle-lyrics").performClick()
         compose.waitForIdle()
@@ -486,15 +640,18 @@ class PlayerScreensTest {
         val artwork = compose.onNodeWithTag("player-cover").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val details = compose.onNodeWithTag("player-track-details").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val seek = compose.onNodeWithTag("player-seek").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val play = compose.onNodeWithTag("player-toggle-play").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val mode = compose.onNodeWithTag("player-mode").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val queue = compose.onNodeWithTag("player-queue").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val dp = compose.density.density
         capture("player-small-window-cover.png")
-        // Match the content height of a 320×480dp Pixel 10 window after status/navigation insets.
-        assertTrue("short window should fit a 156dp cover, measured ${artwork.width / dp}dp", artwork.width >= 156 * dp)
-        assertEquals(12 * dp, details.top - artwork.bottom, dp)
-        assertEquals(8 * dp, seek.top - details.bottom, 2 * dp)
-        compose.onNodeWithTag("player-queue").assertIsDisplayed()
-        val play = compose.onNodeWithTag("player-toggle-play").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("play button must fit without scrolling", play.height >= 55 * dp)
+        assertTrue("short window should retain a large cover, measured ${artwork.width / dp}dp", artwork.width >= 144 * dp)
+        assertTrue("short portrait leaves a small gap before the track details", (details.top - artwork.bottom) / dp in 4f..24f)
+        assertTrue("short portrait leaves a small gap before seeking", (seek.top - details.bottom) / dp in 4f..24f)
+        assertEquals("mode shares the compact transport row", play.center.y, mode.center.y, dp)
+        assertEquals("queue shares the compact transport row", play.center.y, queue.center.y, dp)
+        assertTrue("play remains a full touch target", play.width >= 48 * dp && play.height >= 48 * dp)
+        assertTrue("queue remains a full touch target", queue.width >= 48 * dp && queue.height >= 48 * dp)
     }
 
     @Test

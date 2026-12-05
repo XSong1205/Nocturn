@@ -69,11 +69,11 @@ private suspend fun fetchCoverSeedColor(
 @Composable
 internal fun rememberPlayerArtworkSeed(
     song: Song?,
-    fallback: Color,
+    fallback: Color = playerArtworkFallback(song),
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
 ): State<Color> {
     val context = LocalContext.current
-    val seed = remember { mutableStateOf(fallback) }
+    val seed = remember(song == null) { mutableStateOf(Color.Unspecified) }
     LaunchedEffect(context, imageLoader, song?.id, song?.cover, fallback) {
         val extracted = fetchCoverSeedColor(context, imageLoader, song?.cover)
         // A cancelled/late request must never repaint the currently playing song.
@@ -83,21 +83,28 @@ internal fun rememberPlayerArtworkSeed(
     return seed
 }
 
-/** One artwork-derived Monet surface, following the app's color scheme and extraction style. */
+@Composable
+private fun playerArtworkFallback(song: Song?): Color {
+    val colors = MaterialTheme.colorScheme
+    return remember(song?.id, song?.name, song?.cover, colors) {
+        val accents = listOf(colors.primary, colors.secondary, colors.tertiary)
+        accents[Math.floorMod(artworkSeed(song?.id, song?.name, song?.cover), accents.size)]
+    }
+}
+
+/** Start animating only after the first artwork or fallback color is available. */
 @Composable
 fun PlayerMonetBackdrop(
-    song: Song?,
+    seed: Color,
     modifier: Modifier = Modifier,
     dark: Boolean = LocalIsDarkTheme.current,
     engine: ColorEngine = ColorEngine.Default,
     variant: DynamicVariant = engine.defaultVariant,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val fallback = remember(song?.id, song?.name, song?.cover, colors) {
-        val accents = listOf(colors.primary, colors.secondary, colors.tertiary)
-        accents[Math.floorMod(artworkSeed(song?.id, song?.name, song?.cover), accents.size)]
+    if (seed == Color.Unspecified) {
+        Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+        return
     }
-    val seed by rememberPlayerArtworkSeed(song, fallback)
     PlayerArtworkBackground(
         seedColor = seed,
         modifier = modifier,

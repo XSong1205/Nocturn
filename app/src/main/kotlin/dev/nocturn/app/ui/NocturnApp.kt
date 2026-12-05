@@ -99,6 +99,7 @@ import dev.nocturn.app.ui.screens.library.LikedSongsScreen
 import dev.nocturn.app.ui.screens.library.LoginSheet
 import dev.nocturn.app.ui.screens.player.MiniPlayer
 import dev.nocturn.app.ui.screens.player.PlayerScreen
+import dev.nocturn.app.ui.components.rememberPlayerArtworkSeed
 import dev.nocturn.app.ui.screens.player.PlayerSheetDrag
 import dev.nocturn.app.ui.screens.player.PlayerQueueSheet
 import dev.nocturn.app.ui.screens.playlist.AlbumScreen
@@ -164,6 +165,8 @@ fun NocturnApp(model: NocturnViewModel) {
         colorEngine = library.colorEngine,
         dynamicVariant = library.dynamicVariant,
     ) {
+        val artworkSong by remember(playerState) { derivedStateOf { playerState.value.song } }
+        val artworkSeed = rememberPlayerArtworkSeed(artworkSong)
         // Routed pages are recorded once into a layer; the floating chrome blurs that capture.
         val pageBackdrop = if (blurAvailable) rememberLayerBackdrop() else null
         // The global tactile switch: every `rememberHaptics()` below this point reads it, so the
@@ -356,6 +359,7 @@ fun NocturnApp(model: NocturnViewModel) {
                             onCyclePlaybackMode = model::cyclePlaybackMode,
                             onQueueSongClick = model::playQueueIndex,
                             sheetDrag = playerSheet,
+                            artworkSeed = artworkSeed.value,
                             artworkColorEngine = library.colorEngine,
                             artworkDynamicVariant = library.dynamicVariant,
                         )
@@ -525,7 +529,7 @@ private fun HomeRoute(model: NocturnViewModel) {
         },
         onOpenDaily = dropUnlessResumed { model.openDailySongs() },
         onPlayAllDaily = { model.playAll(home.dailySongs) },
-        onPlayPlaylist = model::playPlaylist,
+        onPlayPlaylist = { model.playPlaylist(it) },
         onRoamingClick = model::openRoaming,
         onSearchClick = dropUnlessResumed {
             model.selectTab(AppTab.Search)
@@ -678,10 +682,8 @@ private fun PlaylistRoute(id: Long, model: NocturnViewModel) {
     PlaylistScreen(
         state = rememberLastNonNull(entry) ?: PlaylistUiState(playlistId = id, loading = true),
         onBack = { model.back() },
-        onPlayAll = model::playAll,
-        onSongClick = { song, songs ->
-            model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
-        },
+        onPlayAll = { model.playPlaylist(id) },
+        onSongClick = { song, _ -> model.playPlaylist(id, song.id) },
         onLikeClick = model::toggleLike,
         onLoadMore = { model.loadMorePlaylist(id) },
         onRetry = { model.loadPlaylist(id) },

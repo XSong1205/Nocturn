@@ -11,7 +11,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.stopScroll
@@ -262,8 +261,7 @@ private fun LyricsRenderer(
             textColor = colors.onSurface,
             blendMode = BlendMode.SrcOver,
             // Blur cached row layers, never the whole scrolling viewport. Browsing removes the blur.
-            useBlurEffect = !compact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-            blurDelta = 1.5f,
+            useBlurEffect = false,
             showTranslation = showTranslation,
             showPhonetic = showRomanization,
             anchor = LyricsAnchor.Fraction(if (compact) 0.20f else 0.13f),
@@ -271,7 +269,7 @@ private fun LyricsRenderer(
             bottomFade = LyricsFade.Fraction(if (compact) 0.10f else 0.18f),
             itemSpacing = if (compact) 12.dp else 22.dp,
             keepAliveZone = 24.dp,
-            scrollAnimationSpec = if (scrubbing) snap() else LineScrollAnimation,
+            scrollAnimationSpec = LineScrollAnimation,
             scrollChain = if (scrubbing || isBackward) null else LineScrollChain,
             autoScrollResumeDelayMillis = 3_500,
         )

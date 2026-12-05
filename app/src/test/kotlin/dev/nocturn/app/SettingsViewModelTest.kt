@@ -18,6 +18,7 @@ import dev.nocturn.app.data.model.SearchAlbumsPage
 import dev.nocturn.app.data.model.SearchArtistsPage
 import dev.nocturn.app.data.model.SearchPlaylistsPage
 import dev.nocturn.app.data.model.SearchSongsPage
+import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.playback.PlayableSong
 import dev.nocturn.app.playback.PlaybackEngine
@@ -25,8 +26,19 @@ import dev.nocturn.app.playback.PlaybackSnapshot
 import dev.nocturn.app.playback.RepeatMode
 import dev.nocturn.app.ui.state.AppTab
 import dev.nocturn.app.ui.state.Screen
+import dev.nocturn.app.ui.state.PlaybackMode
 import dev.nocturn.app.ui.util.formatFileSize
 import dev.nocturn.localapi.client.AudioQuality
+import dev.nocturn.localapi.client.ImmerseType
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -45,12 +57,15 @@ import java.io.File
 @Config(sdk = [36])
 class SettingsViewModelTest {
 
-    private fun createViewModel(): NocturnViewModel {
+    private fun createViewModel(
+        fixtureRepository: MusicRepository = FakeMusicRepository(),
+        fixturePlayback: PlaybackEngine = FakePlaybackEngine(),
+    ): NocturnViewModel {
         val app = RuntimeEnvironment.getApplication() as NocturnApplication
         app.container = object : AppContainer(app) {
             override val settings = SettingsStore(app)
-            override val repository: MusicRepository = FakeMusicRepository()
-            override val playback: PlaybackEngine = FakePlaybackEngine()
+            override val repository: MusicRepository = fixtureRepository
+            override val playback: PlaybackEngine = fixturePlayback
         }
         return NocturnViewModel(app)
     }
@@ -350,6 +365,168 @@ class SettingsViewModelTest {
         assertEquals(0L, model.settingsUi.value.cacheSizeBytes)
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun playingSelectedPlaylistSongUsesServerOffsetsAndKeepsTheOrderedQueue() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val first = Song(31, "开场", emptyList(), null, 180_000)
+            val selected = Song(12, "选中的歌曲", emptyList(), null, 180_000)
+            val last = Song(23, "最后一首", emptyList(), null, 180_000)
+            val playlistId = 217L
+            val requestedOffsets = mutableListOf<Int>()
+            val repository = object : FakeMusicRepository() {
+                override suspend fun playlistSongs(id: Long, offset: Int, limit: Int): PlaylistSongsPage {
+                    assertEquals(playlistId, id)
+                    requestedOffsets += offset
+                    return when (offset) {
+                        0 -> PlaylistSongsPage(listOf(first), total = 9, nextOffset = 4)
+                        4 -> PlaylistSongsPage(listOf(selected), total = 9, nextOffset = 8)
+                        8 -> PlaylistSongsPage(listOf(last), total = 9, nextOffset = null)
+                        else -> error("Unexpected playlist offset: $offset")
+                    }
+                }
+
+                override suspend fun streamUrls(
+                    ids: List<Long>,
+                    quality: AudioQuality,
+                    immerseType: ImmerseType?,
+                    unblock: Boolean,
+                ): Map<Long, String?> = ids.associateWith { "https://example.com/$it" }
+            }
+            val engine = RecordingPlaybackEngine()
+            val model = createViewModel(repository, engine)
+
+            model.playPlaylist(playlistId, selected.id)
+            runCurrent()
+
+            val orderedIds = listOf(first.id, selected.id, last.id)
+            assertEquals(listOf(0, 4, 8), requestedOffsets)
+            assertEquals(listOf(orderedIds), engine.installedQueues)
+            assertEquals(selected.id, engine.snapshot.value.currentSongId)
+            assertEquals(1, model.player.value.currentIndex)
+            assertEquals(orderedIds, model.player.value.queue.map { it.id })
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun cyclingModeWhilePlaylistHeartbeatResolvesStreamsKeepsThePreviousQueue() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val response = CompletableDeferred<Unit>()
+        try {
+            val current = Song(31, "正在播放", emptyList(), null, 180_000)
+            val next = Song(12, "队列中的下一首", emptyList(), null, 180_000)
+            val recommendation = Song(23, "心动推荐", emptyList(), null, 180_000)
+            val playlist = PlaylistSummary(217, "歌单")
+            var resolvingHeartbeat = false
+            val repository = object : FakeMusicRepository() {
+                override suspend fun playlistSongs(id: Long, offset: Int, limit: Int): PlaylistSongsPage =
+                    PlaylistSongsPage(listOf(current, next), total = 2, nextOffset = null)
+
+                override suspend fun intelligenceList(songId: Long, playlistId: Long, startSongId: Long?): List<Song> =
+                    listOf(current, recommendation)
+
+                override suspend fun streamUrls(
+                    ids: List<Long>,
+                    quality: AudioQuality,
+                    immerseType: ImmerseType?,
+                    unblock: Boolean,
+                ): Map<Long, String?> {
+                    if (recommendation.id in ids) {
+                        resolvingHeartbeat = true
+                        withContext(NonCancellable) { response.await() }
+                    }
+                    return ids.associateWith { "https://example.com/$it" }
+                }
+            }
+            val engine = RecordingPlaybackEngine()
+            val model = createViewModel(repository, engine)
+            val originalIds = listOf(current.id, next.id)
+            model.playSongs(listOf(current, next), 0)
+            runCurrent()
+            assertEquals(listOf(originalIds), engine.installedQueues)
+
+            model.startHeartbeatMode(playlist)
+            runCurrent()
+            assertTrue("heartbeat is waiting for stream URLs", resolvingHeartbeat)
+            assertEquals(PlaybackMode.Heartbeat, model.player.value.playbackMode)
+            assertTrue(model.player.value.heartbeatLoading)
+
+            model.cyclePlaybackMode()
+            runCurrent()
+            assertEquals(PlaybackMode.Shuffle, model.player.value.playbackMode)
+            assertFalse(model.player.value.heartbeatLoading)
+            response.complete(Unit)
+            runCurrent()
+
+            assertEquals(listOf(originalIds), engine.installedQueues)
+            assertEquals(originalIds, model.player.value.queue.map { it.id })
+            assertEquals(PlaybackMode.Shuffle, model.player.value.playbackMode)
+        } finally {
+            response.complete(Unit)
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun changingModeWhileHeartbeatLoadsIgnoresLateRecommendations() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val song = dev.nocturn.app.data.model.Song(1, "歌曲", emptyList(), null, 180_000)
+            val recommendation = dev.nocturn.app.data.model.Song(2, "推荐", emptyList(), null, 180_000)
+            val response = CompletableDeferred<List<dev.nocturn.app.data.model.Song>>()
+            val fixtureRepository = object : FakeMusicRepository() {
+                override suspend fun streamUrls(
+                    ids: List<Long>,
+                    quality: AudioQuality,
+                    immerseType: dev.nocturn.localapi.client.ImmerseType?,
+                    unblock: Boolean,
+                ): Map<Long, String?> = ids.associateWith { "https://example.com/$it" }
+
+                override suspend fun intelligenceList(
+                    songId: Long,
+                    playlistId: Long,
+                    startSongId: Long?,
+                ): List<dev.nocturn.app.data.model.Song> = withContext(NonCancellable) { response.await() }
+            }
+            val engine = object : FakePlaybackEngine() {
+                val state = MutableStateFlow(PlaybackSnapshot())
+                override val snapshot: StateFlow<PlaybackSnapshot> = state
+                var queueUpdates = 0
+                override fun setQueue(songs: List<PlayableSong>, startIndex: Int) {
+                    queueUpdates++
+                    state.value = state.value.copy(currentSongId = songs[startIndex].id, currentIndex = startIndex)
+                }
+            }
+            val app = RuntimeEnvironment.getApplication() as NocturnApplication
+            app.container = object : AppContainer(app) {
+                override val settings = SettingsStore(app)
+                override val repository: MusicRepository = fixtureRepository
+                override val playback: PlaybackEngine = engine
+            }
+            val model = NocturnViewModel(app)
+            model.playSongs(listOf(song), 0)
+            runCurrent()
+            model.cyclePlaybackMode()
+            assertEquals(PlaybackMode.Heartbeat, model.player.value.playbackMode)
+            assertTrue(model.player.value.heartbeatLoading)
+            runCurrent()
+            model.cyclePlaybackMode()
+            assertEquals(PlaybackMode.Shuffle, model.player.value.playbackMode)
+            assertFalse(model.player.value.heartbeatLoading)
+            response.complete(listOf(recommendation))
+            runCurrent()
+            assertEquals(PlaybackMode.Shuffle, model.player.value.playbackMode)
+            assertEquals(1, engine.queueUpdates)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 
     private open class FakeMusicRepository : MusicRepository {
         override val session: StateFlow<AccountProfile?> = MutableStateFlow(null)
@@ -393,7 +570,22 @@ class SettingsViewModelTest {
         override fun close() {}
     }
 
-    private class FakePlaybackEngine : PlaybackEngine {
+    private class RecordingPlaybackEngine : FakePlaybackEngine() {
+        private val state = MutableStateFlow(PlaybackSnapshot())
+        override val snapshot: StateFlow<PlaybackSnapshot> = state
+        val installedQueues = mutableListOf<List<Long>>()
+
+        override fun setQueue(songs: List<PlayableSong>, startIndex: Int) {
+            installedQueues += songs.map { it.id }
+            state.value = state.value.copy(currentSongId = songs[startIndex].id, currentIndex = startIndex)
+        }
+
+        override fun setShuffle(enabled: Boolean) {
+            state.value = state.value.copy(shuffle = enabled)
+        }
+    }
+
+    private open class FakePlaybackEngine : PlaybackEngine {
         override val snapshot: StateFlow<PlaybackSnapshot> = MutableStateFlow(PlaybackSnapshot())
         override suspend fun connect() {}
         override fun setQueue(songs: List<PlayableSong>, startIndex: Int) {}

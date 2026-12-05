@@ -109,7 +109,6 @@ import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.EmptyState
-import dev.nocturn.app.ui.components.GlassMaterials
 import dev.nocturn.app.ui.components.LocalBottomChromePadding
 import dev.nocturn.app.ui.components.PlaylistCard
 import dev.nocturn.app.ui.components.ScreenError
@@ -270,7 +269,6 @@ fun SearchScreen(
                 saturation = if (dark) 1.25f else 1.45f,
             ),
             fallback = fallbackContainer,
-            highlight = null,
         )
     }
 

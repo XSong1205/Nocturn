@@ -25,7 +25,6 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
-import top.yukonga.miuix.kmp.blur.highlight.Highlight
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.textureBlur
@@ -51,16 +50,14 @@ val isLegacyPlatform: Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
 val LocalShellBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 /**
- * One frosted material: blur radius, the colour layers blended over the blurred backdrop (tint plus
- * saturation boost, the HyperOS recipe), an optional glass edge highlight and the opaque [fallback]
- * used when blur is unavailable.
+ * Backdrop blur radius, tint and saturation, plus the opaque [fallback] used when blur is
+ * unavailable.
  */
 @Immutable
 data class GlassMaterial(
     val blurRadius: Float,
     val colors: BlurColors,
     val fallback: Color,
-    val highlight: Highlight? = null,
 )
 
 object GlassMaterials {
@@ -81,7 +78,7 @@ object GlassMaterials {
         }
     }
 
-    /** Raised capsules over the chrome, such as the mini player. Lighter tint plus an edge stroke. */
+    /** Lighter tint for floating controls over the chrome, such as the mini player. */
     @Composable
     fun capsule(): GlassMaterial {
         val dark = LocalIsDarkTheme.current
@@ -95,7 +92,6 @@ object GlassMaterials {
                     saturation = if (dark) 1.3f else 1.5f,
                 ),
                 fallback = fallback,
-                highlight = if (dark) Highlight.GlassStrokeSmallDark else Highlight.GlassStrokeSmallLight,
             )
         }
     }
@@ -138,7 +134,7 @@ fun Modifier.glass(
         shape = shape,
         blurRadius = material.blurRadius,
         colors = material.colors,
-        highlight = material.highlight,
+        highlight = null,
         enabled = enabled,
     )
 } else {
@@ -159,6 +155,7 @@ fun Modifier.glassEdge(
     blurRadius = material.blurRadius,
     gradient = gradient,
     colors = material.colors,
+    highlight = null,
 )
 
 /**

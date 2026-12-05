@@ -18,6 +18,7 @@ import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.PlaylistDetail
 import dev.nocturn.app.data.model.PlaylistSongsPage
+import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.QrLoginState
 import dev.nocturn.app.data.model.SearchAlbumsPage
 import dev.nocturn.app.data.model.SearchArtistsPage
@@ -51,6 +52,7 @@ import dev.nocturn.app.ui.state.SearchTab
 import dev.nocturn.app.ui.state.SearchUiState
 import dev.nocturn.app.ui.state.SettingsUiState
 import java.io.File
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import dev.nocturn.app.ui.util.greetingForHour
 import dev.nocturn.localapi.client.AudioQuality
@@ -58,6 +60,7 @@ import dev.nocturn.localapi.client.ImmerseType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -174,6 +177,11 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var searchRequest: Job? = null
     private var suggestionRequest: Job? = null
     private var playbackRequest: Job? = null
+    private var heartbeatRequest: Job? = null
+    private var queueRestoreRequest: Job? = null
+    private var playbackModeBeforeHeartbeat = PlaybackMode.Sequence
+    private var heartbeatQueueApplied = false
+    private var preparingPlaylistId: Long? = null
     private var lyricsRequest: Job? = null
     private var currentLyricsSongId: Long? = null
     private var loginPoll: Job? = null
@@ -674,6 +682,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         detail = detail,
                         songs = page.songs,
                         hasMore = page.nextOffset != null,
+                        nextOffset = page.nextOffset,
                         likedSongIds = likedSongIds.toSet(),
                         isLoggedIn = repository.isLoggedIn(),
                         nowPlayingSongId = mutablePlayer.value.song?.id,
@@ -690,16 +699,22 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     fun loadMorePlaylist(playlistId: Long) {
         val state = playlistStates[playlistId] ?: return
         val detail = state.detail ?: return
+        val offset = state.nextOffset ?: return
         if (state.loading || state.loadingMore || !state.hasMore) return
+        playlistStates.update(playlistId) { it.copy(loadingMore = true) }
         viewModelScope.launch {
-            playlistStates.update(playlistId) { it.copy(loadingMore = true) }
             try {
-                val page = repository.playlistSongs(detail.id, state.songs.size, 50)
+                val page = repository.playlistSongs(detail.id, offset, 50)
+                ensureActive()
+                val nextOffset = page.nextOffset
+                check(nextOffset == null || nextOffset > offset) { "Invalid playlist page offset" }
                 playlistStates.update(playlistId) {
                     it.copy(
                         songs = it.songs + page.songs,
-                        hasMore = page.nextOffset != null,
+                        hasMore = nextOffset != null,
+                        nextOffset = nextOffset,
                         loadingMore = false,
+                        error = null,
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -1182,22 +1197,61 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         notify("私人漫游功能正在开发中，敬请期待")
     }
 
-    fun playPlaylist(playlistId: Long) {
-        viewModelScope.launch {
+    fun playPlaylist(playlistId: Long, startSongId: Long? = null) {
+        cancelHeartbeatPreparation()
+        queueRestoreRequest?.cancel()
+        clearPreparingPlaylist()
+        playbackRequest?.cancel()
+        preparingPlaylistId = playlistId
+        playlistStates.update(playlistId) { it.copy(preparingPlayback = true) }
+        playbackRequest = viewModelScope.launch {
+            mutablePlayer.update { it.copy(buffering = true, error = null) }
+            mutableMiniPlayer.update { it.copy(buffering = true) }
             try {
-                val songs = playlistStates[playlistId]?.songs?.takeIf { it.isNotEmpty() }
-                    ?: repository.playlistSongs(playlistId, 0, 50).songs
-                if (songs.isNotEmpty()) {
-                    playSongs(songs, 0)
-                } else {
-                    notify("歌单为空或暂无可用歌曲")
+                val songs = loadPlaylistSongs(playlistId)
+                ensureActive()
+                if (songs.isEmpty()) {
+                    failPlayback("歌单为空或暂无可用歌曲")
+                    return@launch
                 }
+                val startIndex = if (startSongId == null) 0 else songs.indexOfFirst { it.id == startSongId }
+                if (startIndex < 0) {
+                    failPlayback("所选歌曲已不在歌单中。")
+                    return@launch
+                }
+                playResolvedSongs(songs, startIndex, requireStartSong = startSongId != null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                notify("播放失败，请稍后重试")
+            } catch (error: Exception) {
+                ensureActive()
+                failPlayback(error.userMessage())
+            } finally {
+                if (coroutineContext[Job]?.isActive == true) {
+                    clearPreparingPlaylist()
+                }
             }
         }
+    }
+
+    private fun clearPreparingPlaylist() {
+        preparingPlaylistId?.let { id ->
+            playlistStates.update(id) { it.copy(preparingPlayback = false) }
+        }
+        preparingPlaylistId = null
+    }
+
+    private suspend fun loadPlaylistSongs(playlistId: Long): List<Song> {
+        val songs = mutableListOf<Song>()
+        var offset: Int? = 0
+        while (offset != null) {
+            val currentOffset = offset
+            val page = repository.playlistSongs(playlistId, currentOffset, 200)
+            coroutineContext.ensureActive()
+            songs.addAll(page.songs)
+            offset = page.nextOffset
+            check(offset == null || offset > currentOffset) { "Invalid playlist page offset" }
+        }
+        return songs
     }
 
     @Volatile
@@ -1256,11 +1310,15 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun playSongs(songs: List<Song>, startIndex: Int) {
         if (songs.isEmpty()) return
+        cancelHeartbeatPreparation()
+        queueRestoreRequest?.cancel()
         startPlayback(songs, startIndex.coerceIn(0, songs.lastIndex))
     }
 
     fun playQueueIndex(index: Int) {
         if (queue.isEmpty()) return
+        cancelHeartbeatPreparation()
+        queueRestoreRequest?.cancel()
         startPlayback(queue, index.coerceIn(0, queue.lastIndex))
     }
 
@@ -1281,56 +1339,64 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun startPlayback(songs: List<Song>, startIndex: Int) {
+        clearPreparingPlaylist()
         playbackRequest?.cancel()
         playbackRequest = viewModelScope.launch {
             mutablePlayer.update { it.copy(buffering = true, error = null) }
             mutableMiniPlayer.update { it.copy(buffering = true) }
             try {
-                if (!connectEngine()) {
-                    failPlayback("播放服务未就绪，请稍后重试。")
-                    return@launch
-                }
-                val playable = resolvePlayableSongs(songs)
-                if (playable.isEmpty()) {
-                    failPlayback("暂时没有可用音源，这首歌可能需要会员或登录。")
-                    return@launch
-                }
-                val startSong = songs[startIndex]
-                val engineIndex = playable.indexOfFirst { it.id == startSong.id }
-                    .takeIf { it >= 0 } ?: 0
-                if (currentPlaybackMode != PlaybackMode.Heartbeat) {
-                    currentPlaybackMode = when {
-                        engine.snapshot.value.shuffle -> PlaybackMode.Shuffle
-                        engine.snapshot.value.repeatMode == RepeatMode.One -> PlaybackMode.SingleCycle
-                        else -> PlaybackMode.Sequence
-                    }
-                }
-                queue = songs
-                engine.setQueue(playable, engineIndex)
-                engine.play()
-                mutablePlayer.update {
-                    it.copy(
-                        song = playable.getOrNull(engineIndex)?.let { p -> songs.firstOrNull { s -> s.id == p.id } },
-                        buffering = true,
-                        error = null,
-                        queue = songs,
-                        currentIndex = startIndex,
-                        liked = startSong.id in likedSongIds,
-                        qualityLabel = settings.quality.displayName(),
-                        playbackMode = currentPlaybackMode,
-                    )
-                }
-                mutableMiniPlayer.update {
-                    it.copy(song = startSong, buffering = true, progress = 0f)
-                }
-                rememberPlayed(startSong)
-                loadLyrics(startSong)
+                playResolvedSongs(songs, startIndex)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                ensureActive()
                 failPlayback(error.userMessage())
             }
         }
+    }
+
+    private suspend fun playResolvedSongs(songs: List<Song>, startIndex: Int, requireStartSong: Boolean = false) {
+        val connected = connectEngine()
+        coroutineContext.ensureActive()
+        if (!connected) {
+            failPlayback("播放服务未就绪，请稍后重试。")
+            return
+        }
+        val playable = resolvePlayableSongs(songs)
+        coroutineContext.ensureActive()
+        val preferredIndex = playable.indexOfFirst { it.id == songs[startIndex].id }
+        if (playable.isEmpty() || (requireStartSong && preferredIndex < 0)) {
+            failPlayback("暂时没有可用音源，这首歌可能需要会员或登录。")
+            return
+        }
+        val engineIndex = preferredIndex.coerceAtLeast(0)
+        val queueIndex = if (preferredIndex >= 0) startIndex else songs.indexOfFirst { it.id == playable[engineIndex].id }
+        val song = songs[queueIndex]
+        if (currentPlaybackMode != PlaybackMode.Heartbeat) {
+            currentPlaybackMode = when {
+                engine.snapshot.value.shuffle -> PlaybackMode.Shuffle
+                engine.snapshot.value.repeatMode == RepeatMode.One -> PlaybackMode.SingleCycle
+                else -> PlaybackMode.Sequence
+            }
+        }
+        queue = songs
+        engine.setQueue(playable, engineIndex)
+        engine.play()
+        mutablePlayer.update {
+            it.copy(
+                song = song,
+                buffering = true,
+                error = null,
+                queue = songs,
+                currentIndex = queueIndex,
+                liked = song.id in likedSongIds,
+                qualityLabel = settings.quality.displayName(),
+                playbackMode = currentPlaybackMode,
+            )
+        }
+        mutableMiniPlayer.update { it.copy(song = song, buffering = true, progress = 0f) }
+        rememberPlayed(song)
+        loadLyrics(song)
     }
 
     private fun failPlayback(message: String) {
@@ -1369,6 +1435,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleShuffle() {
+        cancelHeartbeatPreparation()
         val enabled = !engine.snapshot.value.shuffle
         engine.setShuffle(enabled)
         currentPlaybackMode = if (enabled) PlaybackMode.Shuffle else PlaybackMode.Sequence
@@ -1377,6 +1444,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun cycleRepeatMode() {
+        cancelHeartbeatPreparation()
         val next = when (engine.snapshot.value.repeatMode) {
             RepeatMode.Off -> RepeatMode.All
             RepeatMode.All -> RepeatMode.One
@@ -1390,11 +1458,48 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         mutablePlayer.update { it.copy(repeatMode = next, playbackMode = currentPlaybackMode) }
     }
 
-    /**
-     * Cycles playback mode in order:
-     * 顺序播放(列表循环) -> 心动模式 -> 随机播放 -> 单曲循环
-     * Backs up current queue upon entering heartbeat mode, and restores it when leaving heartbeat mode.
-     */
+    private fun beginHeartbeatPreparation() {
+        cancelHeartbeatPreparation()
+        queueRestoreRequest?.cancel()
+        playbackModeBeforeHeartbeat = currentPlaybackMode
+        currentPlaybackMode = PlaybackMode.Heartbeat
+        mutablePlayer.update { it.copy(playbackMode = PlaybackMode.Heartbeat, heartbeatLoading = true) }
+    }
+
+    private fun cancelHeartbeatPreparation() {
+        heartbeatRequest?.cancel()
+        heartbeatRequest = null
+        if (mutablePlayer.value.heartbeatLoading) {
+            currentPlaybackMode = playbackModeBeforeHeartbeat
+            mutablePlayer.update { it.copy(playbackMode = currentPlaybackMode, heartbeatLoading = false) }
+        }
+    }
+
+    private fun applyHeartbeatQueue(
+        songs: List<Song>,
+        playable: List<PlayableSong>,
+        engineIndex: Int,
+        snapshot: PlaybackSnapshot,
+    ) {
+        if (!heartbeatQueueApplied) savedQueueBeforeHeartbeat = queue.toList()
+        queue = songs
+        engine.setQueue(playable, engineIndex)
+        if (playable[engineIndex].id == snapshot.currentSongId) engine.seekTo(snapshot.positionMs)
+        engine.setShuffle(false)
+        engine.setRepeatMode(RepeatMode.All)
+        heartbeatQueueApplied = true
+        mutablePlayer.update {
+            it.copy(
+                playbackMode = PlaybackMode.Heartbeat,
+                heartbeatLoading = false,
+                shuffle = false,
+                repeatMode = RepeatMode.All,
+                queue = songs,
+            )
+        }
+    }
+
+    /** Cycles through sequence, heartbeat, shuffle, and single-track repeat. */
     fun cyclePlaybackMode() {
         when (currentPlaybackMode) {
             PlaybackMode.Sequence -> {
@@ -1408,94 +1513,93 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     }
                     return
                 }
-                savedQueueBeforeHeartbeat = queue.toList()
-                viewModelScope.launch {
+                beginHeartbeatPreparation()
+                heartbeatRequest = viewModelScope.launch {
                     try {
                         val favoritePid = mutableLibrary.value.playlists.firstOrNull {
                             it.specialType == 5 || it.name.contains("喜欢")
                         }?.id ?: 0L
-                        val pid = if (activePlaylistId != null && activePlaylistId!! > 0) activePlaylistId!! else favoritePid
-                        val recs = repository.intelligenceList(
-                            songId = current.id,
-                            playlistId = if (pid > 0) pid else current.id,
-                        )
-                        if (recs.isNotEmpty()) {
-                            val newQueue = if (recs.any { it.id == current.id }) recs else listOf(current) + recs
-                            val playable = resolvePlayableSongs(newQueue)
-                            if (playable.isNotEmpty()) {
-                                val engineIndex = playable.indexOfFirst { it.id == current.id }.coerceAtLeast(0)
-                                queue = newQueue
-                                engine.setQueue(playable, engineIndex)
-                                engine.setShuffle(false)
-                                engine.setRepeatMode(RepeatMode.All)
-                                currentPlaybackMode = PlaybackMode.Heartbeat
-                                mutablePlayer.update {
-                                    it.copy(
-                                        playbackMode = PlaybackMode.Heartbeat,
-                                        shuffle = false,
-                                        repeatMode = RepeatMode.All,
-                                        queue = newQueue,
-                                    )
-                                }
-                                return@launch
-                            }
+                        val pid = activePlaylistId?.takeIf { it > 0 } ?: favoritePid
+                        val recs = repository.intelligenceList(current.id, if (pid > 0) pid else current.id)
+                        ensureActive()
+                        if (recs.isEmpty()) {
+                            cancelHeartbeatPreparation()
+                            notify("心动模式推荐失败，请稍后重试")
+                            return@launch
                         }
-                        notify("心动模式推荐失败，请稍后重试")
-                    } catch (e: Exception) {
-                        notify("开启心动模式失败：${e.userMessage()}")
+                        val newQueue = if (recs.any { it.id == current.id }) recs else listOf(current) + recs
+                        val playable = resolvePlayableSongs(newQueue)
+                        ensureActive()
+                        val snapshot = engine.snapshot.value
+                        if (snapshot.currentSongId != current.id) {
+                            cancelHeartbeatPreparation()
+                            return@launch
+                        }
+                        val engineIndex = playable.indexOfFirst { it.id == current.id }
+                        if (engineIndex < 0) {
+                            cancelHeartbeatPreparation()
+                            notify("当前歌曲暂无可用音源")
+                            return@launch
+                        }
+                        applyHeartbeatQueue(newQueue, playable, engineIndex, snapshot)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (coroutineContext[Job]?.isActive == true) {
+                            cancelHeartbeatPreparation()
+                            notify("开启心动模式失败：${error.userMessage()}")
+                        }
                     }
                 }
             }
             PlaybackMode.Heartbeat -> {
+                val wasApplied = heartbeatQueueApplied
                 val saved = savedQueueBeforeHeartbeat
+                cancelHeartbeatPreparation()
                 savedQueueBeforeHeartbeat = null
-                if (saved != null && saved.isNotEmpty()) {
-                    queue = saved
-                    val current = mutablePlayer.value.song
-                    viewModelScope.launch {
-                        val playable = resolvePlayableSongs(saved)
-                        if (playable.isNotEmpty()) {
-                            val idx = current?.let { c -> playable.indexOfFirst { it.id == c.id } }
-                                ?.takeIf { it >= 0 } ?: 0
-                            engine.setQueue(playable, idx)
-                        }
-                    }
-                }
+                heartbeatQueueApplied = false
                 currentPlaybackMode = PlaybackMode.Shuffle
                 engine.setShuffle(true)
                 engine.setRepeatMode(RepeatMode.All)
                 mutablePlayer.update {
-                    it.copy(
-                        playbackMode = PlaybackMode.Shuffle,
-                        shuffle = true,
-                        repeatMode = RepeatMode.All,
-                        queue = queue,
-                    )
+                    it.copy(playbackMode = PlaybackMode.Shuffle, heartbeatLoading = false, shuffle = true, repeatMode = RepeatMode.All)
+                }
+                if (wasApplied && !saved.isNullOrEmpty()) {
+                    queueRestoreRequest?.cancel()
+                    queueRestoreRequest = viewModelScope.launch {
+                        try {
+                            val current = mutablePlayer.value.song
+                            val restored = if (current != null && saved.none { it.id == current.id }) listOf(current) + saved else saved
+                            val playable = resolvePlayableSongs(restored)
+                            ensureActive()
+                            val snapshot = engine.snapshot.value
+                            val index = playable.indexOfFirst { it.id == snapshot.currentSongId }
+                            if (index >= 0) {
+                                queue = restored
+                                engine.setQueue(playable, index)
+                                engine.seekTo(snapshot.positionMs)
+                                mutablePlayer.update { it.copy(queue = restored) }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            ensureActive()
+                            notify("恢复播放队列失败：${error.userMessage()}")
+                        }
+                    }
                 }
             }
             PlaybackMode.Shuffle -> {
                 currentPlaybackMode = PlaybackMode.SingleCycle
                 engine.setShuffle(false)
                 engine.setRepeatMode(RepeatMode.One)
-                mutablePlayer.update {
-                    it.copy(
-                        playbackMode = PlaybackMode.SingleCycle,
-                        shuffle = false,
-                        repeatMode = RepeatMode.One,
-                    )
-                }
+                mutablePlayer.update { it.copy(playbackMode = PlaybackMode.SingleCycle, shuffle = false, repeatMode = RepeatMode.One) }
             }
             PlaybackMode.SingleCycle -> {
                 currentPlaybackMode = PlaybackMode.Sequence
                 engine.setShuffle(false)
                 engine.setRepeatMode(RepeatMode.All)
-                mutablePlayer.update {
-                    it.copy(
-                        playbackMode = PlaybackMode.Sequence,
-                        shuffle = false,
-                        repeatMode = RepeatMode.All,
-                    )
-                }
+                mutablePlayer.update { it.copy(playbackMode = PlaybackMode.Sequence, shuffle = false, repeatMode = RepeatMode.All) }
             }
         }
     }
@@ -1503,47 +1607,62 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     /**
      * Starts heartbeat mode seeded from a specific playlist (e.g. "我喜欢的音乐").
      */
-    fun startHeartbeatMode(playlist: dev.nocturn.app.data.model.PlaylistSummary? = null) {
-        viewModelScope.launch {
+    fun startHeartbeatMode(playlist: PlaylistSummary? = null) {
+        val targetPlaylist = playlist ?: mutableLibrary.value.playlists.firstOrNull {
+            it.specialType == 5 || it.name.contains("喜欢")
+        }
+        if (targetPlaylist == null) {
+            notify("未找到红心歌单，无法开启心动模式")
+            return
+        }
+        playbackRequest?.cancel()
+        clearPreparingPlaylist()
+        beginHeartbeatPreparation()
+        val initialSongId = engine.snapshot.value.currentSongId
+        heartbeatRequest = viewModelScope.launch {
             try {
-                val targetPlaylist = playlist ?: mutableLibrary.value.playlists.firstOrNull {
-                    it.specialType == 5 || it.name.contains("喜欢")
-                }
-                if (targetPlaylist == null) {
-                    notify("未找到红心歌单，无法开启心动模式")
-                    return@launch
-                }
-                savedQueueBeforeHeartbeat = queue.toList()
-                activePlaylistId = targetPlaylist.id
-
-                val songs = repository.playlistSongs(targetPlaylist.id, 0).songs
+                val songs = loadPlaylistSongs(targetPlaylist.id)
                 if (songs.isEmpty()) {
                     notify("歌单为空，无法开启心动模式")
                     return@launch
                 }
-                val current = mutablePlayer.value.song
-                val seedSong = if (current != null && songs.any { it.id == current.id }) current else songs.first()
+                val seedSong = songs.firstOrNull { it.id == initialSongId } ?: songs.first()
 
                 val recs = repository.intelligenceList(songId = seedSong.id, playlistId = targetPlaylist.id)
+                ensureActive()
                 val fullList = if (recs.isNotEmpty()) {
                     if (recs.any { it.id == seedSong.id }) recs else listOf(seedSong) + recs
                 } else {
                     songs
                 }
-                playSongs(fullList, 0)
-                currentPlaybackMode = PlaybackMode.Heartbeat
-                engine.setShuffle(false)
-                engine.setRepeatMode(RepeatMode.All)
-                mutablePlayer.update {
-                    it.copy(
-                        playbackMode = PlaybackMode.Heartbeat,
-                        shuffle = false,
-                        repeatMode = RepeatMode.All,
-                    )
+                val connected = connectEngine()
+                ensureActive()
+                if (!connected) {
+                    notify("播放服务未就绪，请稍后重试。")
+                    return@launch
                 }
+                val playable = resolvePlayableSongs(fullList)
+                ensureActive()
+                val snapshot = engine.snapshot.value
+                if (snapshot.currentSongId != initialSongId) return@launch
+                val seedIndex = playable.indexOfFirst { it.id == seedSong.id }
+                if (seedIndex < 0) {
+                    notify("心动模式的起始歌曲暂无可用音源")
+                    return@launch
+                }
+                activePlaylistId = targetPlaylist.id
+                applyHeartbeatQueue(fullList, playable, seedIndex, snapshot)
+                engine.play()
                 notify("已开启心动模式")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
+                ensureActive()
                 notify("开启心动模式失败：${e.userMessage()}")
+            } finally {
+                if (coroutineContext[Job]?.isActive == true && mutablePlayer.value.heartbeatLoading) {
+                    cancelHeartbeatPreparation()
+                }
             }
         }
     }

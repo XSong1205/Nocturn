@@ -235,6 +235,33 @@ class LyricsViewTest {
     }
 
     @Test
+    fun draggingTheSeekBarKeepsLyricsScrollAnimated() {
+        val sample = mutableLongStateOf(24_000L)
+        compose.setContent {
+            NocturnTheme {
+                LyricsView(
+                    PreviewData.lyrics,
+                    sample.longValue,
+                    false,
+                    Modifier.fillMaxSize(),
+                    durationMs = 269_000,
+                    positionOverride = true,
+                )
+            }
+        }
+        waitForLyricRow(compose, 2)
+        val initialTop = compose.onNode(lyricRow(5), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { sample.longValue = 40_000L }
+        compose.mainClock.advanceTimeBy(64)
+        val carriedTop = compose.onNode(lyricRow(5), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        compose.mainClock.advanceTimeBy(1_500)
+        val settledTop = compose.onNode(lyricRow(5), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+
+        assertTrue("seek preview should move lyrics smoothly", initialTop > carriedTop && carriedTop > settledTop + 1f)
+    }
+
+    @Test
     fun seekingBackwardsDoesNotCauseLyricsRowsToOverlap() {
         val sample = mutableLongStateOf(40_000L)
         compose.setContent {

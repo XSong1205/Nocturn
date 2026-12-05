@@ -32,6 +32,7 @@ import dev.nocturn.app.ui.screens.search.SearchScreen
 import dev.nocturn.app.ui.screens.settings.SettingsScreen
 import dev.nocturn.app.ui.theme.NocturnTheme
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -99,11 +100,35 @@ class AdaptiveLargeScreenTest {
         compose.onNodeWithTag("player-like").assertIsDisplayed()
 
         // Right pane synchronized lyrics simultaneously visible
+        val playback = compose.onNodeWithTag("player-playback-pane").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val lyrics = compose.onNodeWithTag("player-lyrics-pane").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("the lyrics pane sits to the right of playback", playback.right < lyrics.left)
+        compose.onNodeWithTag("player-toggle-lyrics").assertDoesNotExist()
         compose.onNodeWithTag("player-lyrics-list").assertIsDisplayed()
         compose.onNodeWithTag("lyrics-translation").assertIsDisplayed().performClick()
         compose.onNodeWithTag("lyrics-romanization").assertIsDisplayed().performClick()
 
         saveScreenshot("tablet-player-two-pane")
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h900dp-mdpi")
+    fun portraitMediumWindowKeepsPlaybackCenteredAndBounded() {
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                PlayerScreen(state = PreviewData.playerState)
+            }
+        }
+
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val dock = compose.onNodeWithTag("player-dock").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val cover = compose.onNodeWithTag("player-cover").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(root.center.x, dock.center.x, 1f)
+        assertEquals(dock.center.x, cover.center.x, 1f)
+        assertTrue("the playback column stays within a comfortable reach", dock.width <= 496 * compose.density.density)
+        compose.onNodeWithTag("player-toggle-lyrics").assertIsDisplayed()
+        compose.onNodeWithTag("player-lyrics-pane").assertDoesNotExist()
+        saveScreenshot("medium-player-portrait")
     }
 
     @Test

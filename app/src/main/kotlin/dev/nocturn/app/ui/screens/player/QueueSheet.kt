@@ -23,16 +23,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import dev.nocturn.app.ui.components.BlurBehindWindow
 import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.state.PlayerUiState
+import kotlinx.coroutines.launch
 
 /**
  * Bottom-sheet view of the play queue. The current row is highlighted (and animated by
@@ -46,7 +49,11 @@ internal fun PlayerQueueSheet(
     onSongClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sheetState = rememberModalBottomSheetState()
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+    )
     // Open with the current song in view, one row of context above it.
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = (state.currentIndex - 1).coerceAtLeast(0),
@@ -58,7 +65,6 @@ internal fun PlayerQueueSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        BlurBehindWindow()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -89,12 +95,12 @@ internal fun PlayerQueueSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (state.currentIndex >= 0 && state.queue.isNotEmpty()) {
-                    Text(
-                        text = "${state.currentIndex + 1} / ${state.queue.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                if (state.currentIndex in state.queue.indices) {
+                    TextButton(onClick = {
+                        scope.launch { listState.animateScrollToItem(state.currentIndex) }
+                    }) {
+                        Text("定位当前 ${state.currentIndex + 1} / ${state.queue.size}")
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -108,7 +114,7 @@ internal fun PlayerQueueSheet(
                     state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp),
+                        .heightIn(max = 600.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     itemsIndexed(state.queue) { index, song ->
@@ -117,7 +123,8 @@ internal fun PlayerQueueSheet(
                             onClick = { onSongClick(index) },
                             index = index + 1,
                             isPlaying = index == state.currentIndex && state.playing,
-                            showDuration = false,
+                            showCover = false,
+                            showDuration = true,
                         )
                     }
                 }
