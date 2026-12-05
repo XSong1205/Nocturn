@@ -796,11 +796,14 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         }
     }
 
-    override suspend fun setLiked(songId: Long, liked: Boolean): Boolean =
+    override suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean =
         withContext(Dispatchers.IO) {
             guarded {
                 require(songId > 0) { "A positive song id is required." }
-                val (cookie, _) = loginIdentity()
+                val (cookie, profile) = loginIdentity()
+                if (profile.id != accountId) {
+                    throw MusicRepositoryException(Kind.Service, "登录账号已切换，请重试。")
+                }
                 requestOk(
                     LocalApiEndpoint.Like,
                     buildJsonObject {
@@ -1070,14 +1073,9 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
 
     private suspend fun cookieOrNull(): String? = sessionStore.cookie()
 
-    private suspend fun loginIdentity(): Pair<String, AccountProfile> {
-        val profile = session.value
-        val cookie = sessionStore.accountCookie()
-        if (profile == null || cookie == null) {
-            throw MusicRepositoryException(Kind.Service, "请先登录网易云账号后再使用此功能。")
-        }
-        return cookie to profile
-    }
+    private suspend fun loginIdentity(): Pair<String, AccountProfile> =
+        sessionStore.accountIdentity()
+            ?: throw MusicRepositoryException(Kind.Service, "请先登录网易云账号后再使用此功能。")
 
     private suspend fun <T> guarded(block: suspend () -> T): T = try {
         block()

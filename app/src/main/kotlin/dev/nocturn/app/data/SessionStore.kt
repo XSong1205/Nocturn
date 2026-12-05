@@ -54,6 +54,13 @@ internal class SessionStore(context: Context) {
         accountCookieLocked()
     }
 
+    /** Reads the profile and its cookie together while sign-in and sign-out are excluded. */
+    suspend fun accountIdentity(): Pair<String, AccountProfile>? = lock.withLock {
+        val profile = mutableSession.value ?: return@withLock null
+        val cookie = accountCookieLocked() ?: return@withLock null
+        cookie to profile
+    }
+
     /** The persisted anonymous/guest cookie, or null when not registered. */
     suspend fun anonymousCookie(): String? = lock.withLock {
         anonymousCookieLocked()

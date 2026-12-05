@@ -114,7 +114,7 @@ interface MusicRepository {
     suspend fun likedSongIds(): Set<Long>
 
     /** Likes or unlikes a song for the logged-in account; returns the resulting state. */
-    suspend fun setLiked(songId: Long, liked: Boolean): Boolean
+    suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean
 
     suspend fun likedSongs(): List<Song>
 

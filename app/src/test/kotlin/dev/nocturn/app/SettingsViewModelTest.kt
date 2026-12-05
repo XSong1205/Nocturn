@@ -561,7 +561,7 @@ class SettingsViewModelTest {
             override val session: StateFlow<AccountProfile?> = MutableStateFlow(profile)
             override suspend fun restoreSession(): AccountProfile = profile
             override suspend fun likedSongIds(): Set<Long> = storedLikedIds.toSet()
-            override suspend fun setLiked(songId: Long, liked: Boolean): Boolean {
+            override suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean {
                 if (liked) storedLikedIds += songId else storedLikedIds -= songId
                 return liked
             }
@@ -605,7 +605,7 @@ class SettingsViewModelTest {
                     storedLikedIds.toSet()
                 }
             }
-            override suspend fun setLiked(songId: Long, liked: Boolean): Boolean {
+            override suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean {
                 if (liked) storedLikedIds += songId else storedLikedIds -= songId
                 return liked
             }
@@ -704,7 +704,7 @@ class SettingsViewModelTest {
         override suspend fun accountStats(): AccountStats = error("Not needed")
         override suspend fun userPlaylists(): List<PlaylistSummary> = emptyList()
         override suspend fun likedSongIds(): Set<Long> = emptySet()
-        override suspend fun setLiked(songId: Long, liked: Boolean): Boolean = false
+        override suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean = false
         override suspend fun likedSongs(): List<dev.nocturn.app.data.model.Song> = emptyList()
         override suspend fun dailySongs(): List<dev.nocturn.app.data.model.Song> = emptyList()
         override suspend fun personalizedSongs(): List<dev.nocturn.app.data.model.Song> = emptyList()

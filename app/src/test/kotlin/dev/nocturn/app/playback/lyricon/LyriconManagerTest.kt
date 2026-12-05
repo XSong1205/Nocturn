@@ -851,7 +851,7 @@ class LyriconManagerTest {
 
         override suspend fun likedSongIds(): Set<Long> = emptySet()
 
-        override suspend fun setLiked(songId: Long, liked: Boolean): Boolean = false
+        override suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean = false
 
         override suspend fun likedSongs(): List<NocturnSong> = emptyList()
 

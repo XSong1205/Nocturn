@@ -217,9 +217,21 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             repository.session.collect { profile ->
                 favorites.syncAccount()
                 if (profile != null) {
+                    val previousAccountId = mutableLibrary.value.profile?.id
                     val wasLoggedIn = mutableLibrary.value.loggedIn
                     mutableLibrary.update { it.copy(loggedIn = true, profile = profile) }
                     mutableHome.update { it.copy(isLoggedIn = true, isVip = profile.vipLevel > 0) }
+                    if (previousAccountId != null && previousAccountId != profile.id) {
+                        viewModelScope.launch {
+                            try {
+                                favorites.ensureLoaded()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                // A library refresh can retry loading the favorites.
+                            }
+                        }
+                    }
                     if (!wasLoggedIn) {
                         loadHome(refresh = true)
                         loadSearchLanding()
@@ -855,9 +867,16 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 val stats = runCatching { repository.accountStats() }.getOrNull()
                 val playlists = runCatching { repository.userPlaylists() }.getOrDefault(emptyList())
                 val recent = runCatching { repository.recentSongs() }.getOrDefault(emptyList())
-                runCatching { favorites.refresh() }
+                try {
+                    favorites.refresh()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Keep the rest of the library available if favorites cannot be loaded.
+                }
                 if (repository.session.value?.id != profile.id) {
                     favorites.syncAccount()
+                    mutableLibrary.update { it.copy(loading = false) }
                     return@launch
                 }
                 mutableLibrary.update {

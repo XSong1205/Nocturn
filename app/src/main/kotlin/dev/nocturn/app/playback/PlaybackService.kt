@@ -37,8 +37,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -133,7 +135,6 @@ class PlaybackService : MediaSessionService() {
         val session = MediaSession.Builder(this, QueueRecoveryPlayer(exoPlayer))
             .setSessionActivity(sessionActivity)
             .setCallback(LikeCallback(container.favorites))
-            .setMediaButtonPreferences(listOf(LikeMediaButton.create(isLiked = false, enabled = false)))
             .build()
         mediaSession = session
         startFavoriteSync(session, exoPlayer, container.favorites)
@@ -156,14 +157,27 @@ class PlaybackService : MediaSessionService() {
             }
                 .distinctUntilChanged()
                 .collect { state ->
-                    val button = listOf(
-                        LikeMediaButton.create(isLiked = state.isLiked, enabled = state.enabled),
-                    )
-                    session.setMediaButtonPreferences(button)
+                    val buttons = if (state.enabled) {
+                        listOf(LikeMediaButton.create(isLiked = state.isLiked, enabled = true))
+                    } else {
+                        emptyList()
+                    }
+                    session.setMediaButtonPreferences(buttons)
                 }
         }
-        // Prime the state in case the account session was restored before this service started.
-        serviceScope.launch { runCatching { favorites.refresh() } }
+        val repository = (application as NocturnApplication).container.repository
+        serviceScope.launch {
+            repository.session.map { it?.id }.distinctUntilChanged().collectLatest {
+                favorites.syncAccount()
+                try {
+                    favorites.ensureLoaded()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The heart stays hidden until a later library refresh loads the list.
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -223,12 +237,15 @@ class PlaybackService : MediaSessionService() {
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
             val future = SettableFuture.create<SessionResult>()
+            val displayedAccount = favorites.snapshot.value
             serviceScope.launch {
                 val code = try {
                     val songId = MediaItemMapping.songIdOf(session.player.currentMediaItem?.mediaId)
                     when {
                         songId == null -> SessionError.ERROR_BAD_VALUE
-                        favorites.toggle(songId) == null -> SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED
+                        !displayedAccount.loaded || !displayedAccount.loggedIn -> SessionError.ERROR_INVALID_STATE
+                        favorites.toggle(songId, displayedAccount.accountId, requireLoaded = true) == null ->
+                            SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED
                         else -> SessionResult.RESULT_SUCCESS
                     }
                 } catch (cancelled: CancellationException) {
@@ -238,7 +255,7 @@ class PlaybackService : MediaSessionService() {
                     SessionError.ERROR_UNKNOWN
                 }
                 future.set(SessionResult(code))
-            }
+            }.invokeOnCompletion { future.cancel(false) }
             return future
         }
     }

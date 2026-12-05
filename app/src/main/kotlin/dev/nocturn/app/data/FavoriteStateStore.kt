@@ -23,7 +23,7 @@ class FavoriteStateStore(
     private val isLoggedIn: () -> Boolean,
     private val currentAccountId: () -> Long?,
     private val loadLikedSongIds: suspend () -> Set<Long>,
-    private val persistLiked: suspend (songId: Long, liked: Boolean) -> Boolean,
+    private val persistLiked: suspend (accountId: Long, songId: Long, liked: Boolean) -> Boolean,
 ) {
     private val mutex = Mutex()
     private val mutableSnapshot = MutableStateFlow(FavoriteStateSnapshot())
@@ -34,62 +34,60 @@ class FavoriteStateStore(
         refreshLocked(currentAccountId())
     }
 
-    /** Returns the persisted resulting state, or null when no authenticated account is available. */
-    suspend fun toggle(songId: Long): Boolean? = mutex.withLock {
+    suspend fun ensureLoaded() {
+        mutex.withLock {
+            val current = syncAccount()
+            if (!current.loaded) refreshLocked(current.accountId)
+        }
+    }
+
+    /** Returns the persisted state, or null if the requested account or favorite list is unavailable. */
+    suspend fun toggle(
+        songId: Long,
+        expectedAccountId: Long? = currentAccountId(),
+        requireLoaded: Boolean = false,
+    ): Boolean? = mutex.withLock {
         require(songId > 0L) { "A positive song id is required." }
 
-        val accountId = currentAccountId()
-        if (accountId == null || !isLoggedIn()) {
-            syncAccount()
-            return@withLock null
-        }
+        val current = syncAccount()
+        val accountId = current.accountId ?: return@withLock null
+        if (accountId != expectedAccountId || (requireLoaded && !current.loaded)) return@withLock null
 
-        val current = mutableSnapshot.value
-        val ready = if (!current.loaded || !current.loggedIn || current.accountId != accountId) {
-            refreshLocked(accountId)
-        } else {
-            current
-        }
+        val ready = if (current.loaded) current else refreshLocked(accountId)
         if (!ready.loggedIn || ready.accountId != accountId || !isCurrentAccount(accountId)) {
             syncAccount()
             return@withLock null
         }
 
         val desiredState = songId !in ready.likedSongIds
-        val resultingState = persistLiked(songId, desiredState)
+        val resultingState = persistLiked(accountId, songId, desiredState)
         if (!isCurrentAccount(accountId)) {
             syncAccount()
             return@withLock null
         }
 
-        val updatedIds = ready.likedSongIds.toMutableSet().apply {
-            if (resultingState) add(songId) else remove(songId)
+        val updatedIds = buildSet {
+            if (resultingState) add(songId)
+            addAll(ready.likedSongIds)
+            if (!resultingState) remove(songId)
         }
-        mutableSnapshot.value = FavoriteStateSnapshot(
-            likedSongIds = updatedIds,
-            loaded = true,
-            loggedIn = true,
-            accountId = accountId,
-        )
-        resultingState
+        resultingState.takeIf { mutableSnapshot.compareAndSet(ready, ready.copy(likedSongIds = updatedIds)) }
     }
 
     /** Invalidates the cached snapshot when the repository's active account changes. */
-    fun syncAccount() {
-        val activeAccountId = currentAccountId().takeIf { isLoggedIn() }
-        val loggedIn = activeAccountId != null
-        val current = mutableSnapshot.value
-        if (current.accountId == activeAccountId && current.loggedIn == loggedIn) {
-            if (!loggedIn && !current.loaded) {
-                mutableSnapshot.value = FavoriteStateSnapshot(loaded = true)
-            }
-            return
+    fun syncAccount(): FavoriteStateSnapshot {
+        while (true) {
+            val current = mutableSnapshot.value
+            val activeAccountId = currentAccountId().takeIf { isLoggedIn() }
+            val loggedIn = activeAccountId != null
+            if (current.accountId == activeAccountId && (loggedIn || current.loaded)) return current
+            val updated = FavoriteStateSnapshot(
+                loaded = !loggedIn,
+                loggedIn = loggedIn,
+                accountId = activeAccountId,
+            )
+            if (mutableSnapshot.compareAndSet(current, updated)) return updated
         }
-        mutableSnapshot.value = FavoriteStateSnapshot(
-            loaded = !loggedIn,
-            loggedIn = loggedIn,
-            accountId = activeAccountId,
-        )
     }
 
     private suspend fun refreshLocked(expectedAccountId: Long?): FavoriteStateSnapshot {
@@ -97,20 +95,16 @@ class FavoriteStateStore(
             syncAccount()
             return mutableSnapshot.value
         }
-        syncAccount()
-        if (mutableSnapshot.value.accountId != expectedAccountId) return mutableSnapshot.value
+        val current = syncAccount()
+        if (current.accountId != expectedAccountId) return current
 
         val likedIds = loadLikedSongIds().filterTo(linkedSetOf()) { it > 0L }
         if (!isCurrentAccount(expectedAccountId)) {
             syncAccount()
             return mutableSnapshot.value
         }
-        return FavoriteStateSnapshot(
-            likedSongIds = likedIds,
-            loaded = true,
-            loggedIn = true,
-            accountId = expectedAccountId,
-        ).also { mutableSnapshot.value = it }
+        mutableSnapshot.compareAndSet(current, current.copy(likedSongIds = likedIds, loaded = true))
+        return mutableSnapshot.value
     }
 
     private fun isCurrentAccount(expectedAccountId: Long): Boolean =

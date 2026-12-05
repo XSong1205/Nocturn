@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,7 +20,7 @@ class FavoriteStateStoreTest {
             isLoggedIn = { true },
             currentAccountId = { 42L },
             loadLikedSongIds = { storedIds.toSet() },
-            persistLiked = { songId, liked ->
+            persistLiked = { _, songId, liked ->
                 writes += songId to liked
                 if (liked) storedIds += songId else storedIds -= songId
                 liked
@@ -43,7 +44,7 @@ class FavoriteStateStoreTest {
             isLoggedIn = { true },
             currentAccountId = { 42L },
             loadLikedSongIds = { setOf(42L) },
-            persistLiked = { _, _ -> error("network unavailable") },
+            persistLiked = { _, _, _ -> error("network unavailable") },
         )
         store.refresh()
 
@@ -62,7 +63,7 @@ class FavoriteStateStoreTest {
             isLoggedIn = { loggedIn },
             currentAccountId = { accountId },
             loadLikedSongIds = { setOf(42L) },
-            persistLiked = { _, _ -> persistCalled = true; true },
+            persistLiked = { _, _, _ -> persistCalled = true; true },
         )
         store.refresh()
         loggedIn = false
@@ -92,7 +93,7 @@ class FavoriteStateStoreTest {
                     completeLoad.await()
                 }
             },
-            persistLiked = { _, liked -> liked },
+            persistLiked = { _, _, liked -> liked },
         )
         store.refresh()
 
@@ -107,5 +108,45 @@ class FavoriteStateStoreTest {
 
         assertEquals(emptySet<Long>(), store.snapshot.value.likedSongIds)
         assertFalse(store.snapshot.value.loaded)
+    }
+
+    @Test
+    fun queuedToggleCannotWriteToTheNextAccount() = runBlocking {
+        var accountId = 1L
+        val loadStarted = CompletableDeferred<Unit>()
+        val finishLoad = CompletableDeferred<Unit>()
+        val store = FavoriteStateStore(
+            isLoggedIn = { true },
+            currentAccountId = { accountId },
+            loadLikedSongIds = {
+                loadStarted.complete(Unit)
+                finishLoad.await()
+                emptySet()
+            },
+            persistLiked = { _, _, _ -> error("The old click must not persist") },
+        )
+
+        val refresh = async { store.refresh() }
+        withTimeout(5_000) { loadStarted.await() }
+        val toggle = async { store.toggle(42L) }
+        yield()
+        accountId = 2L
+        store.syncAccount()
+        finishLoad.complete(Unit)
+
+        withTimeout(5_000) { refresh.await() }
+        assertNull(withTimeout(5_000) { toggle.await() })
+    }
+
+    @Test
+    fun systemToggleRequiresAnAlreadyLoadedFavoriteList() = runBlocking {
+        val store = FavoriteStateStore(
+            isLoggedIn = { true },
+            currentAccountId = { 1L },
+            loadLikedSongIds = { error("A system toggle cannot load favorites") },
+            persistLiked = { _, _, _ -> error("A system toggle cannot persist before loading") },
+        )
+
+        assertNull(store.toggle(42L, expectedAccountId = 1L, requireLoaded = true))
     }
 }

@@ -172,7 +172,7 @@ class SettingsViewModelStressTest {
         override suspend fun accountStats(): AccountStats = error("Not needed")
         override suspend fun userPlaylists(): List<PlaylistSummary> = emptyList()
         override suspend fun likedSongIds(): Set<Long> = emptySet()
-        override suspend fun setLiked(songId: Long, liked: Boolean): Boolean = false
+        override suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean = false
         override suspend fun likedSongs(): List<Song> = emptyList()
         override suspend fun dailySongs(): List<Song> = emptyList()
         override suspend fun personalizedSongs(): List<Song> = emptyList()
