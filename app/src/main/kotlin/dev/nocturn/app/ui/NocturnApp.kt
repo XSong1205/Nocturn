@@ -46,6 +46,9 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.DividerDefaults
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -809,8 +812,13 @@ private fun ClientNavigationBar(
     val haptics = rememberHaptics()
     val backdrop = LocalShellBackdrop.current
     val material = GlassMaterials.chrome()
+    val dividerColor = DividerDefaults.color
     ShortNavigationBar(
-        modifier = modifier.glass(backdrop, RectangleShape, material),
+        modifier = modifier.glass(backdrop, RectangleShape, material).drawWithContent {
+            drawContent()
+            val thickness = DividerDefaults.Thickness.toPx()
+            drawLine(dividerColor, Offset(0f, thickness / 2), Offset(size.width, thickness / 2), thickness)
+        },
         containerColor = Color.Transparent,
     ) {
         ShortNavigationBarItem(

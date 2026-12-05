@@ -40,7 +40,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -303,8 +302,20 @@ private fun PlayerLyricsPane(
     Box(modifier) {
         lyrics(Modifier.fillMaxSize())
         if (captions != null) {
-            Row(Modifier.align(Alignment.BottomEnd).testTag("player-caption-actions")) {
-                captions()
+            Surface(
+                modifier = Modifier.align(Alignment.BottomEnd).testTag("player-caption-actions"),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 3.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    captions()
+                }
             }
         }
     }
@@ -531,25 +542,18 @@ private fun PlayerCaptionToggle(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
-    val colors = MaterialTheme.colorScheme
-    IconToggleButton(
+    FilledTonalIconToggleButton(
         checked = checked,
         onCheckedChange = { haptics.toggle(it); onCheckedChange(it) },
         modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .semantics { contentDescription = description },
+        shapes = IconButtonDefaults.toggleableShapes(),
     ) {
-        Box(
-            modifier = Modifier.sizeIn(minWidth = 28.dp, minHeight = 28.dp)
-                .background(colors.onSurface.copy(alpha = SecondaryControlContainerAlpha), MaterialTheme.shapes.extraSmall)
-                .padding(horizontal = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = if (checked) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-                color = if (checked) colors.primary else colors.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            style = if (checked) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
+        )
     }
 }
 
