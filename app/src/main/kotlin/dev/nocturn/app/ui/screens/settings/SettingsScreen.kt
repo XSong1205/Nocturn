@@ -2,17 +2,18 @@
 
 package dev.nocturn.app.ui.screens.settings
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.ListItem
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,7 +44,7 @@ import dev.nocturn.app.ui.components.BarTitle
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
 import dev.nocturn.app.ui.components.bottomContentPadding
-import dev.nocturn.app.ui.components.pressScale
+import dev.nocturn.app.ui.components.SectionHeader
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.components.scrolledPast
 import dev.nocturn.app.ui.preview.PreviewData
@@ -85,80 +86,82 @@ fun SettingsScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
-                    .fillMaxSize()
                     .widthIn(max = 840.dp)
+                    .fillMaxSize()
                     .testTag("settings-screen"),
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
-            item(key = "hero") {
-                SettingsHero(
-                    title = "设置",
-                    subtitle = "个性化偏好、播放选项与系统管理",
-                )
-            }
+                item(key = "hero") {
+                    SettingsHero(
+                        title = "设置",
+                        subtitle = "个性化偏好、播放选项与系统管理",
+                    )
+                }
 
-            item(key = "menu-playback") {
-                SettingsMenuItemCard(
-                    icon = Icons.Rounded.Headphones,
-                    iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    title = "播放与音质",
-                    subtitle = "默认音质（${state.quality.displayName()}）与解码偏好",
-                    testTag = "settings-menu-playback",
-                    onClick = onNavigatePlayback,
-                )
-            }
+                item(key = "preferences") { SectionHeader(title = "使用偏好") }
+                item(key = "menu-playback") {
+                    SettingsMenuRow(
+                        icon = Icons.Rounded.Headphones,
+                        iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = "播放与音质",
+                        subtitle = "Wi-Fi 首选${state.wifiOrder.first().displayName()} · 移动数据首选${state.mobileOrder.first().displayName()}",
+                        testTag = "settings-menu-playback",
+                        onClick = onNavigatePlayback,
+                    )
+                }
 
-            item(key = "menu-appearance") {
-                SettingsMenuItemCard(
-                    icon = Icons.Rounded.Palette,
-                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    title = "个性化",
-                    subtitle = "主题（${state.themeMode.displayName()}）、色彩方案（${state.colorSchemeKey.displayName()}）",
-                    testTag = "settings-menu-appearance",
-                    onClick = onNavigateAppearance,
-                )
-            }
+                item(key = "menu-appearance") {
+                    SettingsMenuRow(
+                        icon = Icons.Rounded.Palette,
+                        iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = "个性化",
+                        subtitle = "主题（${state.themeMode.displayName()}）、色彩方案（${state.colorSchemeKey.displayName()}）",
+                        testTag = "settings-menu-appearance",
+                        onClick = onNavigateAppearance,
+                    )
+                }
 
-            item(key = "menu-general") {
-                SettingsMenuItemCard(
-                    icon = Icons.Rounded.TouchApp,
-                    iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    title = "通用与交互",
-                    subtitle = "触感反馈（${if (state.hapticsEnabled) "已开启" else "已关闭"}）、词幕歌词（${if (state.lyriconEnabled) "已开启" else "已关闭"}）、手势与转场",
-                    testTag = "settings-menu-general",
-                    onClick = onNavigateGeneral,
-                )
-            }
+                item(key = "menu-general") {
+                    SettingsMenuRow(
+                        icon = Icons.Rounded.TouchApp,
+                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        title = "通用与交互",
+                        subtitle = "触感反馈（${if (state.hapticsEnabled) "已开启" else "已关闭"}）、词幕歌词（${if (state.lyriconEnabled) "已开启" else "已关闭"}）、手势与转场",
+                        testTag = "settings-menu-general",
+                        onClick = onNavigateGeneral,
+                    )
+                }
 
-            item(key = "menu-storage") {
-                SettingsMenuItemCard(
-                    icon = Icons.Rounded.Storage,
-                    iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    title = "存储与缓存",
-                    subtitle = "搜索历史（${state.searchHistoryCount} 条）、缓存（${formatFileSize(state.cacheSizeBytes)}）",
-                    testTag = "settings-menu-storage",
-                    onClick = onNavigateStorage,
-                )
-            }
+                item(key = "app") { SectionHeader(title = "应用管理") }
+                item(key = "menu-storage") {
+                    SettingsMenuRow(
+                        icon = Icons.Rounded.Storage,
+                        iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        title = "存储与缓存",
+                        subtitle = "搜索历史（${state.searchHistoryCount} 条）、缓存（${formatFileSize(state.cacheSizeBytes)}）",
+                        testTag = "settings-menu-storage",
+                        onClick = onNavigateStorage,
+                    )
+                }
 
-            item(key = "menu-about") {
-                SettingsMenuItemCard(
-                    icon = Icons.Rounded.Info,
-                    iconContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    title = "关于",
-                    subtitle = "Nocturn ${state.version} · 开源与技术架构",
-                    testTag = "settings-menu-about",
-                    onClick = onNavigateAbout,
-                )
+                item(key = "menu-about") {
+                    SettingsMenuRow(
+                        icon = Icons.Rounded.Info,
+                        iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        title = "关于",
+                        subtitle = "Nocturn ${state.version} · 开源与技术架构",
+                        testTag = "settings-menu-about",
+                        onClick = onNavigateAbout,
+                    )
+                }
             }
         }
     }
-}
 }
 
 @Composable
@@ -187,7 +190,7 @@ internal fun SettingsHero(
 }
 
 @Composable
-internal fun SettingsMenuItemCard(
+internal fun SettingsMenuRow(
     icon: ImageVector,
     iconContainerColor: Color,
     iconContentColor: Color,
@@ -198,59 +201,20 @@ internal fun SettingsMenuItemCard(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
-    Surface(
-        onClick = {
+    ListItem(
+        modifier = modifier.testTag(testTag).clickable(role = Role.Button) {
             haptics.tap()
             onClick()
         },
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
-            .pressScale(0.97f)
-            .testTag(testTag),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = iconContainerColor,
-                contentColor = iconContentColor,
-                modifier = Modifier.size(44.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+        content = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        supportingContent = { Text(subtitle) },
+        leadingContent = {
+            Surface(shape = CircleShape, color = iconContainerColor, contentColor = iconContentColor) {
+                Icon(icon, contentDescription = null, modifier = Modifier.padding(10.dp).size(22.dp))
             }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+        },
+        trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
+    )
 }
 
 @Preview(name = "设置 · 浅色", showBackground = true)

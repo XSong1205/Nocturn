@@ -37,6 +37,27 @@ class RefreshingStreamDataSourceTest {
         .build()
 
     @Test
+    fun newProfileIsAppliedOnFirstOpenAndPinnedAcrossSeeks() {
+        val upstream = RecordingSource(206, 206)
+        val seed = request.copy(order = listOf(AudioQuality.Sky))
+        val replacement = request.copy(quality = AudioQuality.Standard, reportedQuality = AudioQuality.Standard)
+        val opened = mutableListOf<StreamRequest>()
+        var selections = 0
+        val source = RefreshingStreamDataSource(upstream, { 2000L }, selectStream = {
+            selections++
+            replacement to renewedUri.toString()
+        }, onOpened = { opened += it }) { error("unexpected renewal") }
+        val first = dataSpec.buildUpon().setKey(seed.toDataSourceKey()).setPosition(0).build()
+        source.open(first)
+        source.close()
+        source.open(first.subrange(100))
+        source.close()
+        assertEquals(1, selections)
+        assertEquals(listOf(replacement, replacement), opened)
+        assertEquals(listOf(renewedUri, renewedUri), upstream.opens.map { it.uri })
+    }
+
+    @Test
     fun expiredUrlReopensAtTheSameByteRangeAndReusesTheRenewedUrl() {
         val upstream = RecordingSource(403, 206, 206)
         val requests = mutableListOf<StreamRequest>()

@@ -27,7 +27,6 @@ import dev.nocturn.app.ui.state.PlaylistUiState
 import dev.nocturn.app.ui.state.SearchTab
 import dev.nocturn.app.ui.state.SearchUiState
 import dev.nocturn.app.ui.state.SettingsUiState
-import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.app.playback.RepeatMode
 
 /**
@@ -362,7 +361,6 @@ object PreviewData {
     )
 
     val settingsState = SettingsUiState(
-        quality = AudioQuality.Exhigh,
         dynamicColor = true,
         hapticsEnabled = true,
         scrobbleEnabled = true,

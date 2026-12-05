@@ -1,6 +1,11 @@
 package dev.nocturn.app.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.core.content.edit
+import dev.nocturn.app.data.model.DecoderPreference
+import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
@@ -17,6 +22,44 @@ import dev.nocturn.localapi.client.ImmerseType
 class SettingsStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("nocturn-settings", Context.MODE_PRIVATE)
+
+    private val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+
+    fun activeStreamingNetwork(): StreamingNetwork {
+        val network = connectivity?.activeNetwork ?: return StreamingNetwork.Mobile
+        val caps = connectivity.getNetworkCapabilities(network) ?: return StreamingNetwork.Mobile
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> StreamingNetwork.Mobile
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> StreamingNetwork.Wifi
+            else -> StreamingNetwork.Mobile
+        }
+    }
+
+    fun qualityOrder(network: StreamingNetwork): List<AudioQuality> {
+        val saved = preferences.getString("quality-order-" + network.name, null)
+        if (saved != null) {
+            return saved.split(',').mapNotNull { name -> AudioQuality.entries.find { it.name == name } }
+                .distinct().ifEmpty { network.defaultOrder }
+        }
+        val legacy = readEnum<AudioQuality>(KEY_QUALITY) ?: return network.defaultOrder
+        // Keep an existing listener's bandwidth ceiling on upgrade.
+        val tiers = StreamingNetwork.Wifi.defaultOrder
+        return if (legacy in tiers) tiers.dropWhile { it != legacy } else listOf(legacy) + StreamingNetwork.Mobile.defaultOrder
+    }
+
+    fun setQualityOrder(network: StreamingNetwork, order: List<AudioQuality>) {
+        require(order.isNotEmpty() && order.distinct() == order)
+        preferences.edit { putString("quality-order-" + network.name, order.joinToString(",") { it.name }) }
+    }
+
+    var decoderPreference: DecoderPreference
+        get() = readEnum<DecoderPreference>("decoder-preference") ?: DecoderPreference.System
+        set(value) { preferences.edit { putString("decoder-preference", value.name) } }
+
+    var decoderFallback: Boolean
+        get() = preferences.getBoolean("decoder-fallback", true)
+        set(value) { preferences.edit { putBoolean("decoder-fallback", value) } }
 
     var themeMode: ThemeMode
         get() = runCatching { ThemeMode.valueOf(preferences.getString(KEY_THEME, null) ?: "") }

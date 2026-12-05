@@ -10,7 +10,6 @@ import dev.nocturn.app.data.model.QrChallenge
 import dev.nocturn.app.data.model.QrLoginState
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
-import dev.nocturn.localapi.client.AudioQuality
 
 enum class LoginMode { Qr, Code, Password }
 
@@ -37,7 +36,6 @@ data class LibraryUiState(
     val likedCount: Int? = null,
     val likedSongIds: Set<Long> = emptySet(),
     val nowPlayingSongId: Long? = null,
-    val quality: AudioQuality = AudioQuality.Exhigh,
     val themeMode: ThemeMode = ThemeMode.System,
     val colorSchemeKey: ColorSchemeKey = ColorEngine.Default.wallpaperScheme,
     val customSeedColor: Long = 0xFF6750A4L,

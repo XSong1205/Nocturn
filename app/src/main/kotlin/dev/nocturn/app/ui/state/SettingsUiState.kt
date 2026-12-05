@@ -3,6 +3,8 @@ package dev.nocturn.app.ui.state
 import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
+import dev.nocturn.app.data.model.StreamingNetwork
+import dev.nocturn.app.data.model.DecoderPreference
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.localapi.client.ImmerseType
@@ -11,7 +13,10 @@ import dev.nocturn.localapi.client.ImmerseType
  * State representing settings across both the root settings menu and all secondary sub-menus.
  */
 data class SettingsUiState(
-    val quality: AudioQuality = AudioQuality.Exhigh,
+    val wifiOrder: List<AudioQuality> = StreamingNetwork.Wifi.defaultOrder,
+    val mobileOrder: List<AudioQuality> = StreamingNetwork.Mobile.defaultOrder,
+    val decoderPreference: DecoderPreference = DecoderPreference.System,
+    val decoderFallback: Boolean = true,
     val immerseType: ImmerseType = ImmerseType.C51,
     val unblockEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.System,

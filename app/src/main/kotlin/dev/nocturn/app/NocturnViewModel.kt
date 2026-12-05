@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import dev.nocturn.app.data.MusicRepository
 import dev.nocturn.app.data.MusicRepositoryException
 import dev.nocturn.app.data.SettingsStore
+import dev.nocturn.app.data.rankedStreams
+import dev.nocturn.app.data.model.DecoderPreference
+import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.model.AlbumDetail
 import dev.nocturn.app.data.model.ArtistDetail
 import dev.nocturn.app.data.model.FreeListenClaimResult
@@ -100,7 +103,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             colorEngine = settings.colorEngine,
             dynamicVariant = settings.dynamicVariant,
             dynamicColor = settings.dynamicColor,
-            quality = settings.quality,
             hapticsEnabled = settings.hapticsEnabled,
             lyriconEnabled = settings.lyriconEnabled,
         ),
@@ -109,7 +111,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     private val mutableSettings = MutableStateFlow(
         SettingsUiState(
-            quality = settings.quality,
+            wifiOrder = settings.qualityOrder(StreamingNetwork.Wifi),
+            mobileOrder = settings.qualityOrder(StreamingNetwork.Mobile),
+            decoderPreference = settings.decoderPreference,
+            decoderFallback = settings.decoderFallback,
             immerseType = settings.immerseType,
             unblockEnabled = settings.unblockEnabled,
             themeMode = settings.themeMode,
@@ -1097,12 +1102,21 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun setQuality(quality: AudioQuality) {
-        settings.quality = quality
-        mutableLibrary.update { it.copy(quality = quality) }
-        mutableSettings.update { it.copy(quality = quality) }
-        mutablePlayer.update { it.copy(qualityLabel = quality.displayName()) }
-        notify("音质已切换为${quality.displayName()}")
+    fun setQualityOrder(network: StreamingNetwork, order: List<AudioQuality>) {
+        settings.setQualityOrder(network, order)
+        mutableSettings.update {
+            if (network == StreamingNetwork.Wifi) it.copy(wifiOrder = order) else it.copy(mobileOrder = order)
+        }
+    }
+
+    fun setDecoderPreference(preference: DecoderPreference) {
+        settings.decoderPreference = preference
+        mutableSettings.update { it.copy(decoderPreference = preference) }
+    }
+
+    fun setDecoderFallback(enabled: Boolean) {
+        settings.decoderFallback = enabled
+        mutableSettings.update { it.copy(decoderFallback = enabled) }
     }
 
     fun setImmerseType(type: ImmerseType) {
@@ -1325,15 +1339,16 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     fun playAll(songs: List<Song>) = playSongs(songs, 0)
 
     private suspend fun resolvePlayableSongs(songs: List<Song>): List<PlayableSong> {
-        val quality = settings.quality
+        val order = settings.qualityOrder(settings.activeStreamingNetwork())
         val immerseType = settings.immerseType
         val unblock = settings.unblockEnabled
         val requestedAtMs = SystemClock.elapsedRealtime()
-        val urls = repository.streamUrls(songs.map { it.id }, quality, immerseType, unblock)
+        val streams = repository.rankedStreams(songs.map { it.id }, order, immerseType, unblock)
         return songs.mapNotNull { song ->
-            val url = urls[song.id]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            PlayableSong.from(song, url).copy(
-                streamRequest = StreamRequest(song.id, quality, immerseType, unblock, requestedAtMs),
+            val stream = streams[song.id] ?: return@mapNotNull null
+            PlayableSong.from(song, stream.url).copy(
+                streamRequest = StreamRequest(song.id, stream.reportedQuality ?: stream.requestedQuality,
+                    immerseType, unblock, requestedAtMs, order, stream.reportedQuality),
             )
         }
     }
@@ -1390,7 +1405,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 queue = songs,
                 currentIndex = queueIndex,
                 liked = song.id in likedSongIds,
-                qualityLabel = settings.quality.displayName(),
+                qualityLabel = playable[engineIndex].streamRequest?.reportedQuality?.displayName() ?: "音质未知",
                 playbackMode = currentPlaybackMode,
             )
         }
@@ -1740,7 +1755,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 currentIndex = queue.indexOfFirst { item -> item.id == song?.id }
                     .takeIf { index -> index >= 0 } ?: it.currentIndex,
                 liked = song?.id?.let { id -> id in likedSongIds } ?: it.liked,
-                qualityLabel = settings.quality.displayName(),
+                qualityLabel = snapshot.currentSongId?.let(container.openedStreams::get)?.let { stream ->
+                    stream.reportedQuality?.displayName() ?: "音质未知"
+                }
+                    ?: if (songChanged) "音质未知" else it.qualityLabel,
                 error = snapshot.error,
             )
         }
@@ -1822,7 +1840,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun triggerScrobble(song: Song, playedSec: Int, totalSec: Int) {
-        val quality = settings.quality
+        val quality = container.openedStreams.get(song.id)?.reportedQuality
         viewModelScope.launch {
             try {
                 repository.scrobble(

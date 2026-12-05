@@ -2,6 +2,12 @@ package dev.nocturn.app.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.SystemClock
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import dev.nocturn.app.data.model.DecoderPreference
+import dev.nocturn.app.data.rankedStreams
+import java.io.FileNotFoundException
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -42,12 +48,38 @@ class PlaybackService : MediaSessionService() {
 
         val container = (application as NocturnApplication).container
         val upstreamFactory = DefaultDataSource.Factory(this)
-        val streamFactory = RefreshingStreamDataSource.Factory(upstreamFactory) { request ->
-            container.repository.streamUrls(
-                listOf(request.songId), request.quality, request.immerseType, request.unblock,
-            )[request.songId]
+        val settings = container.settings
+        val streamFactory = RefreshingStreamDataSource.Factory(
+            upstreamFactory,
+            selectStream = { seed ->
+                val order = settings.qualityOrder(settings.activeStreamingNetwork())
+                val immerse = settings.immerseType
+                val unblock = settings.unblockEnabled
+                if (order == seed.order && immerse == seed.immerseType && unblock == seed.unblock) null
+                else {
+                    val stream = container.repository.rankedStreams(listOf(seed.songId), order, immerse, unblock)[seed.songId]
+                        ?: throw FileNotFoundException("No stream available for the active network profile")
+                    seed.copy(quality = stream.reportedQuality ?: stream.requestedQuality, immerseType = immerse,
+                        unblock = unblock, requestedAtMs = SystemClock.elapsedRealtime(), order = order,
+                        reportedQuality = stream.reportedQuality) to stream.url
+                }
+            },
+            onOpened = { container.openedStreams.put(it.songId, it) },
+        ) { request ->
+            container.repository.streamCandidates(listOf(request.songId), request.quality, request.immerseType, request.unblock)
+                .get(request.songId)?.takeIf { request.reportedQuality == null || it.reportedQuality == request.reportedQuality }?.url
         }
-        val exoPlayer = ExoPlayer.Builder(this)
+        val selector = when (settings.decoderPreference) {
+            DecoderPreference.System -> MediaCodecSelector.DEFAULT
+            DecoderPreference.Software -> MediaCodecSelector.PREFER_SOFTWARE
+            DecoderPreference.Hardware -> MediaCodecSelector { mime, secure, tunneling ->
+                MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedByDescending { it.hardwareAccelerated }
+            }
+        }
+        val renderers = DefaultRenderersFactory(this)
+            .setMediaCodecSelector(selector)
+            .setEnableDecoderFallback(settings.decoderFallback)
+        val exoPlayer = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(streamFactory))
             .setAudioAttributes(
                 AudioAttributes.Builder()

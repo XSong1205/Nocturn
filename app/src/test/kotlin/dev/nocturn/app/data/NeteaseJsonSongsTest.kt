@@ -1,5 +1,6 @@
 package dev.nocturn.app.data
 
+import dev.nocturn.localapi.client.AudioQuality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -112,6 +113,16 @@ class NeteaseJsonSongsTest {
         assertEquals("http://example.test/4.mp3", urls[4L])
         assertNull(urls[5L])
         assertEquals(5, urls.size)
+    }
+
+    @Test
+    fun streamCandidatesUseReportedLevelsAndKeepUnlabelledSourcesUnknown() {
+        val streams = NeteaseJson.parseStreamCandidates(json("""{"data":[
+            {"id":1,"url":"https://example.test/1","level":"lossless"},
+            {"id":2,"url":"https://example.test/2"}]}"""), listOf(1L, 2L), AudioQuality.Jymaster)
+        assertEquals(AudioQuality.Lossless, streams.getValue(1L).reportedQuality)
+        assertEquals(AudioQuality.Jymaster, streams.getValue(1L).requestedQuality)
+        assertNull(streams.getValue(2L).reportedQuality)
     }
 
     @Test

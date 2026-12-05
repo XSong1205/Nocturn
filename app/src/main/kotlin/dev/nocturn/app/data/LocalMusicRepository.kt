@@ -595,7 +595,17 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         quality: AudioQuality,
         immerseType: ImmerseType?,
         unblock: Boolean,
-    ): Map<Long, String?> = withContext(Dispatchers.IO) {
+    ): Map<Long, String?> {
+        val streams = streamCandidates(ids, quality, immerseType, unblock)
+        return ids.filter { it > 0 }.associateWith { streams[it]?.url }
+    }
+
+    override suspend fun streamCandidates(
+        ids: List<Long>,
+        quality: AudioQuality,
+        immerseType: ImmerseType?,
+        unblock: Boolean,
+    ): Map<Long, AudioStream> = withContext(Dispatchers.IO) {
         guarded {
             val requested = ids.filter { it > 0 }.distinct()
             if (requested.isEmpty()) return@guarded emptyMap()
@@ -603,7 +613,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
             if (quality == AudioQuality.Dolby) {
                 cookie = if (cookie.isNullOrBlank()) "os=pc" else if (!cookie.contains("os=")) "$cookie; os=pc" else cookie
             }
-            val resolved = LinkedHashMap<Long, String?>()
+            val resolved = LinkedHashMap<Long, AudioStream>()
             for (chunk in requested.chunked(MAX_BATCH)) {
                 val body = requestOk(
                     LocalApiEndpoint.SongUrl,
@@ -619,9 +629,9 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                         cookie?.let { put("cookie", it) }
                     },
                 )
-                resolved.putAll(NeteaseJson.parseStreamUrls(body, chunk))
+                resolved.putAll(NeteaseJson.parseStreamCandidates(body, chunk, quality))
             }
-            requested.associateWith { resolved[it] }
+            resolved
         }
     }
 

@@ -2,6 +2,8 @@ package dev.nocturn.app
 
 import android.app.Application
 import android.content.Context
+import android.util.LruCache
+import dev.nocturn.app.playback.StreamRequest
 import dev.nocturn.app.data.LocalMusicRepository
 import dev.nocturn.app.data.MusicRepository
 import dev.nocturn.app.data.SettingsStore
@@ -17,6 +19,8 @@ open class AppContainer(context: Context) {
     open val settings: SettingsStore = SettingsStore(context)
 
     open val repository: MusicRepository by lazy { LocalMusicRepository(context.applicationContext) }
+
+    internal val openedStreams = LruCache<Long, StreamRequest>(64)
 
     open val playback: PlaybackEngine by lazy { MediaSessionPlaybackEngine(context.applicationContext) }
 

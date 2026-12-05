@@ -1,5 +1,6 @@
 package dev.nocturn.app
 
+import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.MusicRepository
 import dev.nocturn.app.data.SettingsStore
 import dev.nocturn.app.data.model.AccountProfile
@@ -71,13 +72,11 @@ class SettingsViewModelStressTest {
         val model = createViewModel()
 
         // Modify preferences to non-default
-        model.setQuality(AudioQuality.Lossless)
         model.setThemeMode(ThemeMode.Dark)
         model.setDynamicColor(false)
         model.setHapticsEnabled(false)
 
         val beforeLibrary = model.library.value
-        assertEquals(AudioQuality.Lossless, beforeLibrary.quality)
         assertEquals(ThemeMode.Dark, beforeLibrary.themeMode)
         assertFalse(beforeLibrary.dynamicColor)
         assertFalse(beforeLibrary.hapticsEnabled)
@@ -88,7 +87,6 @@ class SettingsViewModelStressTest {
 
         val afterLibrary = model.library.value
         assertFalse(afterLibrary.lyriconEnabled)
-        assertEquals(AudioQuality.Lossless, afterLibrary.quality)
         assertEquals(ThemeMode.Dark, afterLibrary.themeMode)
         assertFalse(afterLibrary.dynamicColor)
         assertFalse(afterLibrary.hapticsEnabled)
@@ -105,13 +103,13 @@ class SettingsViewModelStressTest {
     fun togglingLyriconPreservesAllSettingsUiStateFields() {
         val model = createViewModel()
 
-        model.setQuality(AudioQuality.Standard)
+        model.setQualityOrder(StreamingNetwork.Mobile, listOf(AudioQuality.Standard))
         model.setThemeMode(ThemeMode.Light)
         model.setDynamicColor(false)
         model.setHapticsEnabled(false)
 
         val beforeSettings = model.settingsUi.value
-        assertEquals(AudioQuality.Standard, beforeSettings.quality)
+        assertEquals(listOf(AudioQuality.Standard), beforeSettings.mobileOrder)
         assertEquals(ThemeMode.Light, beforeSettings.themeMode)
         assertFalse(beforeSettings.dynamicColor)
         assertFalse(beforeSettings.hapticsEnabled)

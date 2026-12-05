@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import dev.nocturn.app.data.model.StreamingNetwork
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -123,29 +125,19 @@ class SettingsScreensTest {
     // ---------------------------------------------------------------------------------------
 
     @Test
-    fun settingsPlaybackScreenRendersQualitiesAndInvokesCallback() {
-        var backed = 0
-        var selectedQuality: AudioQuality? = null
-
+    fun savingWifiOrderMovesHiresAheadOfMaster() {
+        var saved: Pair<StreamingNetwork, List<AudioQuality>>? = null
         setScreen {
-            SettingsPlaybackScreen(
-                state = PreviewData.settingsState.copy(quality = AudioQuality.Standard),
-                onBack = { backed++ },
-                onQualityChange = { selectedQuality = it },
-            )
+            SettingsPlaybackScreen(state = PreviewData.settingsState, onQualityOrderChange = { network, order ->
+                saved = network to order
+            })
         }
-        compose.waitForIdle()
-
-        compose.onNodeWithTag("settings-playback-screen").assertExists()
-        compose.onNodeWithTag("settings-playback-screen").performScrollToNode(hasTestTag("settings-playback-quality-Standard"))
-        compose.onNodeWithTag("settings-playback-quality-Standard").assertExists()
-
-        compose.onNodeWithTag("settings-playback-screen").performScrollToNode(hasTestTag("settings-playback-quality-Lossless"))
-        compose.onNodeWithTag("settings-playback-quality-Lossless").performClick()
-        assertEquals(AudioQuality.Lossless, selectedQuality)
-
-        compose.onNodeWithTag("settings-playback-back").performClick()
-        assertEquals(1, backed)
+        compose.onNodeWithTag("quality-profile-Wifi").performClick()
+        compose.onNodeWithContentDescription("上移Hi-Res").performClick()
+        compose.onNodeWithText("1. Hi-Res").assertExists()
+        compose.onNodeWithText("保存").performClick()
+        assertEquals(StreamingNetwork.Wifi, saved?.first)
+        assertEquals(listOf(AudioQuality.Hires, AudioQuality.Jymaster), saved?.second?.take(2))
     }
 
     // ---------------------------------------------------------------------------------------
@@ -361,19 +353,15 @@ class SettingsScreensTest {
     }
 
     @Test
-    fun settingsPlaybackScreenDisplaysVipBadges() {
-        setScreen {
-            SettingsPlaybackScreen(state = PreviewData.settingsState)
-        }
-        compose.waitForIdle()
-
-        compose.onNodeWithTag("settings-playback-screen")
-            .performScrollToNode(hasTestTag("settings-playback-quality-Lossless"))
-        compose.onNodeWithText("VIP").assertExists()
-
-        compose.onNodeWithTag("settings-playback-screen")
-            .performScrollToNode(hasTestTag("settings-playback-quality-Hires"))
-        compose.onNodeWithText("SVIP").assertExists()
+    fun cancellingMobileOrderDiscardsEdits() {
+        var saves = 0
+        setScreen { SettingsPlaybackScreen(state = PreviewData.settingsState, onQualityOrderChange = { _, _ -> saves++ }) }
+        compose.onNodeWithTag("quality-profile-Mobile").performClick()
+        compose.onNodeWithContentDescription("启用极高").performClick()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithTag("quality-profile-Mobile").performClick()
+        compose.onNodeWithText("1. 极高").assertExists()
+        assertEquals(0, saves)
     }
 
     @Test
@@ -395,4 +383,3 @@ class SettingsScreensTest {
         compose.onNodeWithText("Lyricon").assertExists()
     }
 }
-

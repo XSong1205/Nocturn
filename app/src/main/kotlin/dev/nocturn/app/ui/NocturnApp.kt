@@ -616,7 +616,9 @@ private fun SettingsPlaybackRoute(model: NocturnViewModel) {
     SettingsPlaybackScreen(
         state = settingsState,
         onBack = { model.back() },
-        onQualityChange = model::setQuality,
+        onQualityOrderChange = model::setQualityOrder,
+        onDecoderPreferenceChange = model::setDecoderPreference,
+        onDecoderFallbackChange = model::setDecoderFallback,
         onImmerseTypeChange = model::setImmerseType,
         onUnblockEnabledChange = model::setUnblockEnabled,
         onScrobbleEnabledChange = model::setScrobbleEnabled,

@@ -1,5 +1,6 @@
 package dev.nocturn.app.data
 
+import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.app.data.model.AccountProfile
 import dev.nocturn.app.data.model.AccountStats
 import dev.nocturn.app.data.model.AlbumDetail
@@ -91,13 +92,19 @@ internal object NeteaseJson {
      * tracks map to null so the caller can skip them without a second request.
      */
     fun parseStreamUrls(body: JsonObject, requestedIds: List<Long>): Map<Long, String?> {
-        val urls = LinkedHashMap<Long, String?>()
-        requestedIds.filter { it > 0 }.distinct().forEach { urls[it] = null }
-        val entries = body.array("data") ?: return urls
-        for (element in entries) {
+        val streams = parseStreamCandidates(body, requestedIds, AudioQuality.Standard)
+        return requestedIds.filter { it > 0 }.associateWith { streams[it]?.url }
+    }
+
+    fun parseStreamCandidates(body: JsonObject, requestedIds: List<Long>, quality: AudioQuality): Map<Long, AudioStream> {
+        val requested = requestedIds.toHashSet()
+        val urls = mutableMapOf<Long, AudioStream>()
+        for (element in body.array("data").orEmpty()) {
             val entry = element as? JsonObject ?: continue
-            val id = entry.long("id")?.takeIf { it > 0 && urls.containsKey(it) } ?: continue
-            urls[id] = sanitizeStreamUrl(entry.string("url"))
+            val id = entry.long("id")?.takeIf { it > 0 && it in requested } ?: continue
+            val url = sanitizeStreamUrl(entry.string("url")) ?: continue
+            val level = entry.string("level")
+            urls[id] = AudioStream(url, AudioQuality.entries.find { it.value == level }, quality)
         }
         return urls
     }

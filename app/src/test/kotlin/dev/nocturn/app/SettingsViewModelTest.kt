@@ -1,5 +1,8 @@
 package dev.nocturn.app
 
+import dev.nocturn.app.data.model.StreamingNetwork
+import dev.nocturn.app.data.AudioStream
+import dev.nocturn.app.data.rankedStreams
 import dev.nocturn.app.data.MusicRepository
 import dev.nocturn.app.data.SettingsStore
 import dev.nocturn.app.data.model.AccountProfile
@@ -210,20 +213,15 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun settingQualityUpdatesSettingsStateAndLibraryState() {
+    fun editingWifiQualityLeavesMobileAndThePlayingRenditionAlone() {
         val model = createViewModel()
-
-        model.setQuality(AudioQuality.Lossless)
-        assertEquals(AudioQuality.Lossless, model.settingsUi.value.quality)
-        assertEquals(AudioQuality.Lossless, model.library.value.quality)
-        assertEquals("无损", model.player.value.qualityLabel)
-
-        model.setQuality(AudioQuality.Vivid)
-        assertEquals(AudioQuality.Vivid, model.settingsUi.value.quality)
-        assertEquals("臻音全景声", model.player.value.qualityLabel)
-
-        model.setQuality(AudioQuality.Jyeffect)
-        assertEquals("高清臻音", model.player.value.qualityLabel)
+        val mobile = model.settingsUi.value.mobileOrder
+        val playing = model.player.value.qualityLabel
+        val wifi = listOf(AudioQuality.Hires, AudioQuality.Jymaster, AudioQuality.Vivid)
+        model.setQualityOrder(StreamingNetwork.Wifi, wifi)
+        assertEquals(wifi, model.settingsUi.value.wifiOrder)
+        assertEquals(mobile, model.settingsUi.value.mobileOrder)
+        assertEquals(playing, model.player.value.qualityLabel)
     }
 
     @Test
@@ -526,6 +524,27 @@ class SettingsViewModelTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun rankingRetainsDowngradesWhileCheckingPreferredAlternativesForOnlyUnresolvedSongs() = runTest {
+        val requests = mutableListOf<Pair<AudioQuality, List<Long>>>()
+        val order = listOf(AudioQuality.Jymaster, AudioQuality.Hires, AudioQuality.Lossless, AudioQuality.Standard)
+        val repo = object : FakeMusicRepository() {
+            override suspend fun streamCandidates(ids: List<Long>, quality: AudioQuality, immerseType: ImmerseType?, unblock: Boolean): Map<Long, AudioStream> {
+                requests += quality to ids
+                val levels = when (quality) {
+                    AudioQuality.Jymaster -> mapOf(1L to quality, 2L to AudioQuality.Standard, 3L to AudioQuality.Dolby)
+                    AudioQuality.Hires -> mapOf(2L to quality, 3L to AudioQuality.Standard)
+                    else -> emptyMap()
+                }
+                return levels.mapValues { (id, level) -> AudioStream("https://example.com/" + id, level, quality) }
+            }
+        }
+        val result = repo.rankedStreams(listOf(1, 2, 3), order, null, false)
+        assertEquals(listOf(AudioQuality.Jymaster to listOf(1L, 2L, 3L), AudioQuality.Hires to listOf(2L, 3L),
+            AudioQuality.Lossless to listOf(3L)), requests)
+        assertEquals(listOf(AudioQuality.Jymaster, AudioQuality.Hires, AudioQuality.Standard), result.values.map { it.reportedQuality })
     }
 
     private open class FakeMusicRepository : MusicRepository {

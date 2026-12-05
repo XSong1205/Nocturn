@@ -1,73 +1,39 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-
 package dev.nocturn.app.ui.screens.settings
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.SurroundSound
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import dev.nocturn.app.data.model.DecoderPreference
+import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.model.displayName
 import dev.nocturn.app.data.model.selectableImmerseTypes
-import dev.nocturn.app.data.model.selectableQualities
-import dev.nocturn.app.ui.components.BarBackButton
-import dev.nocturn.app.ui.components.BarTitle
-import dev.nocturn.app.ui.components.GlassScaffold
-import dev.nocturn.app.ui.components.GlassTopBar
-import dev.nocturn.app.ui.components.MetaChip
-import dev.nocturn.app.ui.components.SectionHeader
-import dev.nocturn.app.ui.components.bottomContentPadding
-import dev.nocturn.app.ui.components.pressScale
-import dev.nocturn.app.ui.components.rememberHaptics
-import dev.nocturn.app.ui.components.scrolledPast
-import dev.nocturn.app.ui.preview.PreviewData
+import dev.nocturn.app.ui.components.*
 import dev.nocturn.app.ui.state.SettingsUiState
-import dev.nocturn.app.ui.theme.NocturnTheme
 import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.localapi.client.ImmerseType
 
-/**
- * Secondary settings page: Playback and audio quality preferences.
- */
 @Composable
 fun SettingsPlaybackScreen(
     state: SettingsUiState,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
-    onQualityChange: (AudioQuality) -> Unit = {},
+    onQualityOrderChange: (StreamingNetwork, List<AudioQuality>) -> Unit = { _, _ -> },
+    onDecoderPreferenceChange: (DecoderPreference) -> Unit = {},
+    onDecoderFallbackChange: (Boolean) -> Unit = {},
     onImmerseTypeChange: (ImmerseType) -> Unit = {},
     onUnblockEnabledChange: (Boolean) -> Unit = {},
     onScrobbleEnabledChange: (Boolean) -> Unit = {},
@@ -75,448 +41,132 @@ fun SettingsPlaybackScreen(
 ) {
     val listState = rememberLazyListState()
     val collapsed by listState.scrolledPast(140)
-    val haptics = rememberHaptics()
+    var editing by rememberSaveable { mutableStateOf<StreamingNetwork?>(null) }
+    var showDecoder by rememberSaveable { mutableStateOf(false) }
+    var showImmersion by rememberSaveable { mutableStateOf(false) }
+    fun order(network: StreamingNetwork) = if (network == StreamingNetwork.Wifi) state.wifiOrder else state.mobileOrder
 
-    GlassScaffold(
-        modifier = modifier,
-        topBar = {
-            GlassTopBar(scrolled = collapsed) {
-                BarBackButton(onBack = onBack, testTag = "settings-playback-back")
-                BarTitle(text = "播放与音质", visible = collapsed)
-            }
-        },
-    ) { topPadding ->
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter,
-        ) {
+    GlassScaffold(modifier = modifier, topBar = {
+        GlassTopBar(scrolled = collapsed) {
+            BarBackButton(onBack = onBack, testTag = "settings-playback-back")
+            BarTitle(text = "播放与音质", visible = collapsed)
+        }
+    }) { topPadding ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 840.dp)
-                    .testTag("settings-playback-screen"),
+                modifier = Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("settings-playback-screen"),
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
-                item(key = "hero") {
-                    SettingsHero(
-                        title = "播放与音质",
-                        subtitle = "选择首选在线流媒体音质与播放设置",
-                    )
-                }
-
-                item(key = "quality-header") {
-                    SectionHeader(
-                        title = "首选音质",
-                        subtitle = "当网络与账号权益允许时优先采用",
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                items(selectableQualities, key = { it.name }) { quality ->
-                    val selected = quality == state.quality
-                    QualityOptionCard(
-                        quality = quality,
-                        selected = selected,
-                        onClick = {
-                            haptics.step()
-                            onQualityChange(quality)
-                        },
-                    )
-                }
-
-                item(key = "immerse-section") {
-                    AnimatedVisibility(
-                        visible = state.quality == AudioQuality.Sky,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp),
-                        ) {
-                            SectionHeader(
-                                title = "沉浸声环绕声类型",
-                                subtitle = "仅在选择沉浸环绕声音质（Sky）时生效",
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            for (type in selectableImmerseTypes) {
-                                val selected = type == state.immerseType
-                                ImmerseOptionCard(
-                                    type = type,
-                                    selected = selected,
-                                    onClick = {
-                                        haptics.step()
-                                        onImmerseTypeChange(type)
-                                    },
-                                )
+                item { SettingsHero("播放与音质", "为不同网络选择音源，调整设备的音频解码方式") }
+                item { SectionHeader(title = "网络音质", subtitle = "从左到右依次尝试。切换网络后，下一次加载歌曲时生效。") }
+                item {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (maxWidth >= 600.dp) {
+                            Row {
+                                for (network in StreamingNetwork.entries) {
+                                    ProfileRow(network, order(network), { editing = network }, Modifier.weight(1f))
+                                }
+                            }
+                        } else {
+                            Column {
+                                for (network in StreamingNetwork.entries) {
+                                    ProfileRow(network, order(network), { editing = network })
+                                }
                             }
                         }
                     }
                 }
-
-                item(key = "unblock-header") {
-                    Spacer(Modifier.height(16.dp))
-                    SectionHeader(
-                        title = "第三方歌曲解锁",
-                        subtitle = "解决因版权受限或歌曲缺失导致的无法播放",
-                    )
-                    Spacer(Modifier.height(8.dp))
+                if (AudioQuality.Sky in state.wifiOrder || AudioQuality.Sky in state.mobileOrder) {
+                    item { EditSetting("沉浸环绕声类型", state.immerseType.displayName(), { showImmersion = true }) }
                 }
-
-                item(key = "unblock-switch") {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 12.dp),
-                            ) {
-                                Text(
-                                    text = "开启第三方音源匹配解锁",
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "当歌曲无版权或官方链接失效时，尝试使用第三方音源匹配解锁播放",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = state.unblockEnabled,
-                                onCheckedChange = {
-                                    haptics.toggle(it)
-                                    onUnblockEnabledChange(it)
-                                },
-                                modifier = Modifier.testTag("settings-playback-unblock-switch"),
-                            )
-                        }
-                    }
+                item { SectionHeader(title = "ExoPlayer 解码", subtitle = "重新启动应用后生效") }
+                item { EditSetting("音频解码器", state.decoderPreference.label, { showDecoder = true }) }
+                item {
+                    ToggleSetting("备用解码器", "首选解码器初始化失败时，尝试设备提供的下一种解码器",
+                        state.decoderFallback, onDecoderFallbackChange, "settings-decoder-fallback")
                 }
-
-                item(key = "tracking-header") {
-                    Spacer(Modifier.height(16.dp))
-                    SectionHeader(
-                        title = "数据同步与打卡",
-                        subtitle = "云端播放状态与听歌排行",
-                    )
-                    Spacer(Modifier.height(8.dp))
+                item { SectionHeader(title = "音源与同步", subtitle = "管理备用音源和网易云播放记录") }
+                item {
+                    ToggleSetting("第三方音源匹配", "官方音源不可用时，允许匹配其他来源",
+                        state.unblockEnabled, onUnblockEnabledChange, "settings-playback-unblock-switch")
                 }
-
-                item(key = "setting-scrobble") {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "听歌打卡",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "播放超 30 秒或进度超 50% 时自动上报更新网易云听歌排行与记录",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Switch(
-                                checked = state.scrobbleEnabled,
-                                onCheckedChange = {
-                                    haptics.tap()
-                                    onScrobbleEnabledChange(it)
-                                },
-                                modifier = Modifier.testTag("settings-playback-scrobble-switch"),
-                            )
-                        }
-                    }
+                item {
+                    ToggleSetting("听歌打卡", "自动上报符合时长要求的播放记录",
+                        state.scrobbleEnabled, onScrobbleEnabledChange, "settings-playback-scrobble-switch")
                 }
-
-                item(key = "setting-relay-play-state") {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "实时状态同步",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "同步播放进度、模式与会话状态，保持多端接力与状态一致",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Switch(
-                                checked = state.relayPlayStateEnabled,
-                                onCheckedChange = {
-                                    haptics.tap()
-                                    onRelayPlayStateEnabledChange(it)
-                                },
-                                modifier = Modifier.testTag("settings-playback-relay-switch"),
-                            )
-                        }
-                    }
-                }
-
-                item(key = "quality-info") {
-                    Spacer(Modifier.height(16.dp))
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Icon(
-                                Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "音质权益与降级机制",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "• 无损、Hi-Res、高清臻音、臻音全景声及沉浸环绕声需要 VIP/黑胶权益；超清母带与杜比全景声需要 SVIP 黑胶权益。\n" +
-                                        "• 杜比全景声需要播放设备硬件支持，系统会自动附加 PC 识别参数以保证返回正常码率。\n" +
-                                        "• 沉浸环绕声（Sky）支持多种混音声道类型，可在上方选择偏好类型（默认为 c51）。\n" +
-                                        "• 若当前歌曲未提供选定音质或账号权限不足，应用会自动以最高可用音质无缝播放。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
+                item {
+                    ToggleSetting("同步播放状态", "向网易云同步正在播放的歌曲和进度",
+                        state.relayPlayStateEnabled, onRelayPlayStateEnabledChange, "settings-playback-relay-switch")
                 }
             }
+        }
+    }
+
+    editing?.let { network ->
+        QualityOrderDialog(network, order(network), onDismiss = { editing = null }) {
+            onQualityOrderChange(network, it)
+            editing = null
+        }
+    }
+    if (showDecoder) {
+        ChoiceDialog("音频解码器", DecoderPreference.entries, state.decoderPreference, { it.label }, { showDecoder = false }) {
+            onDecoderPreferenceChange(it)
+            showDecoder = false
+        }
+    }
+    if (showImmersion) {
+        ChoiceDialog("沉浸环绕声类型", selectableImmerseTypes, state.immerseType, { it.displayName() }, { showImmersion = false }) {
+            onImmerseTypeChange(it)
+            showImmersion = false
         }
     }
 }
 
 @Composable
-private fun QualityOptionCard(
-    quality: AudioQuality,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val border = if (selected) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-    } else {
-        null
-    }
-
-    Surface(
-        onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 5.dp)
-            .pressScale(0.98f)
-            .testTag("settings-playback-quality-${quality.name}"),
-        shape = MaterialTheme.shapes.large,
-        color = containerColor,
-        contentColor = contentColor,
-        border = border,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = quality.displayName(),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    qualityBadge(quality)?.let { badge ->
-                        Spacer(Modifier.width(8.dp))
-                        MetaChip(
-                            text = badge,
-                            containerColor = if (selected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            contentColor = contentColor,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = qualitySubtitle(quality),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentColor.copy(alpha = 0.75f),
-                )
-            }
-            if (selected) {
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = "已选择",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
-    }
+private fun ProfileRow(network: StreamingNetwork, order: List<AudioQuality>, edit: () -> Unit, modifier: Modifier = Modifier) {
+    EditSetting(network.label, order.joinToString(" → ") { it.displayName() }, edit,
+        modifier.testTag("quality-profile-" + network.name))
 }
 
 @Composable
-private fun ImmerseOptionCard(
-    type: ImmerseType,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val border = if (selected) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary)
-    } else {
-        null
-    }
+private fun EditSetting(title: String, summary: String, edit: () -> Unit, modifier: Modifier = Modifier) {
+    ListItem(
+        content = { Text(title) },
+        supportingContent = { Text(summary) },
+        trailingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+        modifier = modifier.clickable(role = Role.Button, onClickLabel = "编辑", onClick = edit),
+    )
+}
 
-    Surface(
-        onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp)
-            .pressScale(0.98f)
-            .testTag("settings-playback-immerse-${type.name}"),
-        shape = MaterialTheme.shapes.medium,
-        color = containerColor,
-        contentColor = contentColor,
-        border = border,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(
-                    Icons.Rounded.SurroundSound,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = type.displayName(),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        text = "参数代码: ${type.value}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contentColor.copy(alpha = 0.7f),
-                    )
+@Composable
+private fun ToggleSetting(title: String, summary: String, checked: Boolean, change: (Boolean) -> Unit, tag: String) {
+    val haptics = rememberHaptics()
+    ListItem(
+        content = { Text(title) },
+        supportingContent = { Text(summary) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+        modifier = Modifier.testTag(tag).toggleable(value = checked, role = Role.Switch) {
+            haptics.toggle(it)
+            change(it)
+        },
+    )
+}
+
+@Composable
+private fun <T> ChoiceDialog(title: String, options: List<T>, selected: T, label: (T) -> String, close: () -> Unit, select: (T) -> Unit) {
+    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
+        LazyColumn(Modifier.selectableGroup()) {
+            items(options.size) { index ->
+                val option = options[index]
+                Row(
+                    Modifier.fillMaxWidth().selectable(option == selected, role = Role.RadioButton) { select(option) }
+                        .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = option == selected, onClick = null)
+                    Text(label(option), Modifier.padding(start = 12.dp))
                 }
             }
-            if (selected) {
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = "已选择",
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
         }
-    }
-}
-
-private fun qualitySubtitle(quality: AudioQuality): String = when (quality) {
-    AudioQuality.Standard -> "128kbps · 适合流量有限时使用"
-    AudioQuality.Higher -> "192kbps · 清晰度与流量的均衡选择"
-    AudioQuality.Exhigh -> "320kbps · 高码率 MP3，推荐主流日常"
-    AudioQuality.Lossless -> "FLAC · 16bit/44.1kHz CD 级无损细节"
-    AudioQuality.Hires -> "24bit/96kHz+ · 高解析度母带级别"
-    AudioQuality.Jyeffect -> "空间环绕 · 智能增强空间细节与听感"
-    AudioQuality.Dolby -> "空间音频 · 多声道沉浸体验（需设备支持）"
-    AudioQuality.Vivid -> "全景声场 · 臻音全景声声学重构"
-    AudioQuality.Jymaster -> "顶级母带 · 原生超高解析母带级还原"
-    AudioQuality.Sky -> "沉浸声 · 多声道环绕声效体验"
-}
-
-private fun qualityBadge(quality: AudioQuality): String? = when (quality) {
-    AudioQuality.Lossless -> "VIP"
-    AudioQuality.Hires -> "SVIP"
-    else -> null
-}
-
-@Preview(name = "播放与音质 · 浅色", showBackground = true)
-@Composable
-private fun SettingsPlaybackScreenPreview() {
-    NocturnTheme {
-        SettingsPlaybackScreen(state = PreviewData.settingsState)
-    }
+    }, confirmButton = { TextButton(onClick = close) { Text("关闭") } })
 }

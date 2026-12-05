@@ -76,6 +76,12 @@ interface MusicRepository {
         unblock: Boolean = false,
     ): Map<Long, String?>
 
+    suspend fun streamCandidates(
+        ids: List<Long>, quality: AudioQuality, immerseType: ImmerseType?, unblock: Boolean,
+    ): Map<Long, AudioStream> = streamUrls(ids, quality, immerseType, unblock).mapNotNull { (id, url) ->
+        url?.takeIf { it.isNotBlank() }?.let { id to AudioStream(it, quality, quality) }
+    }.toMap()
+
     // ---------------------------------------------------------------------------------------
     // Account and session
     // ---------------------------------------------------------------------------------------

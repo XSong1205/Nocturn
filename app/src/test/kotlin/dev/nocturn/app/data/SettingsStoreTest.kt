@@ -1,6 +1,12 @@
 package dev.nocturn.app.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import dev.nocturn.app.data.model.StreamingNetwork
+import dev.nocturn.app.data.model.DecoderPreference
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.localapi.client.AudioQuality
 import org.junit.Assert.assertEquals
@@ -23,6 +29,42 @@ import org.robolectric.annotation.Config
 class SettingsStoreTest {
 
     private lateinit var context: Context
+
+    @Test
+    fun networkProfilesMigrateIndependentlyAndSurviveRestart() {
+        val store = SettingsStore(context)
+        assertEquals(StreamingNetwork.Wifi.defaultOrder, store.qualityOrder(StreamingNetwork.Wifi))
+        assertEquals(StreamingNetwork.Mobile.defaultOrder, store.qualityOrder(StreamingNetwork.Mobile))
+        store.quality = AudioQuality.Higher
+        val legacy = listOf(AudioQuality.Higher, AudioQuality.Standard)
+        assertEquals(legacy, store.qualityOrder(StreamingNetwork.Wifi))
+        store.setQualityOrder(StreamingNetwork.Wifi, listOf(AudioQuality.Sky, AudioQuality.Hires))
+        store.decoderPreference = DecoderPreference.Software
+        store.decoderFallback = false
+        val restored = SettingsStore(context)
+        assertEquals(legacy, restored.qualityOrder(StreamingNetwork.Mobile))
+        assertEquals(listOf(AudioQuality.Sky, AudioQuality.Hires), restored.qualityOrder(StreamingNetwork.Wifi))
+        assertEquals(DecoderPreference.Software, restored.decoderPreference)
+        assertFalse(restored.decoderFallback)
+    }
+
+    @Test
+    fun activeNetworkSelectsWifiOrMobileEvenWhenTheVpnTransportIsPresent() {
+        val store = SettingsStore(context)
+        val manager = context.getSystemService(ConnectivityManager::class.java)!!
+        val network = requireNotNull(manager.activeNetwork)
+        val caps = ShadowNetworkCapabilities.newInstance()
+        val shadow = shadowOf(caps)
+        shadow.addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        shadow.addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+        shadowOf(manager).setNetworkCapabilities(network, caps)
+        assertEquals(StreamingNetwork.Wifi, store.activeStreamingNetwork())
+        shadow.removeTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        shadow.addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+        assertEquals(StreamingNetwork.Mobile, store.activeStreamingNetwork())
+        shadow.removeTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+        assertEquals(StreamingNetwork.Mobile, store.activeStreamingNetwork())
+    }
 
     @Before
     fun setUp() {
