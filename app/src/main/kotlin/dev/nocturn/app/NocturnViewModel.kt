@@ -179,6 +179,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var currentPlaybackMode: PlaybackMode = PlaybackMode.Sequence
     private var activePlaylistId: Long? = null
     private val likedSongIds = linkedSetOf<Long>()
+    private val favorites = container.favorites
     private var searchRequest: Job? = null
     private var suggestionRequest: Job? = null
     private var playbackRequest: Job? = null
@@ -206,6 +207,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var hasScrobbledCurrent: Boolean = false
 
     init {
+        observeFavoriteState()
         observePlayback()
         loadHome()
         refreshLibrary()
@@ -213,6 +215,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         startFreeListenMonitor()
         viewModelScope.launch {
             repository.session.collect { profile ->
+                favorites.syncAccount()
                 if (profile != null) {
                     val wasLoggedIn = mutableLibrary.value.loggedIn
                     mutableLibrary.update { it.copy(loggedIn = true, profile = profile) }
@@ -848,12 +851,15 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     applyLikedState()
                     return@launch
                 }
+                favorites.syncAccount()
                 val stats = runCatching { repository.accountStats() }.getOrNull()
                 val playlists = runCatching { repository.userPlaylists() }.getOrDefault(emptyList())
                 val recent = runCatching { repository.recentSongs() }.getOrDefault(emptyList())
-                val liked = runCatching { repository.likedSongIds() }.getOrDefault(emptySet())
-                likedSongIds.clear()
-                likedSongIds.addAll(liked)
+                runCatching { favorites.refresh() }
+                if (repository.session.value?.id != profile.id) {
+                    favorites.syncAccount()
+                    return@launch
+                }
                 mutableLibrary.update {
                     it.copy(
                         loading = false,
@@ -862,7 +868,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         stats = stats,
                         playlists = playlists,
                         recentSongs = recent,
-                        likedCount = liked.size,
                         error = null,
                     )
                 }
@@ -1688,13 +1693,16 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         viewModelScope.launch {
-            val target = song.id !in likedSongIds
             try {
-                val liked = repository.setLiked(song.id, target)
+                // Route through the shared store so the system media-session heart stays in sync.
+                val liked = favorites.toggle(song.id)
+                if (liked == null) {
+                    notify("登录后即可收藏歌曲")
+                    return@launch
+                }
+                // The shared store snapshot is the single source of truth: observeFavoriteState()
+                // republishes ids and counts. Only the liked-songs page needs the song detail.
                 if (liked) {
-                    val reordered = linkedSetOf(song.id).apply { addAll(likedSongIds) }
-                    likedSongIds.clear()
-                    likedSongIds.addAll(reordered)
                     mutableLikedSongs.update { current ->
                         if (current.songs.isNotEmpty() && current.songs.none { it.id == song.id }) {
                             current.copy(songs = listOf(song) + current.songs)
@@ -1702,11 +1710,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                             current
                         }
                     }
-                } else {
-                    likedSongIds.remove(song.id)
                 }
-                applyLikedState()
-                mutableLibrary.update { it.copy(likedCount = likedSongIds.size) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1926,15 +1930,45 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     // Shared helpers
     // ---------------------------------------------------------------------------------------
 
+    private fun observeFavoriteState() {
+        viewModelScope.launch {
+            favorites.snapshot.collect { favoriteState ->
+                likedSongIds.clear()
+                likedSongIds.addAll(favoriteState.likedSongIds)
+                publishLikedState(favoriteState.likedSongIds, favoriteState.loggedIn)
+                // Observing never fetches on its own; refreshLibrary() and the playback service
+                // trigger the (idempotent) load.
+            }
+        }
+    }
+
     private fun applyLikedState() {
-        val snapshot = likedSongIds.toSet()
+        favorites.syncAccount()
+        val favoriteState = favorites.snapshot.value
+        likedSongIds.clear()
+        likedSongIds.addAll(favoriteState.likedSongIds)
+        publishLikedState(favoriteState.likedSongIds, favoriteState.loggedIn)
+    }
+
+    private fun publishLikedState(snapshot: Set<Long>, loggedIn: Boolean) {
         mutableHome.update { it.copy(likedSongIds = snapshot) }
         mutableSearch.update { it.copy(likedSongIds = snapshot) }
         playlistStates.updateAll { it.copy(likedSongIds = snapshot) }
         albumStates.updateAll { it.copy(likedSongIds = snapshot) }
         artistStates.updateAll { it.copy(likedSongIds = snapshot) }
-        mutableLikedSongs.update { it.copy(likedSongIds = snapshot) }
-        mutableLibrary.update { it.copy(likedSongIds = snapshot) }
+        mutableLikedSongs.update { state ->
+            val currentSong = mutablePlayer.value.song
+            val updatedSongs = state.songs.filter { it.id in snapshot }.toMutableList()
+            if (loggedIn && currentSong != null && currentSong.id in snapshot &&
+                updatedSongs.none { it.id == currentSong.id }
+            ) {
+                updatedSongs.add(0, currentSong)
+            }
+            state.copy(songs = updatedSongs, likedSongIds = snapshot)
+        }
+        mutableLibrary.update {
+            it.copy(likedSongIds = snapshot, likedCount = if (loggedIn) snapshot.size else null)
+        }
         mutablePlayer.update {
             it.copy(liked = it.song?.id?.let { id -> id in snapshot } ?: it.liked)
         }

@@ -3,6 +3,7 @@ package dev.nocturn.app
 import android.app.Application
 import android.content.Context
 import android.util.LruCache
+import dev.nocturn.app.data.FavoriteStateStore
 import dev.nocturn.app.playback.StreamRequest
 import dev.nocturn.app.data.LocalMusicRepository
 import dev.nocturn.app.data.MusicRepository
@@ -23,6 +24,15 @@ open class AppContainer(context: Context) {
     internal val openedStreams = LruCache<Long, StreamRequest>(64)
 
     open val playback: PlaybackEngine by lazy { MediaSessionPlaybackEngine(context.applicationContext) }
+
+    open val favorites: FavoriteStateStore by lazy {
+        FavoriteStateStore(
+            isLoggedIn = { repository.isLoggedIn() },
+            currentAccountId = { repository.session.value?.id },
+            loadLikedSongIds = { repository.likedSongIds() },
+            persistLiked = { songId, liked -> repository.setLiked(songId, liked) },
+        )
+    }
 
     open val lyriconManager: LyriconManager by lazy {
         LyriconManager(

@@ -36,6 +36,7 @@ import dev.nocturn.localapi.client.ImmerseType
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -44,8 +45,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -174,6 +178,7 @@ class SettingsViewModelTest {
         app.container = object : AppContainer(app) {
             override val settings = SettingsStore(app)
             override val repository: MusicRepository = object : FakeMusicRepository() {
+                override val session: StateFlow<AccountProfile?> = MutableStateFlow(profile)
                 override suspend fun restoreSession(): AccountProfile? = profile
                 override suspend fun userPlaylists(): List<PlaylistSummary> = listOf(favPlaylist)
                 override suspend fun playlistDetail(id: Long): PlaylistDetail =
@@ -545,6 +550,127 @@ class SettingsViewModelTest {
         assertEquals(listOf(AudioQuality.Jymaster to listOf(1L, 2L, 3L), AudioQuality.Hires to listOf(2L, 3L),
             AudioQuality.Lossless to listOf(3L)), requests)
         assertEquals(listOf(AudioQuality.Jymaster, AudioQuality.Hires, AudioQuality.Standard), result.values.map { it.reportedQuality })
+    }
+
+    @Test
+    fun externalFavoriteToggleUpdatesHomeAndLibraryUiState() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as NocturnApplication
+        val profile = AccountProfile(id = 1L, nickname = "User", avatarUrl = null, vipLevel = 0)
+        val storedLikedIds = linkedSetOf(42L)
+        val repository = object : FakeMusicRepository() {
+            override val session: StateFlow<AccountProfile?> = MutableStateFlow(profile)
+            override suspend fun restoreSession(): AccountProfile = profile
+            override suspend fun likedSongIds(): Set<Long> = storedLikedIds.toSet()
+            override suspend fun setLiked(songId: Long, liked: Boolean): Boolean {
+                if (liked) storedLikedIds += songId else storedLikedIds -= songId
+                return liked
+            }
+        }
+        app.container = object : AppContainer(app) {
+            override val settings = SettingsStore(app)
+            override val repository: MusicRepository = repository
+            override val playback: PlaybackEngine = FakePlaybackEngine()
+        }
+
+        val model = NocturnViewModel(app)
+        model.refreshLibrary().join()
+        assertTrue(42L in model.home.value.likedSongIds)
+        assertTrue(42L in model.library.value.likedSongIds)
+
+        assertFalse(app.container.favorites.toggle(42L) ?: true)
+        kotlinx.coroutines.withTimeout(5_000) {
+            model.home.first { 42L !in it.likedSongIds }
+            model.library.first { 42L !in it.likedSongIds }
+        }
+        assertEquals(0, model.library.value.likedCount)
+    }
+
+    @Test
+    fun staleLibraryFavoriteReadCannotOverwriteSystemToggle() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as NocturnApplication
+        val profile = AccountProfile(id = 1L, nickname = "User", avatarUrl = null, vipLevel = 0)
+        val storedLikedIds = linkedSetOf(42L)
+        val firstReadStarted = CompletableDeferred<Unit>()
+        val releaseStaleRead = CompletableDeferred<Set<Long>>()
+        var favoriteReadCount = 0
+        val repository = object : FakeMusicRepository() {
+            override val session: StateFlow<AccountProfile?> = MutableStateFlow(profile)
+            override suspend fun restoreSession(): AccountProfile = profile
+            override suspend fun likedSongIds(): Set<Long> {
+                favoriteReadCount++
+                return if (favoriteReadCount == 1) {
+                    firstReadStarted.complete(Unit)
+                    releaseStaleRead.await()
+                } else {
+                    storedLikedIds.toSet()
+                }
+            }
+            override suspend fun setLiked(songId: Long, liked: Boolean): Boolean {
+                if (liked) storedLikedIds += songId else storedLikedIds -= songId
+                return liked
+            }
+        }
+        app.container = object : AppContainer(app) {
+            override val settings = SettingsStore(app)
+            override val repository: MusicRepository = repository
+            override val playback: PlaybackEngine = FakePlaybackEngine()
+        }
+
+        val model = NocturnViewModel(app)
+        withTimeout(5_000) { firstReadStarted.await() }
+        val externalToggle = async { app.container.favorites.toggle(42L) }
+        yield()
+        val toggleWaitedForRefresh = !externalToggle.isCompleted
+        releaseStaleRead.complete(setOf(42L))
+        withTimeout(5_000) { externalToggle.await() }
+        withTimeout(5_000) {
+            model.home.first { 42L !in it.likedSongIds }
+            model.library.first { 42L !in it.likedSongIds && it.likedCount == 0 }
+        }
+
+        assertTrue("Favorite refresh must serialize with external mutation", toggleWaitedForRefresh)
+        assertTrue(storedLikedIds.isEmpty())
+        assertFalse(42L in app.container.favorites.snapshot.value.likedSongIds)
+        assertFalse(42L in model.home.value.likedSongIds)
+        assertEquals(0, model.library.value.likedCount)
+    }
+
+    @Test
+    fun accountSwitchClearsOldFavoritesAndLoadsNewAccountFavorites() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as NocturnApplication
+        val firstProfile = AccountProfile(id = 1L, nickname = "First", avatarUrl = null, vipLevel = 0)
+        val secondProfile = AccountProfile(id = 2L, nickname = "Second", avatarUrl = null, vipLevel = 0)
+        val session = MutableStateFlow<AccountProfile?>(firstProfile)
+        val secondReadStarted = CompletableDeferred<Unit>()
+        val releaseSecondRead = CompletableDeferred<Set<Long>>()
+        val repository = object : FakeMusicRepository() {
+            override val session: StateFlow<AccountProfile?> = session
+            override suspend fun restoreSession(): AccountProfile? = session.value
+            override suspend fun likedSongIds(): Set<Long> = when (session.value?.id) {
+                1L -> setOf(11L)
+                2L -> {
+                    secondReadStarted.complete(Unit)
+                    releaseSecondRead.await()
+                }
+                else -> emptySet()
+            }
+        }
+        app.container = object : AppContainer(app) {
+            override val settings = SettingsStore(app)
+            override val repository: MusicRepository = repository
+            override val playback: PlaybackEngine = FakePlaybackEngine()
+        }
+
+        val model = NocturnViewModel(app)
+        withTimeout(5_000) { model.home.first { 11L in it.likedSongIds } }
+        session.value = secondProfile
+
+        withTimeout(5_000) { model.home.first { it.likedSongIds.isEmpty() } }
+        withTimeout(5_000) { secondReadStarted.await() }
+        releaseSecondRead.complete(setOf(22L))
+        withTimeout(5_000) { model.home.first { 22L in it.likedSongIds } }
+        assertFalse(11L in model.library.value.likedSongIds)
+        assertTrue(22L in model.library.value.likedSongIds)
     }
 
     private open class FakeMusicRepository : MusicRepository {
