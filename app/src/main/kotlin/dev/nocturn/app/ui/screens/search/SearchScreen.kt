@@ -264,8 +264,10 @@ fun SearchScreen(
     val glassMaterial = remember(dark, baseContainer, fallbackContainer) {
         dev.nocturn.app.ui.components.GlassMaterial(
             blurRadius = 32f,
-            tint = baseContainer.copy(alpha = if (dark) 0.75f else 0.82f),
-            saturation = if (dark) 1.25f else 1.45f,
+            colors = top.yukonga.miuix.kmp.blur.BlurColors(
+                blendColors = listOf(top.yukonga.miuix.kmp.blur.BlendColorEntry(baseContainer.copy(alpha = if (dark) 0.75f else 0.82f))),
+                saturation = if (dark) 1.25f else 1.45f,
+            ),
             fallback = fallbackContainer,
         )
     }
