@@ -117,6 +117,7 @@ fun PlayerScreen(
     onCyclePlaybackMode: () -> Unit = onCycleRepeat,
     onQueueSongClick: (Int) -> Unit = {},
     initialLyricsVisible: Boolean = false,
+    isActive: Boolean = true,
     sheetDrag: PlayerSheetDrag? = null,
     artworkColorEngine: ColorEngine = ColorEngine.Default,
     artworkDynamicVariant: DynamicVariant = artworkColorEngine.defaultVariant,
@@ -130,6 +131,10 @@ fun PlayerScreen(
     val hasRomanization = remember(state.lyrics) { state.lyrics.lines.any { !it.romanization.isNullOrBlank() } }
     val song = state.song
     var seekPreview by remember(song?.id) { mutableStateOf<Float?>(null) }
+    val immersion = rememberLyricsImmersion(
+        active = isActive && showLyrics && song != null,
+        blocked = queueVisible || seekPreview != null,
+    )
     val displayedProgress = (seekPreview ?: state.progress).coerceIn(0f, 1f)
     val displayedPositionMs = seekPreview?.let { (it * state.durationMs).toLong() } ?: state.positionMs
     val onLyricLineClick: ((LyricLine) -> Unit)? = remember(state.durationMs, onSeek) {
@@ -208,7 +213,8 @@ fun PlayerScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing),
                 hasSong = song != null,
                 showLyrics = showLyrics,
-                onShowLyricsChange = { showLyrics = it },
+                onShowLyricsChange = { immersion.reveal(); showLyrics = it },
+                immersion = immersion,
                 onCollapse = onCollapse,
                 dismissDrag = dismissDrag,
                 error = state.error,
@@ -245,8 +251,8 @@ fun PlayerScreen(
                             hasRomanization = hasRomanization,
                             showTranslation = showTranslation,
                             showRomanization = showRomanization,
-                            onShowTranslationChange = { showTranslation = it },
-                            onShowRomanizationChange = { showRomanization = it },
+                            onShowTranslationChange = { immersion.reveal(); showTranslation = it },
+                            onShowRomanizationChange = { immersion.reveal(); showRomanization = it },
                         )
                     }
                 } else null,
@@ -261,19 +267,20 @@ fun PlayerScreen(
                         playbackMode = state.playbackMode,
                         heartbeatLoading = state.heartbeatLoading,
                         compact = compact,
-                        onSeekPreview = { seekPreview = it },
+                        onSeekPreview = { immersion.reveal(); seekPreview = it },
                         onSeekCommit = {
                             seekPreview?.let(onSeek)
                             seekPreview = null
+                            immersion.reveal()
                         },
-                        onPrevious = onPrevious,
-                        onTogglePlay = onTogglePlay,
-                        onNext = onNext,
-                        onCyclePlaybackMode = onCyclePlaybackMode,
-                        onOpenQueue = { queueVisible = true },
+                        onPrevious = { immersion.reveal(); onPrevious() },
+                        onTogglePlay = { immersion.reveal(); onTogglePlay() },
+                        onNext = { immersion.reveal(); onNext() },
+                        onCyclePlaybackMode = { immersion.reveal(); onCyclePlaybackMode() },
+                        onOpenQueue = { immersion.reveal(); queueVisible = true },
                         lyricsVisible = showLyrics,
                         onLyricsVisibleChange = if (showLyricsToggle) {
-                            { showLyrics = it }
+                            { immersion.reveal(); showLyrics = it }
                         } else null,
                     )
                 },

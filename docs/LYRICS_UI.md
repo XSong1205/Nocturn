@@ -14,6 +14,14 @@ Accompanist Lyrics UI 2.0.0-rc.3 使用已有的文字准备与栅格缓存。No
 
 ## 验证
 
+### 0.2.0 歌词沉浸
+
+单栏歌词页在前台静置 4 秒后隐藏字幕切换和播控。字幕使用 280 ms 向下淡出，播控延迟 40 ms 后向下淡出，并在 400 ms 内释放布局空间。点按歌词旁或底部空白恢复控件，左上角缩略封面切回封面模式。歌词点句和滚动由子节点处理，保持沉浸状态。宽屏双栏持续显示播控。
+
+计时跟随播放器可见状态与页面生命周期，控件按住、聚焦、进度预览和队列弹层期间暂停。播放采样与切歌保持当前沉浸状态。超时使用无障碍推荐时长，过渡沿用 Compose 系统动画缩放。字幕按钮采用透明独立背景和较小的 labelLarge 字体，共用容器与辅助播控使用相同的语义色混合，触控范围至少 48 dp。
+
+`LyricsImmersionTest` 覆盖计时、恢复、封面切换、点句与滚动、控件占用、切歌、横屏、平板、隐藏中反转与关闭动画。截图输出为宿主渲染的 `player-lyrics-immersive-dark.png` 和 `player-lyrics-immersive-landscape.png`。
+
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```

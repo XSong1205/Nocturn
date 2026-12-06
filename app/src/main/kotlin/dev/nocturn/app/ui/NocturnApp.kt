@@ -351,6 +351,7 @@ fun NocturnApp(model: NocturnViewModel) {
                         val player by model.player.collectAsStateWithLifecycle()
                         PlayerScreen(
                             state = player,
+                            isActive = player.visible,
                             onCollapse = model::collapsePlayer,
                             onTogglePlay = model::togglePlayback,
                             onNext = model::next,

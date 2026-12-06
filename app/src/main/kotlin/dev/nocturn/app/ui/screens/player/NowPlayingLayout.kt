@@ -3,11 +3,19 @@
 package dev.nocturn.app.ui.screens.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -30,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -40,12 +49,17 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -53,6 +67,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -86,10 +102,20 @@ internal fun NowPlayingLayout(
     lyrics: @Composable (Modifier) -> Unit,
     captions: (@Composable () -> Unit)?,
     controls: @Composable (compact: Boolean, showLyricsToggle: Boolean) -> Unit,
+    immersion: LyricsImmersion,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier, contentAlignment = Alignment.TopCenter) {
+    var rootTop by remember { mutableFloatStateOf(0f) }
+    var lyricsBodyTop by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+    BoxWithConstraints(
+        modifier.onGloballyPositioned { rootTop = it.positionInRoot().y }
+            .revealOnBlankTap(immersion, showLyrics && immersion.eligible && immersion.hidden) { lyricsBodyTop - rootTop },
+        contentAlignment = Alignment.TopCenter,
+    ) {
         val lyricsBesidePlayback = maxWidth >= 840.dp && maxHeight >= 500.dp
+        SideEffect { immersion.eligible = !lyricsBesidePlayback }
+        val hidden = showLyrics && !lyricsBesidePlayback && immersion.hidden
+        val controlsActivity = Modifier.controlActivity(immersion)
         val landscape = !lyricsBesidePlayback && maxWidth >= 540.dp && maxWidth > maxHeight
         val compact = maxHeight < 500.dp
         val gutter = when {
@@ -152,25 +178,45 @@ internal fun NowPlayingLayout(
                         }
                     }
 
-                    landscape -> Row(
-                        modifier = Modifier.fillMaxSize().padding(bottom = bottomInset),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PlayerStage(
-                            showLyrics = showLyrics,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            cover = {
-                                artwork(Modifier.fillMaxSize().then(dismissDrag), false) { onShowLyricsChange(true) }
-                            },
-                            lyrics = { PlayerLyricsPane(lyrics, captions, Modifier.fillMaxSize()) },
-                        )
-                        Column(
-                            modifier = Modifier.weight(1.1f).verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 20.dp),
+                    landscape -> {
+                        val panelWidth = (maxWidth - 24.dp) * (1.1f / 2.1f)
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(bottom = bottomInset),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            details(compact)
-                            controls(compact, !compact)
+                            PlayerStage(
+                                showLyrics = showLyrics,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                cover = {
+                                    artwork(Modifier.fillMaxSize().then(dismissDrag), false) { onShowLyricsChange(true) }
+                                },
+                                lyrics = {
+                                    SinglePaneLyrics(
+                                        artwork, details, lyrics, captions, compact, dismissDrag,
+                                        onShowLyricsChange, immersion, hidden,
+                                    ) { lyricsBodyTop = it }
+                                },
+                            )
+                            AnimatedVisibility(
+                                visible = !hidden,
+                                enter = expandHorizontally(tween(300, easing = ImmersionEasing), expandFrom = Alignment.End) +
+                                    fadeIn(tween(240)) + slideInVertically(tween(300, easing = ImmersionEasing)) { it },
+                                exit = shrinkHorizontally(tween(400, easing = ImmersionEasing), shrinkTowards = Alignment.End) +
+                                    fadeOut(tween(240, delayMillis = 40)) +
+                                    slideOutVertically(tween(360, delayMillis = 40, easing = ImmersionEasing)) { it },
+                            ) {
+                                Row {
+                                    Spacer(Modifier.width(24.dp))
+                                    Column(
+                                        modifier = Modifier.width(panelWidth).then(controlsActivity)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 20.dp),
+                                    ) {
+                                        details(compact)
+                                        controls(compact, !compact)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -185,7 +231,15 @@ internal fun NowPlayingLayout(
                             else -> 334.dp
                         } + 92.dp * extraTextScale
                         val scroll = maxHeight < minimumHeight
-                        val stageHeight = (if (showLyrics) 296.dp else 236.dp) + 64.dp * extraTextScale
+                        val stageHeight by animateDpAsState(
+                            targetValue = if (scroll && hidden) {
+                                (maxHeight - bottomInset).coerceAtLeast(0.dp)
+                            } else {
+                                (if (showLyrics) 296.dp else 236.dp) + 64.dp * extraTextScale
+                            },
+                            animationSpec = tween(if (hidden) 400 else 300, easing = ImmersionEasing),
+                            label = "immersive-scroll-stage-height",
+                        )
                         val sectionGap = if (compact) 8.dp else 16.dp
                         val extraCoverSpacing = maxHeight >= 680.dp && fontScale <= 1.3f
                         Column(
@@ -193,7 +247,6 @@ internal fun NowPlayingLayout(
                                 .fillMaxSize()
                                 .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                                 .padding(bottom = bottomInset),
-                            verticalArrangement = Arrangement.spacedBy(sectionGap),
                         ) {
                             PlayerStage(
                                 showLyrics = showLyrics,
@@ -211,26 +264,24 @@ internal fun NowPlayingLayout(
                                     )
                                 },
                                 lyrics = {
-                                    Column(Modifier.fillMaxSize().padding(top = if (compact) 4.dp else 12.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().then(dismissDrag),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            artwork(Modifier.size(if (compact) 48.dp else 64.dp), true) {
-                                                onShowLyricsChange(false)
-                                            }
-                                            Box(Modifier.weight(1f)) { details(true) }
-                                        }
-                                        PlayerLyricsPane(
-                                            lyrics = lyrics,
-                                            captions = captions,
-                                            modifier = Modifier.weight(1f).padding(top = 8.dp),
-                                        )
-                                    }
+                                    SinglePaneLyrics(
+                                        artwork, details, lyrics, captions, compact, dismissDrag,
+                                        onShowLyricsChange, immersion, hidden,
+                                    ) { lyricsBodyTop = it }
                                 },
                             )
-                            controls(compact, !compact)
+                            AnimatedVisibility(
+                                visible = !hidden,
+                                enter = expandVertically(tween(300, easing = ImmersionEasing), expandFrom = Alignment.Top) +
+                                    fadeIn(tween(240)) + slideInVertically(tween(300, easing = ImmersionEasing)) { it },
+                                exit = shrinkVertically(tween(400, easing = ImmersionEasing), shrinkTowards = Alignment.Top) +
+                                    fadeOut(tween(240, delayMillis = 40)) +
+                                    slideOutVertically(tween(360, delayMillis = 40, easing = ImmersionEasing)) { it },
+                            ) {
+                                Column(Modifier.then(controlsActivity).padding(top = sectionGap)) {
+                                    controls(compact, !compact)
+                                }
+                            }
                         }
                     }
                 }
@@ -247,6 +298,56 @@ internal fun NowPlayingLayout(
         )
     }
 }
+
+@Suppress("ModifierParameter") // Restrict sheet dragging to the song header, preserving lyric scrolling.
+@Composable
+private fun SinglePaneLyrics(
+    artwork: @Composable (Modifier, Boolean, (() -> Unit)?) -> Unit,
+    details: @Composable (Boolean) -> Unit,
+    lyrics: @Composable (Modifier) -> Unit,
+    captions: (@Composable () -> Unit)?,
+    compact: Boolean,
+    dismissDrag: Modifier,
+    onShowLyricsChange: (Boolean) -> Unit,
+    immersion: LyricsImmersion,
+    hidden: Boolean,
+    onBodyTopChange: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(top = if (compact) 4.dp else 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().then(dismissDrag),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            artwork(Modifier.size(if (compact) 48.dp else 64.dp), true) { onShowLyricsChange(false) }
+            Box(Modifier.weight(1f)) { details(true) }
+        }
+        Column(Modifier.weight(1f).padding(top = 8.dp).onGloballyPositioned { onBodyTopChange(it.positionInRoot().y) }) {
+            PlayerLyricsPane(
+                lyrics = lyrics,
+                captions = captions,
+                modifier = Modifier.weight(1f),
+                hidden = hidden,
+                captionActivity = Modifier.controlActivity(immersion),
+            )
+            AnimatedVisibility(
+                visible = hidden,
+                enter = expandVertically(tween(400, easing = ImmersionEasing)),
+                exit = shrinkVertically(tween(300, easing = ImmersionEasing)),
+            ) {
+                // A persistent blank target also exposes recovery to keyboard and screen readers.
+                Spacer(
+                    Modifier.fillMaxWidth().height(48.dp)
+                        .clickable(role = Role.Button, onClickLabel = "显示播放控件") { immersion.reveal() }
+                        .semantics { contentDescription = "显示播放控件" }
+                        .testTag("player-reveal-controls"),
+                )
+            }
+        }
+    }
+}
+
+private val ImmersionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 @Composable
 private fun PlayerHeader(
@@ -298,23 +399,29 @@ private fun PlayerLyricsPane(
     lyrics: @Composable (Modifier) -> Unit,
     captions: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
+    hidden: Boolean = false,
+    captionActivity: Modifier = Modifier,
 ) {
     Box(modifier) {
         lyrics(Modifier.fillMaxSize())
         if (captions != null) {
-            Surface(
-                modifier = Modifier.align(Alignment.BottomEnd).testTag("player-caption-actions"),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 3.dp,
+            AnimatedVisibility(
+                visible = !hidden,
+                modifier = Modifier.align(Alignment.BottomEnd),
+                enter = fadeIn(tween(220, delayMillis = 80)) +
+                    slideInVertically(tween(220, delayMillis = 80, easing = ImmersionEasing)) { it },
+                exit = fadeOut(tween(200)) +
+                    slideOutVertically(tween(280, easing = ImmersionEasing)) { it * 2 },
             ) {
-                Row(
-                    modifier = Modifier.padding(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    modifier = Modifier.then(captionActivity).testTag("player-caption-actions"),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = SecondaryControlContainerAlpha),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
-                    captions()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        captions()
+                    }
                 }
             }
         }
@@ -542,17 +649,21 @@ private fun PlayerCaptionToggle(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
-    FilledTonalIconToggleButton(
+    IconToggleButton(
         checked = checked,
         onCheckedChange = { haptics.toggle(it); onCheckedChange(it) },
         modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .semantics { contentDescription = description },
-        shapes = IconButtonDefaults.toggleableShapes(),
+        colors = IconButtonDefaults.iconToggleButtonColors(
+            containerColor = Color.Transparent,
+            checkedContainerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            checkedContentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Text(
             text = label,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            style = if (checked) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
+            style = if (checked) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
         )
     }
 }

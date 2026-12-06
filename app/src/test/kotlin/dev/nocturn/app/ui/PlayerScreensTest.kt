@@ -84,6 +84,7 @@ class PlayerScreensTest {
             NocturnTheme(themeMode = ThemeMode.Dark) {
                 PlayerScreen(
                     state = state,
+                    isActive = false,
                     onCollapse = onCollapse,
                     onTogglePlay = onTogglePlay,
                     onNext = onNext,
@@ -355,7 +356,7 @@ class PlayerScreensTest {
     fun captionControlsFloatOverTheBottomEndOfLyrics() {
         compose.setContent {
             NocturnTheme(themeMode = ThemeMode.Dark) {
-                PlayerScreen(state = PreviewData.bilingualPlayerState, initialLyricsVisible = true)
+                PlayerScreen(state = PreviewData.bilingualPlayerState, initialLyricsVisible = true, isActive = false)
             }
         }
         waitForLyricRow(compose, 2)
@@ -375,8 +376,8 @@ class PlayerScreensTest {
         assertTrue("the collapse control remains easy to tap", collapse.width >= 48 * dp && collapse.height >= 48 * dp)
         assertEquals("lyrics continue behind the caption container", lyrics.bottom, captions.bottom, dp)
         assertEquals("the caption container floats at the end of the viewport", lyrics.right, captions.right, dp)
-        assertEquals("the caption background fits closely around the toggle", 2 * dp, captions.right - translation.right, dp)
-        assertEquals("the caption background keeps a small vertical inset", 2 * dp, captions.bottom - translation.bottom, dp)
+        assertEquals("the caption background fits closely around the toggle", 0f, captions.right - translation.right, dp)
+        assertEquals("the caption background fits the smaller controls", 0f, captions.bottom - translation.bottom, dp)
         assertTrue("the seek bar stays below the lyrics", lyrics.bottom <= seek.top)
         val artwork = compose.onNodeWithTag("player-cover-thumbnail").fetchSemanticsNode().boundsInRoot
         val track = compose.onNodeWithTag("player-track-details").fetchSemanticsNode().boundsInRoot
@@ -404,7 +405,7 @@ class PlayerScreensTest {
         val theme = mutableStateOf(ThemeMode.Dark)
         compose.setContent {
             NocturnTheme(themeMode = theme.value) {
-                PlayerScreen(state = PreviewData.bilingualPlayerState, initialLyricsVisible = true)
+                PlayerScreen(state = PreviewData.bilingualPlayerState, initialLyricsVisible = true, isActive = false)
             }
         }
         waitForLyricRow(compose, 2)
@@ -429,7 +430,7 @@ class PlayerScreensTest {
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
                 NocturnTheme(themeMode = ThemeMode.Dark) {
-                    PlayerScreen(state = state, initialLyricsVisible = true)
+                    PlayerScreen(state = state, initialLyricsVisible = true, isActive = false)
                 }
             }
         }
