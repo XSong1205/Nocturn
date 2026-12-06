@@ -209,6 +209,11 @@ val robolectricSdk = configurations.create("robolectricSdk") {
     isTransitive = false
 }
 
+val robolectricLegacySdk = configurations.create("robolectricLegacySdk") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(project(":local-api"))
@@ -241,10 +246,11 @@ dependencies {
     testImplementation("io.ktor:ktor-client-mock:3.6.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     robolectricSdk("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
+    robolectricLegacySdk("org.robolectric:android-all-instrumented:11-robolectric-6757853-i7")
 }
 
 val prepareRobolectricSdk = tasks.register<Sync>("prepareRobolectricSdk") {
-    from(robolectricSdk)
+    from(robolectricSdk, robolectricLegacySdk)
     into(layout.buildDirectory.dir("robolectric-sdk"))
 }
 
