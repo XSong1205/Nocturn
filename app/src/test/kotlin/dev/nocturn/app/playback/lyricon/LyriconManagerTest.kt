@@ -744,6 +744,8 @@ class LyriconManagerTest {
         override suspend fun connect() = Unit
 
         override fun setQueue(songs: List<PlayableSong>, startIndex: Int) = Unit
+        override fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean) = Unit
+        override fun playQueueItem(songId: Long) = false
 
         override fun play() {
             mutableSnapshot.value = mutableSnapshot.value.copy(playing = true)

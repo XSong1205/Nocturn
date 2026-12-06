@@ -217,6 +217,22 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         publishSnapshot(current)
     }
 
+    override fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean) {
+        val current = controller ?: return
+        val items = songs.mapNotNull(MediaItemMapping::buildMediaItem)
+        current.addMediaItems(if (prepend) 0 else current.mediaItemCount, items)
+    }
+
+    override fun playQueueItem(songId: Long): Boolean {
+        val current = controller ?: return false
+        val mediaId = MediaItemMapping.mediaIdFor(songId)
+        val index = (0 until current.mediaItemCount).firstOrNull { current.getMediaItemAt(it).mediaId == mediaId }
+            ?: return false
+        current.seekTo(index, 0L)
+        play()
+        return true
+    }
+
     override fun play() {
         val current = controller ?: return
         if (current.playerError != null) {

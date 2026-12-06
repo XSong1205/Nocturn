@@ -175,7 +175,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var freeListenMonitorJob: Job? = null
 
     private var queue: List<Song> = emptyList()
-    private var savedQueueBeforeHeartbeat: List<Song>? = null
+    private data class QueuePlaylist(val id: Long, val nextOffset: Int?)
+    private data class SavedQueue(val songs: List<Song>, val playlist: QueuePlaylist?)
+
+    private var savedQueueBeforeHeartbeat: SavedQueue? = null
     private var currentPlaybackMode: PlaybackMode = PlaybackMode.Sequence
     private var activePlaylistId: Long? = null
     private val likedSongIds = linkedSetOf<Long>()
@@ -183,6 +186,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var searchRequest: Job? = null
     private var suggestionRequest: Job? = null
     private var playbackRequest: Job? = null
+    private var installedQueueRequest: Job? = null
+    private var queuePlaylist: QueuePlaylist? = null
     private var heartbeatRequest: Job? = null
     private var queueRestoreRequest: Job? = null
     private var playbackModeBeforeHeartbeat = PlaybackMode.Sequence
@@ -1236,37 +1241,43 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun playPlaylist(playlistId: Long, startSongId: Long? = null) {
-        cancelHeartbeatPreparation()
-        queueRestoreRequest?.cancel()
-        clearPreparingPlaylist()
-        playbackRequest?.cancel()
-        preparingPlaylistId = playlistId
-        playlistStates.update(playlistId) { it.copy(preparingPlayback = true) }
-        playbackRequest = viewModelScope.launch {
-            mutablePlayer.update { it.copy(buffering = true, error = null) }
-            mutableMiniPlayer.update { it.copy(buffering = true) }
-            try {
-                val songs = loadPlaylistSongs(playlistId)
-                ensureActive()
-                if (songs.isEmpty()) {
-                    failPlayback("歌单为空或暂无可用歌曲")
-                    return@launch
+        requestPlayback(playlistId) {
+            val cached = playlistStates[playlistId]?.takeIf { it.detail != null }
+            var songs = cached?.songs.orEmpty()
+            var offset = if (cached == null) 0 else cached.nextOffset
+            var started = false
+            var checkedCount = 0
+            while (true) {
+                if (!started && checkedCount < songs.size) {
+                    val index = if (startSongId == null) checkedCount else songs.indexOfFirst { it.id == startSongId }
+                    if (index >= 0) {
+                        started = playResolvedSongs(
+                            songs, index, requireStartSong = startSongId != null,
+                            playlist = QueuePlaylist(playlistId, offset), unavailablePrefix = if (startSongId == null) checkedCount else 0,
+                        )
+                        if (!started && startSongId != null) break
+                    }
+                    checkedCount = songs.size
                 }
-                val startIndex = if (startSongId == null) 0 else songs.indexOfFirst { it.id == startSongId }
-                if (startIndex < 0) {
-                    failPlayback("所选歌曲已不在歌单中。")
-                    return@launch
+                val currentOffset = offset ?: break
+                val page = repository.playlistSongs(playlistId, currentOffset, 200)
+                coroutineContext.ensureActive()
+                offset = page.nextOffset
+                check(offset == null || offset > currentOffset) { "Invalid playlist page offset" }
+                songs = songs + page.songs
+                if (started) {
+                    queue = songs
+                    queuePlaylist = QueuePlaylist(playlistId, offset)
+                    mutablePlayer.update { it.copy(queue = songs) }
+                    extendQueue(page.songs)
                 }
-                playResolvedSongs(songs, startIndex, requireStartSong = startSongId != null)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                ensureActive()
-                failPlayback(error.userMessage())
-            } finally {
-                if (coroutineContext[Job]?.isActive == true) {
-                    clearPreparingPlaylist()
-                }
+            }
+            if (!started) {
+                failPlayback(when {
+                    songs.isEmpty() -> "歌单为空或暂无可用歌曲"
+                    startSongId != null && songs.none { it.id == startSongId } -> "所选歌曲已不在歌单中。"
+                    else -> "暂时没有可用音源，这首歌可能需要会员或登录。"
+                })
             }
         }
     }
@@ -1278,9 +1289,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         preparingPlaylistId = null
     }
 
-    private suspend fun loadPlaylistSongs(playlistId: Long): List<Song> {
+    private suspend fun loadPlaylistSongs(playlistId: Long, startOffset: Int = 0): List<Song> {
         val songs = mutableListOf<Song>()
-        var offset: Int? = 0
+        var offset: Int? = startOffset
         while (offset != null) {
             val currentOffset = offset
             val page = repository.playlistSongs(playlistId, currentOffset, 200)
@@ -1348,16 +1359,24 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun playSongs(songs: List<Song>, startIndex: Int) {
         if (songs.isEmpty()) return
-        cancelHeartbeatPreparation()
-        queueRestoreRequest?.cancel()
         startPlayback(songs, startIndex.coerceIn(0, songs.lastIndex))
     }
 
     fun playQueueIndex(index: Int) {
         if (queue.isEmpty()) return
+        val target = index.coerceIn(0, queue.lastIndex)
         cancelHeartbeatPreparation()
         queueRestoreRequest?.cancel()
-        startPlayback(queue, index.coerceIn(0, queue.lastIndex))
+        if (engine.playQueueItem(queue[target].id)) {
+            if (playbackRequest !== installedQueueRequest) {
+                playbackRequest?.cancel()
+                clearPreparingPlaylist()
+            }
+        } else {
+            val playlistId = queuePlaylist?.id
+            if (playlistId != null) playPlaylist(playlistId, queue[target].id)
+            else startPlayback(queue, target)
+        }
     }
 
     fun playAll(songs: List<Song>) = playSongs(songs, 0)
@@ -1378,39 +1397,60 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun startPlayback(songs: List<Song>, startIndex: Int) {
-        clearPreparingPlaylist()
-        playbackRequest?.cancel()
-        playbackRequest = viewModelScope.launch {
-            mutablePlayer.update { it.copy(buffering = true, error = null) }
-            mutableMiniPlayer.update { it.copy(buffering = true) }
-            try {
-                playResolvedSongs(songs, startIndex)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                ensureActive()
-                failPlayback(error.userMessage())
+        requestPlayback(null) {
+            if (!playResolvedSongs(songs, startIndex)) {
+                failPlayback("暂时没有可用音源，这首歌可能需要会员或登录。")
             }
         }
     }
 
-    private suspend fun playResolvedSongs(songs: List<Song>, startIndex: Int, requireStartSong: Boolean = false) {
-        val connected = connectEngine()
-        coroutineContext.ensureActive()
-        if (!connected) {
-            failPlayback("播放服务未就绪，请稍后重试。")
-            return
+    private fun requestPlayback(playlistId: Long?, load: suspend () -> Unit) {
+        cancelHeartbeatPreparation()
+        queueRestoreRequest?.cancel()
+        clearPreparingPlaylist()
+        playbackRequest?.cancel()
+        preparingPlaylistId = playlistId
+        playlistId?.let { id -> playlistStates.update(id) { it.copy(preparingPlayback = true) } }
+        playbackRequest = viewModelScope.launch {
+            mutablePlayer.update { it.copy(buffering = true, error = null) }
+            mutableMiniPlayer.update { it.copy(buffering = true) }
+            try {
+                val connected = connectEngine()
+                ensureActive()
+                if (connected) load() else failPlayback("播放服务未就绪，请稍后重试。")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                ensureActive()
+                if (installedQueueRequest === coroutineContext[Job]) {
+                    notify("后续队列加载失败：${error.userMessage()}")
+                } else failPlayback(error.userMessage())
+            } finally {
+                if (coroutineContext[Job]?.isActive == true) clearPreparingPlaylist()
+            }
         }
-        val playable = resolvePlayableSongs(songs)
+    }
+
+    private suspend fun playResolvedSongs(
+        songs: List<Song>,
+        startIndex: Int,
+        requireStartSong: Boolean = false,
+        playlist: QueuePlaylist? = null,
+        unavailablePrefix: Int = 0,
+    ): Boolean {
+        val selected = resolvePlayableSongs(listOf(songs[startIndex]))
         coroutineContext.ensureActive()
-        val preferredIndex = playable.indexOfFirst { it.id == songs[startIndex].id }
-        if (playable.isEmpty() || (requireStartSong && preferredIndex < 0)) {
-            failPlayback("暂时没有可用音源，这首歌可能需要会员或登录。")
-            return
+        val playable = when {
+            selected.isNotEmpty() -> selected
+            requireStartSong -> return false
+            else -> resolvePlayableSongs(songs.drop(unavailablePrefix).filter { it.id != songs[startIndex].id })
         }
-        val engineIndex = preferredIndex.coerceAtLeast(0)
-        val queueIndex = if (preferredIndex >= 0) startIndex else songs.indexOfFirst { it.id == playable[engineIndex].id }
+        coroutineContext.ensureActive()
+        if (playable.isEmpty()) return false
+        val queueIndex = if (selected.isNotEmpty()) startIndex else songs.indexOfFirst { it.id == playable.first().id }
         val song = songs[queueIndex]
+        installedQueueRequest = coroutineContext[Job]
+        queuePlaylist = playlist
         if (currentPlaybackMode != PlaybackMode.Heartbeat) {
             currentPlaybackMode = when {
                 engine.snapshot.value.shuffle -> PlaybackMode.Shuffle
@@ -1419,7 +1459,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         queue = songs
-        engine.setQueue(playable, engineIndex)
+        engine.setQueue(playable, 0)
         engine.play()
         mutablePlayer.update {
             it.copy(
@@ -1429,13 +1469,28 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 queue = songs,
                 currentIndex = queueIndex,
                 liked = song.id in likedSongIds,
-                qualityLabel = playable[engineIndex].streamRequest?.reportedQuality?.displayName() ?: "音质未知",
+                qualityLabel = playable.first().streamRequest?.reportedQuality?.displayName() ?: "音质未知",
                 playbackMode = currentPlaybackMode,
             )
         }
         mutableMiniPlayer.update { it.copy(song = song, buffering = true, progress = 0f) }
         rememberPlayed(song)
         loadLyrics(song)
+        clearPreparingPlaylist()
+        if (selected.isNotEmpty()) {
+            extendQueue(songs.subList(startIndex + 1, songs.size))
+            extendQueue(songs.subList(unavailablePrefix, startIndex), prepend = true)
+        }
+        return true
+    }
+
+    private suspend fun extendQueue(songs: List<Song>, prepend: Boolean = false) {
+        val batches = songs.chunked(50)
+        for (batch in if (prepend) batches.asReversed() else batches) {
+            val playable = resolvePlayableSongs(batch)
+            coroutineContext.ensureActive()
+            if (playable.isNotEmpty()) engine.addQueueItems(playable, prepend)
+        }
     }
 
     private fun failPlayback(message: String) {
@@ -1520,7 +1575,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         engineIndex: Int,
         snapshot: PlaybackSnapshot,
     ) {
-        if (!heartbeatQueueApplied) savedQueueBeforeHeartbeat = queue.toList()
+        playbackRequest?.cancel()
+        clearPreparingPlaylist()
+        if (!heartbeatQueueApplied) savedQueueBeforeHeartbeat = SavedQueue(queue, queuePlaylist)
+        queuePlaylist = null
         queue = songs
         engine.setQueue(playable, engineIndex)
         if (playable[engineIndex].id == snapshot.currentSongId) engine.seekTo(snapshot.positionMs)
@@ -1603,18 +1661,24 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 mutablePlayer.update {
                     it.copy(playbackMode = PlaybackMode.Shuffle, heartbeatLoading = false, shuffle = true, repeatMode = RepeatMode.All)
                 }
-                if (wasApplied && !saved.isNullOrEmpty()) {
+                if (wasApplied && saved != null && saved.songs.isNotEmpty()) {
                     queueRestoreRequest?.cancel()
                     queueRestoreRequest = viewModelScope.launch {
                         try {
                             val current = mutablePlayer.value.song
-                            val restored = if (current != null && saved.none { it.id == current.id }) listOf(current) + saved else saved
+                            // Heartbeat can interrupt the previous playlist before its last page arrives.
+                            val playlist = saved.playlist
+                            val original = if (playlist?.nextOffset != null) {
+                                saved.songs + loadPlaylistSongs(playlist.id, playlist.nextOffset)
+                            } else saved.songs
+                            val restored = if (current != null && original.none { it.id == current.id }) listOf(current) + original else original
                             val playable = resolvePlayableSongs(restored)
                             ensureActive()
                             val snapshot = engine.snapshot.value
                             val index = playable.indexOfFirst { it.id == snapshot.currentSongId }
                             if (index >= 0) {
                                 queue = restored
+                                queuePlaylist = playlist?.copy(nextOffset = null)
                                 engine.setQueue(playable, index)
                                 engine.seekTo(snapshot.positionMs)
                                 mutablePlayer.update { it.copy(queue = restored) }
@@ -1654,7 +1718,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             notify("未找到红心歌单，无法开启心动模式")
             return
         }
-        playbackRequest?.cancel()
+        if (playbackRequest !== installedQueueRequest) playbackRequest?.cancel()
         clearPreparingPlaylist()
         beginHeartbeatPreparation()
         val initialSongId = engine.snapshot.value.currentSongId

@@ -64,6 +64,8 @@ interface PlaybackEngine {
     /** Replaces the queue and starts the item at [startIndex]. */
     fun setQueue(songs: List<PlayableSong>, startIndex: Int)
 
+    fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean)
+    fun playQueueItem(songId: Long): Boolean
     fun play()
 
     fun pause()

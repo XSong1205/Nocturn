@@ -187,6 +187,8 @@ class SettingsViewModelStressTest {
         override val snapshot: StateFlow<PlaybackSnapshot> = MutableStateFlow(PlaybackSnapshot())
         override suspend fun connect() {}
         override fun setQueue(songs: List<PlayableSong>, startIndex: Int) {}
+        override fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean) = Unit
+        override fun playQueueItem(songId: Long) = false
         override fun play() {}
         override fun pause() {}
         override fun next() {}

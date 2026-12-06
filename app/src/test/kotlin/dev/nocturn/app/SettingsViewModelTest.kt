@@ -378,10 +378,13 @@ class SettingsViewModelTest {
             val last = Song(23, "最后一首", emptyList(), null, 180_000)
             val playlistId = 217L
             val requestedOffsets = mutableListOf<Int>()
+            val streamRequests = mutableListOf<List<Long>>()
+            val lastPage = CompletableDeferred<Unit>()
             val repository = object : FakeMusicRepository() {
                 override suspend fun playlistSongs(id: Long, offset: Int, limit: Int): PlaylistSongsPage {
                     assertEquals(playlistId, id)
                     requestedOffsets += offset
+                    if (offset == 8) lastPage.await()
                     return when (offset) {
                         0 -> PlaylistSongsPage(listOf(first), total = 9, nextOffset = 4)
                         4 -> PlaylistSongsPage(listOf(selected), total = 9, nextOffset = 8)
@@ -395,7 +398,10 @@ class SettingsViewModelTest {
                     quality: AudioQuality,
                     immerseType: ImmerseType?,
                     unblock: Boolean,
-                ): Map<Long, String?> = ids.associateWith { "https://example.com/$it" }
+                ): Map<Long, String?> {
+                    streamRequests += ids
+                    return ids.associateWith { "https://example.com/$it" }
+                }
             }
             val engine = RecordingPlaybackEngine()
             val model = createViewModel(repository, engine)
@@ -403,13 +409,61 @@ class SettingsViewModelTest {
             model.playPlaylist(playlistId, selected.id)
             runCurrent()
 
+            assertEquals(listOf(selected.id), streamRequests.first())
+            assertEquals(listOf(listOf(selected.id)), engine.installedQueues)
+            assertEquals(1, engine.playCalls)
+            assertEquals(selected.id, engine.snapshot.value.currentSongId)
+            lastPage.complete(Unit)
+            runCurrent()
+
             val orderedIds = listOf(first.id, selected.id, last.id)
             assertEquals(listOf(0, 4, 8), requestedOffsets)
-            assertEquals(listOf(orderedIds), engine.installedQueues)
+            assertEquals(orderedIds, engine.snapshot.value.queueIds)
             assertEquals(selected.id, engine.snapshot.value.currentSongId)
             assertEquals(1, model.player.value.currentIndex)
             assertEquals(orderedIds, model.player.value.queue.map { it.id })
+
+            val requestsBeforeJump = streamRequests.toList()
+            model.playQueueIndex(2)
+            runCurrent()
+            assertEquals(last.id, engine.snapshot.value.currentSongId)
+            assertEquals(requestsBeforeJump, streamRequests)
+            assertEquals(1, engine.installedQueues.size)
         } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun slowQueueFillCannotDelayPlaybackOrAppendToANewerQueue() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val slowBatch = CompletableDeferred<Unit>()
+        try {
+            val songs = (1L..3L).map { Song(it, "歌曲 $it", emptyList(), null, 180_000) }
+            val repository = object : FakeMusicRepository() {
+                override suspend fun streamUrls(
+                    ids: List<Long>, quality: AudioQuality, immerseType: ImmerseType?, unblock: Boolean,
+                ): Map<Long, String?> {
+                    if (2L in ids) withContext(NonCancellable) { slowBatch.await() }
+                    return ids.associateWith { "https://example.com/$it" }
+                }
+            }
+            val engine = RecordingPlaybackEngine()
+            val model = createViewModel(repository, engine)
+            model.playSongs(songs.take(2), 0)
+            runCurrent()
+            assertEquals(1, engine.playCalls)
+            assertEquals(listOf(1L), engine.snapshot.value.queueIds)
+            model.playSongs(songs.takeLast(1), 0)
+            runCurrent()
+            slowBatch.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(3L), engine.snapshot.value.queueIds)
+            assertEquals(3L, engine.snapshot.value.currentSongId)
+        } finally {
+            slowBatch.complete(Unit)
+            runCurrent()
             Dispatchers.resetMain()
         }
     }
@@ -450,7 +504,7 @@ class SettingsViewModelTest {
             val originalIds = listOf(current.id, next.id)
             model.playSongs(listOf(current, next), 0)
             runCurrent()
-            assertEquals(listOf(originalIds), engine.installedQueues)
+            assertEquals(originalIds, engine.snapshot.value.queueIds)
 
             model.startHeartbeatMode(playlist)
             runCurrent()
@@ -465,7 +519,7 @@ class SettingsViewModelTest {
             response.complete(Unit)
             runCurrent()
 
-            assertEquals(listOf(originalIds), engine.installedQueues)
+            assertEquals(originalIds, engine.snapshot.value.queueIds)
             assertEquals(originalIds, model.player.value.queue.map { it.id })
             assertEquals(PlaybackMode.Shuffle, model.player.value.playbackMode)
         } finally {
@@ -719,10 +773,28 @@ class SettingsViewModelTest {
         private val state = MutableStateFlow(PlaybackSnapshot())
         override val snapshot: StateFlow<PlaybackSnapshot> = state
         val installedQueues = mutableListOf<List<Long>>()
+        var playCalls = 0
+
+        override fun play() { playCalls++ }
+
+        override fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean) {
+            val previous = state.value
+            val ids = songs.map { it.id }
+            val updated = if (prepend) ids + previous.queueIds else previous.queueIds + ids
+            state.value = previous.copy(queueIds = updated, currentIndex = updated.indexOf(previous.currentSongId))
+        }
+
+        override fun playQueueItem(songId: Long): Boolean {
+            val index = state.value.queueIds.indexOf(songId)
+            if (index < 0) return false
+            state.value = state.value.copy(currentSongId = songId, currentIndex = index)
+            play()
+            return true
+        }
 
         override fun setQueue(songs: List<PlayableSong>, startIndex: Int) {
             installedQueues += songs.map { it.id }
-            state.value = state.value.copy(currentSongId = songs[startIndex].id, currentIndex = startIndex)
+            state.value = state.value.copy(currentSongId = songs[startIndex].id, currentIndex = startIndex, queueIds = songs.map { it.id })
         }
 
         override fun setShuffle(enabled: Boolean) {
@@ -734,6 +806,8 @@ class SettingsViewModelTest {
         override val snapshot: StateFlow<PlaybackSnapshot> = MutableStateFlow(PlaybackSnapshot())
         override suspend fun connect() {}
         override fun setQueue(songs: List<PlayableSong>, startIndex: Int) {}
+        override fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean) = Unit
+        override fun playQueueItem(songId: Long) = false
         override fun play() {}
         override fun pause() {}
         override fun next() {}
