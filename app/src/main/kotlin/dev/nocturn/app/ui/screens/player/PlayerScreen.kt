@@ -87,6 +87,9 @@ import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.PlayerMonetBackdrop
 import dev.nocturn.app.ui.components.rememberPlayerArtworkSeed
 import dev.nocturn.app.ui.components.glass
+import dev.nocturn.app.ui.components.glassHairlineColor
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.unit.Dp
 import dev.nocturn.app.ui.components.pressScale
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.preview.PreviewData
@@ -454,6 +457,7 @@ fun MiniPlayer(
                 .then(if (backdrop != null) Modifier.glass(backdrop, capsuleShape, capsule) else Modifier)
                 .testTag("mini-player"),
             shape = capsuleShape,
+            border = BorderStroke(Dp.Hairline, glassHairlineColor()),
             color = if (backdrop != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = if (backdrop != null) 0.dp else 4.dp,

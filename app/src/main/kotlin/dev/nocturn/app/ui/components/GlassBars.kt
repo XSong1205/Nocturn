@@ -51,6 +51,9 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 /** The page layer a [GlassTopBar] frosts; provided by [GlassScaffold]. */
 private val LocalBarBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
+@Composable
+internal fun glassHairlineColor() = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+
 /**
  * A page whose content scrolls underneath a frosted [topBar].
  *
@@ -114,7 +117,7 @@ fun GlassTopBar(
     content: @Composable RowScope.() -> Unit,
 ) {
     val material = GlassMaterials.bar()
-    val outline = MaterialTheme.colorScheme.outlineVariant
+    val outline = glassHairlineColor()
     val hairline by animateFloatAsState(
         targetValue = if (scrolled) 1f else 0f,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -129,7 +132,7 @@ fun GlassTopBar(
                 .drawBehind {
                     if (hairline > 0f) {
                         drawLine(
-                            color = outline.copy(alpha = 0.6f * hairline),
+                            color = outline.copy(alpha = outline.alpha * hairline),
                             start = Offset(0f, size.height - 0.5f),
                             end = Offset(size.width, size.height - 0.5f),
                             strokeWidth = 1f,
