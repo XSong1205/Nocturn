@@ -3,6 +3,7 @@ package dev.nocturn.app.ui
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +15,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.ui.theme.NocturnTheme
 import org.junit.Assert.assertEquals
@@ -28,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp")
@@ -42,7 +50,7 @@ class PlayerSheetTest {
     private lateinit var sheet: PlayerSheetState
     private lateinit var backDispatcher: OnBackPressedDispatcher
 
-    private fun start() {
+    private fun start(shellBackground: Modifier = Modifier, playerColor: Color = Color.Transparent) {
         compose.setContent {
             sheet = rememberPlayerSheetState()
             backDispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
@@ -59,7 +67,7 @@ class PlayerSheetTest {
                     },
                     state = sheet,
                     shell = {
-                        Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().then(shellBackground)) {
                             Box(
                                 Modifier
                                     .align(Alignment.BottomCenter)
@@ -73,7 +81,7 @@ class PlayerSheetTest {
                     },
                     player = {
                         SideEffect { playerCompositions++ }
-                        Box(Modifier.fillMaxSize().testTag("player"))
+                        Box(Modifier.fillMaxSize().background(playerColor).testTag("player"))
                     },
                 )
             }
@@ -117,6 +125,75 @@ class PlayerSheetTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun cornersStayRoundedUntilTheFinalPartOfTheMorph() {
+        start(shellBackground = Modifier.background(Color.White), playerColor = Color.Black)
+        compose.runOnIdle {
+            sheet.onDragStart()
+            sheet.onDrag(-sheet.miniBounds!!.top * 0.90f)
+        }
+
+        val bounds = playerBounds()
+        val x = bounds.left.toInt() + 5
+        val y = bounds.top.toInt() + 5
+        val nearlyOpen = compose.onRoot().captureToImage().toPixelMap()
+        assertTrue("The corner still shows the shell", nearlyOpen[x, y].red > 0.8f)
+        assertEquals("The straight edge remains opaque", Color.Black, nearlyOpen[x + 35, y])
+
+        compose.runOnIdle { sheet.onDrag(-sheet.miniBounds!!.top * 0.11f) }
+        val fullyOpen = compose.onRoot().captureToImage().toPixelMap()
+        assertEquals("The full-screen player covers the corner", Color.Black, fullyOpen[1, 1])
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onlyTheBackgroundBlursAndSharpensWithTheDrag() {
+        val splitBackground = Modifier.background(Color.White).drawBehind {
+            drawRect(Color.Black, size = Size(size.width / 2, size.height))
+        }
+        start(shellBackground = splitBackground, playerColor = Color.Red)
+        val sharp = compose.onRoot().captureToImage().toPixelMap()
+        val x = sharp.width / 2 + 3
+        val y = 40
+        assertEquals(Color.White, sharp[x, y])
+
+        compose.runOnIdle {
+            sheet.onDragStart()
+            sheet.onDrag(-sheet.miniBounds!!.top * 0.60f)
+        }
+        val halfway = compose.onRoot().captureToImage().toPixelMap()
+        assertTrue("The hard background edge softens", halfway[x, y].red in 0.5f..0.9f)
+        assertEquals(Color.Red, halfway[x, halfway.height / 2])
+
+        compose.runOnIdle { sheet.onDrag(sheet.miniBounds!!.top * 0.50f) }
+        val almostClosed = compose.onRoot().captureToImage().toPixelMap()
+        assertTrue("The background sharpens again", almostClosed[x, y].red > halfway[x, y].red)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun olderAndroidDimsTheBackgroundLightlyInBothDirections() {
+        start(shellBackground = Modifier.background(Color.White), playerColor = Color.Red)
+        val collapsed = compose.onRoot().captureToImage().toPixelMap()
+        val x = collapsed.width / 2
+        val y = 40
+        assertEquals(Color.White, collapsed[x, y])
+
+        compose.runOnIdle {
+            sheet.onDragStart()
+            sheet.onDrag(-sheet.miniBounds!!.top * 0.60f)
+        }
+        val partiallyOpen = compose.onRoot().captureToImage().toPixelMap()
+        assertEquals("Dim at 60% progress", 1f - 0.12f * 0.60f, partiallyOpen[x, y].red, 0.01f)
+        assertEquals(Color.Red, partiallyOpen[x, partiallyOpen.height / 2])
+
+        compose.runOnIdle { sheet.onDrag(sheet.miniBounds!!.top * 0.40f) }
+        val almostClosed = compose.onRoot().captureToImage().toPixelMap()
+        assertEquals("Dim at 20% progress", 1f - 0.12f * 0.20f, almostClosed[x, y].red, 0.01f)
     }
 
     @Test
@@ -220,7 +297,7 @@ class PlayerSheetTest {
             }
             advanceFrames(120)
             compose.onNodeWithTag("player").assertDoesNotExist()
-            compose.runOnIdle { assertEquals("The scrim is also cleared", 0f, sheet.scrimProgress, 0.001f) }
+            compose.runOnIdle { assertEquals(0f, sheet.progress, 0.001f) }
         } finally {
             compose.mainClock.autoAdvance = true
         }

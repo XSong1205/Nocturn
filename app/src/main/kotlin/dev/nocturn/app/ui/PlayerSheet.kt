@@ -2,6 +2,7 @@
 
 package dev.nocturn.app.ui
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -26,13 +27,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -45,15 +47,16 @@ import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import dev.nocturn.app.ui.screens.player.PlayerSheetDrag
-import dev.nocturn.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
 /** Matches the mini player capsule so the morph lands on its exact outline. */
 private val MiniCornerRadius = 28.dp
+private const val FULL_SCREEN_CORNER_TRANSITION = 0.10f
+private val MaxBackgroundBlur = 24.dp
+private const val MAX_BACKGROUND_DIM = 0.12f
 
 /** How far a full predictive back gesture pulls the open player toward the mini player. */
 private const val BACK_PREVIEW_DEPTH = 0.22f
@@ -61,8 +64,6 @@ private val BackPreviewEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
 
 /** Releases faster than this (progress per second) settle in their own direction. */
 private const val FLING_PROGRESS_VELOCITY = 1.2f
-private const val SCRIM_LIGHT = 0.32f
-private const val SCRIM_DARK = 0.5f
 
 /** Used until the host supplies the theme's spatial spring. */
 private fun fallbackSpring(): FiniteAnimationSpec<Float> =
@@ -89,10 +90,7 @@ private data object PlayerSheetInfo : NavigationEventInfo()
 @Stable
 internal class PlayerSheetState(private val scope: CoroutineScope) : PlayerSheetDrag {
     private val animatable = Animatable(0f)
-    private val scrimAnimatable = Animatable(0f)
     private var dragProgress by mutableFloatStateOf(0f)
-    private var dragStartProgress = 0f
-    private var dragStartScrim = 0f
     private var dragging by mutableStateOf(false)
     private var settleJob: Job? = null
     private var settleTarget = 0f
@@ -105,28 +103,15 @@ internal class PlayerSheetState(private val scope: CoroutineScope) : PlayerSheet
     internal var onExpand: () -> Unit = {}
     internal var onCollapse: () -> Unit = {}
 
-    /** Large entrances get more time than exits; opacity uses Material's effects spring. */
+    /** Large entrances get more time than exits. */
     internal var expandSpec: FiniteAnimationSpec<Float> = fallbackSpring()
     internal var collapseSpec: FiniteAnimationSpec<Float> = fallbackSpring()
-    internal var effectsSpec: FiniteAnimationSpec<Float> = fallbackSpring()
 
     val progress: Float get() = (if (dragging) dragProgress else animatable.value).coerceIn(0f, 1f)
-    val scrimProgress: Float
-        get() = if (dragging) {
-            // Picking up a moving sheet must also pick up its independently animated scrim.
-            // Interpolate from that point to either endpoint without an opacity jump.
-            if (dragProgress <= dragStartProgress) {
-                dragStartScrim * dragProgress / dragStartProgress.coerceAtLeast(0.0001f)
-            } else {
-                1f - (1f - dragStartScrim) * (1f - dragProgress) / (1f - dragStartProgress).coerceAtLeast(0.0001f)
-            }
-        } else {
-            scrimAnimatable.value.coerceIn(0f, 1f)
-        }
 
     /** True while any part of the player must be composed. */
     val composed: Boolean by derivedStateOf {
-        dragging || expanded || animatable.value > 0f || scrimAnimatable.value > 0f
+        dragging || expanded || animatable.value > 0f
     }
 
     /** The full-screen rect morphs from here. */
@@ -141,11 +126,8 @@ internal class PlayerSheetState(private val scope: CoroutineScope) : PlayerSheet
 
     override fun onDragStart() {
         val current = progress
-        val currentScrim = scrimProgress
         settleJob?.cancel()
         dragProgress = current
-        dragStartProgress = current
-        dragStartScrim = currentScrim
         dragging = true
     }
 
@@ -174,10 +156,7 @@ internal class PlayerSheetState(private val scope: CoroutineScope) : PlayerSheet
         settleJob?.cancel()
         settleTarget = Float.NaN
         val depth = BACK_PREVIEW_DEPTH * BackPreviewEasing.transform(backProgress.coerceIn(0f, 1f))
-        scope.launch {
-            animatable.snapTo(1f - depth)
-            scrimAnimatable.snapTo(1f - depth)
-        }
+        scope.launch { animatable.snapTo(1f - depth) }
     }
 
     /** Animates toward [target] unless a settle toward it is already running. */
@@ -188,7 +167,6 @@ internal class PlayerSheetState(private val scope: CoroutineScope) : PlayerSheet
         releaseDrag: Boolean = false,
     ) {
         if (!releaseDrag && settleTarget == target && settleJob?.isActive == true) return
-        val scrimFrom = scrimProgress
         settleJob?.cancel()
         settleTarget = target
         settleJob = scope.launch {
@@ -196,17 +174,13 @@ internal class PlayerSheetState(private val scope: CoroutineScope) : PlayerSheet
             // and velocity, so a quick reversal does not stop dead for a frame.
             if (releaseDrag) {
                 animatable.snapTo(from)
-                scrimAnimatable.snapTo(scrimFrom)
                 dragging = false
             }
-            coroutineScope {
-                launch { scrimAnimatable.animateTo(target, effectsSpec) }
-                animatable.animateTo(
-                    target,
-                    if (target == 1f) expandSpec else collapseSpec,
-                    initialVelocity = velocity,
-                )
-            }
+            animatable.animateTo(
+                target,
+                if (target == 1f) expandSpec else collapseSpec,
+                initialVelocity = velocity,
+            )
         }
     }
 
@@ -241,32 +215,52 @@ internal fun PlayerNavigationHost(
     state.onExpand = onExpand
     state.expandSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>().forContainer()
     state.collapseSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>().forContainer()
-    state.effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec()
     state.onCollapse = onCollapse
     LaunchedEffect(state, visible) { state.follow(visible) }
 
     val density = LocalDensity.current
-    val scrim = if (LocalIsDarkTheme.current) SCRIM_DARK else SCRIM_LIGHT
+    val canBlurBackground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val scrim = MaterialTheme.colorScheme.scrim
     Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { state.containerSize = Size(it.width.toFloat(), it.height.toFloat()) },
     ) {
-        shell()
+        // Keep the shell in its own layer so the player stays sharp throughout the morph.
+        Box(
+            Modifier.fillMaxSize().then(
+                if (canBlurBackground) {
+                    Modifier.graphicsLayer {
+                        val p = state.progress
+                        // At either endpoint the shell is sharp or fully covered by the player.
+                        renderEffect = if (p > 0f && p < 1f) {
+                            val radius = MaxBackgroundBlur.toPx() * p
+                            BlurEffect(radius, radius, TileMode.Clamp)
+                        } else {
+                            null
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+        ) {
+            shell()
+        }
         if (visible || state.composed) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        val alpha = scrim * state.scrimProgress
-                        if (alpha > 0f) drawRect(Color.Black, alpha = alpha)
+            if (!canBlurBackground) {
+                Box(
+                    Modifier.fillMaxSize().drawBehind {
+                        val alpha = MAX_BACKGROUND_DIM * state.progress
+                        if (alpha > 0f) drawRect(scrim, alpha = alpha)
                     },
-            )
+                )
+            }
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val p = state.progress.coerceIn(0f, 1f)
+                        val p = state.progress
                         val mini = state.miniRect(density)
                         val left = lerp(mini.left, 0f, p)
                         val top = lerp(mini.top, 0f, p)
@@ -281,10 +275,10 @@ internal fun PlayerNavigationHost(
                         scaleY = scale
                         translationX = left
                         translationY = top
-                        // Ease the corners into the full-screen outline without a sharp change
-                        // of speed at the start/end of the shape transition.
+                        // Hold the capsule radius until the window is almost full screen.
                         val miniRadius = MiniCornerRadius.toPx()
-                        val rounding = FastOutSlowInEasing.transform(((1f - p) / 0.45f).coerceIn(0f, 1f))
+                        val cornerProgress = ((1f - p) / FULL_SCREEN_CORNER_TRANSITION).coerceIn(0f, 1f)
+                        val rounding = FastOutSlowInEasing.transform(cornerProgress)
                         shape = MorphShape(
                             height = (bottom - top) / scale,
                             radius = miniRadius * rounding / scale,
