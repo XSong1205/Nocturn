@@ -12,9 +12,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -25,9 +27,10 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
+import top.yukonga.miuix.kmp.blur.colorControls
+import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
-import top.yukonga.miuix.kmp.blur.textureBlur
 
 /**
  * Whether backdrop blur materials can render. miuix-blur builds its effects from `RuntimeShader`,
@@ -56,7 +59,8 @@ val LocalShellBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 @Immutable
 data class GlassMaterial(
     val blurRadius: Float,
-    val colors: BlurColors,
+    val tint: Color,
+    val saturation: Float,
     val fallback: Color,
 )
 
@@ -69,10 +73,8 @@ object GlassMaterials {
         return remember(dark, base) {
             GlassMaterial(
                 blurRadius = 28f,
-                colors = BlurColors(
-                    blendColors = listOf(BlendColorEntry(base.copy(alpha = if (dark) 0.74f else 0.68f))),
-                    saturation = if (dark) 1.25f else 1.5f,
-                ),
+                tint = base.copy(alpha = if (dark) 0.74f else 0.68f),
+                saturation = if (dark) 1.25f else 1.5f,
                 fallback = base,
             )
         }
@@ -87,10 +89,8 @@ object GlassMaterials {
         return remember(dark, base, fallback) {
             GlassMaterial(
                 blurRadius = 32f,
-                colors = BlurColors(
-                    blendColors = listOf(BlendColorEntry(base.copy(alpha = if (dark) 0.72f else 0.78f))),
-                    saturation = if (dark) 1.3f else 1.5f,
-                ),
+                tint = base.copy(alpha = if (dark) 0.72f else 0.78f),
+                saturation = if (dark) 1.3f else 1.5f,
                 fallback = fallback,
             )
         }
@@ -108,10 +108,8 @@ object GlassMaterials {
         return remember(dark, base) {
             GlassMaterial(
                 blurRadius = 30f,
-                colors = BlurColors(
-                    blendColors = listOf(BlendColorEntry(base.copy(alpha = if (dark) 0.66f else 0.62f))),
-                    saturation = if (dark) 1.3f else 1.6f,
-                ),
+                tint = base.copy(alpha = if (dark) 0.66f else 0.62f),
+                saturation = if (dark) 1.3f else 1.6f,
                 fallback = if (isLegacyPlatform) base else base.copy(alpha = 0.96f),
             )
         }
@@ -129,12 +127,18 @@ fun Modifier.glass(
     material: GlassMaterial,
     enabled: Boolean = true,
 ): Modifier = if (backdrop != null) {
-    textureBlur(
+    drawBackdrop(
         backdrop = backdrop,
-        shape = shape,
-        blurRadius = material.blurRadius,
-        colors = material.colors,
-        highlight = null,
+        shape = { shape },
+        effects = {
+            // The texture blur shader can fail to compile on some GPU drivers. Use the
+            // platform blur for uniform glass while keeping miuix's backdrop capture and clip.
+            val radius = material.blurRadius.dp.toPx()
+            padding = radius * 2f
+            renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+            colorControls(saturation = material.saturation)
+        },
+        onDrawSurface = { drawRect(material.tint) },
         enabled = enabled,
     )
 } else {
@@ -154,7 +158,10 @@ fun Modifier.glassEdge(
     shape = RectangleShape,
     blurRadius = material.blurRadius,
     gradient = gradient,
-    colors = material.colors,
+    colors = BlurColors(
+        blendColors = listOf(BlendColorEntry(material.tint)),
+        saturation = material.saturation,
+    ),
     highlight = null,
 )
 
