@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
@@ -530,7 +531,7 @@ internal fun PlayerArtwork(
     val haptics = rememberHaptics()
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight, 440.dp)
-        val shape = MaterialTheme.shapes.extraLarge
+        val shape = RoundedCornerShape(percent = 10)
         val scale by animateFloatAsState(
             targetValue = if (playing || buffering || thumbnail) 1f else 0.98f,
             animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
