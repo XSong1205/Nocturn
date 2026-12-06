@@ -1,8 +1,8 @@
 package dev.nocturn.app.ui.screens.settings
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -42,30 +42,46 @@ internal fun QualityOrderDialog(
         text = {
             Column {
                 Text("从第 1 项开始尝试。勾选要使用的音质，用箭头调整顺序。", style = MaterialTheme.typography.bodyMedium)
-                LazyColumn(Modifier.weight(1f, fill = false).testTag("quality-order-list")) {
-                    items(enabled + selectableQualities.filterNot { it in enabled }, key = { it.name }) { quality ->
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                        .testTag("quality-order-list"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    (enabled + selectableQualities.filterNot { it in enabled }).forEach { quality ->
                         val index = enabled.indexOf(quality)
                         val label = quality.displayName()
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = index >= 0,
-                                enabled = index < 0 || enabled.size > 1,
-                                onCheckedChange = { change(if (it) enabled + quality else enabled - quality) },
-                                modifier = Modifier.semantics { contentDescription = "启用" + label },
-                            )
-                            Text(if (index < 0) label else "${index + 1}. $label", Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium)
-                            if (index >= 0) {
-                                IconButton(onClick = { move(index, -1) }, enabled = index > 0) {
-                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "上移" + label)
-                                }
-                                IconButton(onClick = { move(index, 1) }, enabled = index < enabled.lastIndex) {
-                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "下移" + label)
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = index >= 0,
+                                    enabled = index < 0 || enabled.size > 1,
+                                    onCheckedChange = { change(if (it) enabled + quality else enabled - quality) },
+                                    modifier = Modifier.semantics { contentDescription = "启用" + label },
+                                )
+                                Text(
+                                    text = if (index < 0) label else "${index + 1}. $label",
+                                    modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                if (index >= 0) {
+                                    IconButton(onClick = { move(index, -1) }, enabled = index > 0) {
+                                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "上移" + label)
+                                    }
+                                    IconButton(onClick = { move(index, 1) }, enabled = index < enabled.lastIndex) {
+                                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "下移" + label)
+                                    }
                                 }
                             }
                         }
                     }
-                    item { TextButton(onClick = { change(network.defaultOrder) }) { Text("恢复默认顺序") } }
+                    TextButton(onClick = { change(network.defaultOrder) }) { Text("恢复默认顺序") }
                 }
             }
         },
