@@ -423,7 +423,7 @@ internal fun PlayerArtwork(
     val haptics = rememberHaptics()
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight, 440.dp)
-        val shape = if (thumbnail) MaterialTheme.shapes.small else MaterialTheme.shapes.extraLarge
+        val shape = MaterialTheme.shapes.extraLarge
         val scale by animateFloatAsState(
             targetValue = if (playing || buffering || thumbnail) 1f else 0.98f,
             animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
