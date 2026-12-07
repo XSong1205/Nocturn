@@ -65,6 +65,7 @@ import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.ui.composable.list.LyricsLazyListState
 import com.mocharealm.accompanist.lyrics.ui.composable.list.LyricsScrollChain
 import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeBreathingDotsDefaults
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
@@ -259,6 +260,11 @@ private fun LyricsRenderer(
             translationTextStyle = captionStyle,
             phoneticTextStyle = captionStyle,
             textColor = colors.onSurface,
+            // Upstream defaults these instrumental "breathing" dots to white, which disappears on
+            // the light theme. Follow the lyric text color so they stay visible in both themes.
+            breathingDotsDefaults = KaraokeBreathingDotsDefaults(
+                breathingDotsColor = colors.onSurface,
+            ),
             blendMode = BlendMode.SrcOver,
             // Blur cached row layers, never the whole scrolling viewport. Browsing removes the blur.
             useBlurEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
