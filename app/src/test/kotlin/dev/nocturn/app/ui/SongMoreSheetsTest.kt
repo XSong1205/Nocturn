@@ -293,10 +293,15 @@ class SongMoreSheetsTest {
 
         compose.onNodeWithTag("player-more-sheet").assertIsDisplayed()
 
+        // Speed and sleep options expand in place from their setting rows.
+        compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-speed"))
+        compose.onNodeWithTag("player-more-speed").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-speed-0.5×"))
         compose.onNodeWithTag("player-more-speed-0.5×").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(0.5f, speed)
 
+        compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-sleep"))
+        compose.onNodeWithTag("player-more-sleep").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-sleep-15"))
         compose.onNodeWithTag("player-more-sleep-15").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(15, sleepMinutes)
@@ -304,6 +309,33 @@ class SongMoreSheetsTest {
         compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-miplays"))
         compose.onNodeWithTag("player-more-miplays").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, miPlayClicks)
+    }
+
+    @Test
+    fun playerMoreSheetExposesQuickSongActionsAndTheirSurfaces() {
+        setScreen { MoreSheet() }
+        compose.waitForIdle()
+
+        listOf(
+            "player-more-like",
+            "player-more-action-download",
+            "player-more-action-playlist",
+            "player-more-action-info",
+            "player-more-action-artist",
+            "player-more-action-album",
+        ).forEach { tag -> compose.onNodeWithTag(tag).assertExists() }
+
+        compose.onNodeWithTag("player-more-action-info").performClick()
+        compose.onNodeWithTag("song-info-dialog").assertExists()
+    }
+
+    @Test
+    fun playerMoreSheetPlaylistActionOpensThePicker() {
+        setScreen { MoreSheet() }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("player-more-action-playlist").performClick()
+        compose.onNodeWithTag("playlist-picker-sheet").assertExists()
     }
 
     @Test
@@ -315,7 +347,7 @@ class SongMoreSheetsTest {
         compose.onNodeWithTag("player-more-miplays").assertIsNotEnabled()
 
         compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-quality"))
-        compose.onNodeWithTag("player-more-quality").performScrollTo().performClick()
+        compose.onNodeWithTag("player-more-quality").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("player-more-list")
             .performScrollToNode(hasTestTag("player-more-quality-follow"))
         compose.onNodeWithTag("player-more-quality-follow").assertExists()

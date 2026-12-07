@@ -465,7 +465,7 @@ private fun SongActionRow(
 
 /** Playlist chooser opened from the "添加到歌单" row. */
 @Composable
-private fun PlaylistPickerSheet(
+internal fun PlaylistPickerSheet(
     state: SongActionsUiState,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
@@ -581,7 +581,7 @@ private fun PlaylistPickerRow(
 
 /** Read-only metadata dialog opened from the "歌曲信息" row. */
 @Composable
-private fun SongInfoDialog(
+internal fun SongInfoDialog(
     state: SongActionsUiState,
     onOpenArtist: (Long) -> Unit,
     onOpenAlbum: (Long) -> Unit,
@@ -748,7 +748,7 @@ private fun InfoNotice(
 
 /** Artist chooser for songs with more than one credited artist. */
 @Composable
-private fun ArtistChoiceDialog(
+internal fun ArtistChoiceDialog(
     song: Song,
     onDismiss: () -> Unit,
     onSelectArtist: (Long) -> Unit,

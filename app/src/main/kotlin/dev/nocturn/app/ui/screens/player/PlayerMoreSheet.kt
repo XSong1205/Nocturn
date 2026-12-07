@@ -6,28 +6,43 @@
 package dev.nocturn.app.ui.screens.player
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Downloading
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -37,15 +52,16 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,17 +72,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.nocturn.app.data.download.DownloadEntry
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.displayName
 import dev.nocturn.app.data.model.selectableQualities
-import dev.nocturn.app.ui.components.SongActionList
+import dev.nocturn.app.ui.components.ArtistChoiceDialog
+import dev.nocturn.app.ui.components.CoverArt
+import dev.nocturn.app.ui.components.PlaylistPickerSheet
+import dev.nocturn.app.ui.components.SongInfoDialog
+import dev.nocturn.app.ui.components.VipTag
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.state.SongActionsUiState
 import dev.nocturn.app.ui.util.formatCountdown
 import dev.nocturn.localapi.client.AudioQuality
 import kotlin.math.abs
-import kotlinx.coroutines.launch
 
 /** Playback speeds offered by the now-playing menu, in ascending order with their labels. */
 private val PlaybackSpeedOptions = listOf(
@@ -82,21 +102,12 @@ private val PlaybackSpeedOptions = listOf(
 private val SleepTimerMinutes = listOf(15, 30, 60, 90)
 
 /**
- * The now-playing "更多" bottom sheet: playback quality, speed, sleep timer, 小米妙播 and the shared
- * song actions.
+ * The now-playing "更多" sheet.
  *
- * The sheet is presentational only — every mutation is reported through a callback, and the song
- * action rows reuse [SongActionList] so the now-playing menu and the track-row menu stay in sync.
- *
- * @param state current playback snapshot: quality, speed, timer and cast availability.
- * @param songActions shared song state forwarded to [SongActionList].
- * @param onDismiss dismisses the sheet.
- * @param onSetQuality switches the stream quality; `null` follows the network profile.
- * @param onSetSpeed sets the playback speed multiplier.
- * @param onStartSleepTimer starts a duration sleep timer in minutes.
- * @param onStartSleepTimerEndOfTrack pauses playback after the current track.
- * @param onCancelSleepTimer cancels the active sleep timer.
- * @param onOpenMiPlay opens 小米妙播 (MiPlay) casting.
+ * Follows the information architecture of mature music apps: the current track's identity and a
+ * primary like action at the top, a row of quick song actions, then calm grouped rows for metadata
+ * and playback settings that expand in place. The shared song sheet opened from list rows stays
+ * untouched; this screen only owns the now-playing surface.
  */
 @Composable
 fun PlayerMoreSheet(
@@ -118,23 +129,23 @@ fun PlayerMoreSheet(
     onOpenArtist: (Long) -> Unit,
     onOpenAlbum: (Long) -> Unit,
     onLoginRequested: () -> Unit = {},
-    /** Last action feedback; the shell snackbar is covered by this sheet's dialog window. */
     message: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = rememberHaptics()
-    val scope = rememberCoroutineScope()
+    val song = state.song ?: return
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     var qualityExpanded by rememberSaveable { mutableStateOf(false) }
-    // Dismiss through the sheet animation instead of popping the dialog out instantly.
-    val hideSheet: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion {
-            if (sheetState.currentValue == SheetValue.Hidden) onDismiss()
-        }
-    }
+    var speedExpanded by rememberSaveable { mutableStateOf(false) }
+    var sleepExpanded by rememberSaveable { mutableStateOf(false) }
+    var playlistPickerOpen by rememberSaveable(song.id) { mutableStateOf(false) }
+    var infoDialogOpen by rememberSaveable(song.id) { mutableStateOf(false) }
+    var artistChoiceOpen by rememberSaveable(song.id) { mutableStateOf(false) }
+    var confirmRemoveDownload by rememberSaveable(song.id) { mutableStateOf(false) }
+    val download = songActions.download
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
@@ -147,61 +158,36 @@ fun PlayerMoreSheet(
                 .fillMaxWidth()
                 .testTag("player-more-sheet"),
         ) {
-            // Sticky-looking header: sheet title, now-playing identity and an explicit close.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "更多",
-                        style = MaterialTheme.typography.headlineSmallEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = state.song?.name ?: "当前没有正在播放的歌曲",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        haptics.tap()
-                        hideSheet()
-                    },
-                    modifier = Modifier.testTag("player-more-close"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "关闭更多菜单",
-                    )
-                }
+            TrackHeader(
+                song = song,
+                liked = state.liked,
+                onToggleLike = { onToggleLike(song) },
+            )
+            message?.let { text ->
+                InlineMessage(text = text)
             }
+            QuickActions(
+                song = song,
+                download = download,
+                onAddToPlaylist = { playlistPickerOpen = true },
+                onDownload = {
+                    when {
+                        download?.isActive == true -> onCancelDownload(song)
+                        download?.isPlayable == true -> confirmRemoveDownload = true
+                        else -> onDownload(song)
+                    }
+                },
+                onSongInfo = { infoDialogOpen = true },
+                onArtist = {
+                    val onlyArtist = song.artists.singleOrNull()
+                    if (onlyArtist != null) onOpenArtist(onlyArtist.id) else artistChoiceOpen = true
+                },
+                onAlbum = { song.album?.let { onOpenAlbum(it.id) } },
+            )
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 20.dp),
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
-            message?.let { text ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp)
-                        .testTag("player-more-message"),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ) {
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -217,43 +203,387 @@ fun PlayerMoreSheet(
                         onSetQuality = onSetQuality,
                     )
                 }
-                item(key = "quality-divider") { SectionDivider() }
                 item(key = "speed") {
-                    SpeedSection(state = state, onSetSpeed = onSetSpeed)
-                }
-                item(key = "speed-divider") { SectionDivider() }
-                item(key = "sleep") {
-                    SleepTimerSection(
-                        state = state,
-                        onStartSleepTimer = onStartSleepTimer,
-                        onStartSleepTimerEndOfTrack = onStartSleepTimerEndOfTrack,
-                        onCancelSleepTimer = onCancelSleepTimer,
+                    SettingRow(
+                        icon = Icons.Rounded.Speed,
+                        label = "倍速播放",
+                        value = formatSpeed(state.playbackSpeed),
+                        expanded = speedExpanded,
+                        testTag = "player-more-speed",
+                        onClick = { speedExpanded = !speedExpanded },
                     )
-                }
-                item(key = "sleep-divider") { SectionDivider() }
-                item(key = "miplays") {
-                    MiPlaySection(state = state, onOpenMiPlay = onOpenMiPlay)
-                }
-                if (songActions.song != null) {
-                    item(key = "song-divider") { SectionDivider() }
-                    item(key = "song") {
-                        MoreSectionTitle("歌曲")
-                        SongActionList(
-                            state = songActions,
-                            onToggleLike = onToggleLike,
-                            onRetryPlaylists = onRetryPlaylists,
-                            onAddToPlaylist = onAddToPlaylist,
-                            onDownload = onDownload,
-                            onCancelDownload = onCancelDownload,
-                            onRemoveDownload = onRemoveDownload,
-                            onOpenArtist = onOpenArtist,
-                            onOpenAlbum = onOpenAlbum,
-                            onLoginRequested = onLoginRequested,
-                        )
+                    AnimatedVisibility(visible = speedExpanded) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PlaybackSpeedOptions.forEach { (speed, label) ->
+                                ChoiceChip(
+                                    label = label,
+                                    selected = abs(state.playbackSpeed - speed) < 0.01f,
+                                    testTag = "player-more-speed-$label",
+                                    onClick = { onSetSpeed(speed) },
+                                )
+                            }
+                        }
                     }
+                }
+                item(key = "sleep") {
+                    SettingRow(
+                        icon = Icons.Rounded.Timer,
+                        label = "定时播放",
+                        value = sleepTimerValue(state),
+                        expanded = sleepExpanded,
+                        testTag = "player-more-sleep",
+                        onClick = { sleepExpanded = !sleepExpanded },
+                    )
+                    AnimatedVisibility(visible = sleepExpanded) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ChoiceChip(
+                                    label = "关闭",
+                                    selected = !state.sleepTimerActive,
+                                    testTag = "player-more-sleep-off",
+                                    onClick = onCancelSleepTimer,
+                                )
+                                SleepTimerMinutes.forEach { minutes ->
+                                    ChoiceChip(
+                                        label = "$minutes 分钟",
+                                        selected = false,
+                                        testTag = "player-more-sleep-$minutes",
+                                        onClick = { onStartSleepTimer(minutes) },
+                                    )
+                                }
+                                ChoiceChip(
+                                    label = "播完当前歌曲",
+                                    selected = state.sleepTimerEndOfTrack,
+                                    testTag = "player-more-sleep-end-track",
+                                    onClick = onStartSleepTimerEndOfTrack,
+                                )
+                            }
+                            if (state.sleepTimerRemainingMs > 0L) {
+                                Text(
+                                    text = "剩余 ${formatCountdown(state.sleepTimerRemainingMs)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                )
+                            }
+                            if (state.sleepTimerEndOfTrack) {
+                                Text(
+                                    text = "将在当前歌曲播完后暂停",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "miplays") {
+                    MiPlayRow(state = state, onOpenMiPlay = onOpenMiPlay)
                 }
             }
         }
+    }
+
+    if (playlistPickerOpen) {
+        PlaylistPickerSheet(
+            state = songActions.copy(visible = true),
+            onDismiss = { playlistPickerOpen = false },
+            onRetry = onRetryPlaylists,
+            onPick = { playlistId ->
+                playlistPickerOpen = false
+                onAddToPlaylist(song, playlistId)
+            },
+            onLoginRequested = {
+                playlistPickerOpen = false
+                onLoginRequested()
+            },
+        )
+    }
+    if (infoDialogOpen) {
+        SongInfoDialog(
+            state = songActions.copy(visible = true, song = song),
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
+            onDismiss = { infoDialogOpen = false },
+        )
+    }
+    if (artistChoiceOpen) {
+        ArtistChoiceDialog(
+            song = song,
+            onDismiss = { artistChoiceOpen = false },
+            onSelectArtist = { artistId ->
+                artistChoiceOpen = false
+                onOpenArtist(artistId)
+            },
+        )
+    }
+    if (confirmRemoveDownload) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveDownload = false },
+            title = { Text("删除本地下载") },
+            text = { Text("将删除《${song.name}》已下载的音频文件，之后需要重新下载才能离线播放。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveDownload = false
+                    onRemoveDownload(song)
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveDownload = false }) { Text("取消") }
+            },
+        )
+    }
+}
+
+/** Cover, title (with VIP mark), artist and the primary like pill. */
+@Composable
+private fun TrackHeader(
+    song: Song,
+    liked: Boolean,
+    onToggleLike: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(
+            imageUrl = song.cover,
+            modifier = Modifier.size(56.dp),
+            shape = MaterialTheme.shapes.small,
+            seed = song.id.hashCode(),
+            contentDescription = null,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = song.name,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (song.isVipOnly) {
+                    Spacer(Modifier.width(6.dp))
+                    VipTag()
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = song.artistText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        OutlinedButton(
+            onClick = {
+                haptics.toggle(on = !liked)
+                onToggleLike()
+            },
+            shape = CircleShape,
+            modifier = Modifier.testTag("player-more-like"),
+        ) {
+            Icon(
+                imageVector = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(if (liked) "已收藏" else "收藏")
+        }
+    }
+}
+
+/** Inline feedback line; the shell snackbar sits below this sheet's modal window. */
+@Composable
+private fun InlineMessage(text: String) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .testTag("player-more-message"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+/** Primary song actions in one row: download, playlist, info, artist and album. */
+@Composable
+private fun QuickActions(
+    song: Song,
+    download: DownloadEntry?,
+    onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    onSongInfo: () -> Unit,
+    onArtist: () -> Unit,
+    onAlbum: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        QuickAction(
+            icon = when {
+                download?.isActive == true -> Icons.Rounded.Downloading
+                download?.isPlayable == true -> Icons.Rounded.DownloadDone
+                else -> Icons.Rounded.Download
+            },
+            label = when {
+                download?.isActive == true -> "取消下载"
+                download?.isPlayable == true -> "已下载"
+                else -> "下载"
+            },
+            testTag = "player-more-action-download",
+            active = download?.isPlayable == true,
+            onClick = onDownload,
+        )
+        QuickAction(
+            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+            label = "添加到歌单",
+            testTag = "player-more-action-playlist",
+            onClick = onAddToPlaylist,
+        )
+        QuickAction(
+            icon = Icons.Rounded.Info,
+            label = "歌曲信息",
+            testTag = "player-more-action-info",
+            onClick = onSongInfo,
+        )
+        QuickAction(
+            icon = Icons.Rounded.Person,
+            label = "歌手",
+            testTag = "player-more-action-artist",
+            onClick = onArtist,
+        )
+        QuickAction(
+            icon = Icons.Rounded.Album,
+            label = "专辑",
+            testTag = "player-more-action-album",
+            enabled = song.album != null,
+            onClick = onAlbum,
+        )
+    }
+}
+
+@Composable
+private fun QuickAction(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    active: Boolean = false,
+) {
+    val haptics = rememberHaptics()
+    Column(
+        modifier = Modifier.widthIn(min = 52.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        IconButton(
+            onClick = {
+                haptics.tap()
+                onClick()
+            },
+            enabled = enabled,
+            modifier = Modifier.size(48.dp).testTag(testTag),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = when {
+                    !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                    active -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Expandable playback setting row with its current value. */
+@Composable
+private fun SettingRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    expanded: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) {
+                haptics.step()
+                onClick()
+            }
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 20.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = "$label：",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+            contentDescription = if (expanded) "收起$label" else "展开$label",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -265,77 +595,37 @@ private fun QualitySection(
     onToggleExpanded: () -> Unit,
     onSetQuality: (AudioQuality?) -> Unit,
 ) {
-    val haptics = rememberHaptics()
     val overrideName = state.qualityOverride?.displayName()
-    val supporting = when {
+    val value = when {
         // A downloaded track plays from disk: the network profile or a manual pick does not apply.
-        state.qualityLabel == "已下载" -> "本地文件播放"
+        state.qualityLabel == "已下载" -> "本地文件"
         overrideName == null -> state.qualityLabel
-        // The reported stream label and the override often coincide; avoid printing it twice.
-        overrideName == state.qualityLabel -> "${state.qualityLabel} · 手动选择"
-        else -> "${state.qualityLabel} · ${overrideName} · 手动选择"
+        overrideName == state.qualityLabel -> "${state.qualityLabel} · 手动"
+        else -> "${state.qualityLabel} · ${overrideName} · 手动"
     }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        ListItem(
-            onClick = {
-                haptics.step()
-                onToggleExpanded()
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("player-more-quality"),
-            leadingContent = {
-                TonalIcon(
-                    icon = Icons.Rounded.GraphicEq,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            },
-            trailingContent = {
-                Icon(
-                    imageVector = if (expanded) {
-                        Icons.Rounded.KeyboardArrowUp
-                    } else {
-                        Icons.Rounded.KeyboardArrowDown
-                    },
-                    contentDescription = if (expanded) "收起音质选项" else "展开音质选项",
-                )
-            },
-            supportingContent = {
-                Text(
-                    text = supporting,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (state.qualityOverride != null) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-        ) {
-            Text(
-                text = "音质",
-                style = MaterialTheme.typography.titleMedium,
+    SettingRow(
+        icon = Icons.Rounded.GraphicEq,
+        label = "音质",
+        value = value,
+        expanded = expanded,
+        testTag = "player-more-quality",
+        onClick = onToggleExpanded,
+    )
+    AnimatedVisibility(visible = expanded) {
+        Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+            QualityOptionRow(
+                label = "跟随网络设置",
+                selected = state.qualityOverride == null,
+                testTag = "player-more-quality-follow",
+                onClick = { onSetQuality(null) },
             )
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+            selectableQualities.forEach { quality ->
                 QualityOptionRow(
-                    label = "跟随网络设置",
-                    selected = state.qualityOverride == null,
-                    testTag = "player-more-quality-follow",
-                    onClick = { onSetQuality(null) },
+                    label = quality.displayName(),
+                    selected = state.qualityOverride == quality,
+                    testTag = "player-more-quality-${quality.name}",
+                    onClick = { onSetQuality(quality) },
                 )
-                selectableQualities.forEach { quality ->
-                    QualityOptionRow(
-                        label = quality.displayName(),
-                        selected = state.qualityOverride == quality,
-                        testTag = "player-more-quality-${quality.name}",
-                        onClick = { onSetQuality(quality) },
-                    )
-                }
             }
         }
     }
@@ -348,11 +638,10 @@ private fun QualityOptionRow(
     selected: Boolean,
     testTag: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag)
             .selectable(
@@ -364,7 +653,7 @@ private fun QualityOptionRow(
                 },
             )
             .heightIn(min = 48.dp)
-            .padding(start = 24.dp, end = 20.dp),
+            .padding(start = 32.dp, end = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -379,116 +668,14 @@ private fun QualityOptionRow(
     }
 }
 
-/** Speed choices; wrapped so every offered rate is visible without horizontal scrolling. */
-@Composable
-private fun SpeedSection(
-    state: PlayerUiState,
-    onSetSpeed: (Float) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp),
-    ) {
-        MoreSectionTitle("倍速播放")
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PlaybackSpeedOptions.forEach { (speed, label) ->
-                ChoiceChip(
-                    label = label,
-                    selected = abs(state.playbackSpeed - speed) < 0.01f,
-                    testTag = "player-more-speed-$label",
-                    onClick = { onSetSpeed(speed) },
-                )
-            }
-        }
-    }
-}
-
-/**
- * Sleep timer choices.
- *
- * Only the "关闭" and "播完当前歌曲" chips have a knowable selected state; the duration chips are
- * stateless because the remaining time cannot be mapped back to the originally chosen duration.
- * The active timer is surfaced as a caption below the row instead.
- */
-@Composable
-private fun SleepTimerSection(
-    state: PlayerUiState,
-    onStartSleepTimer: (Int) -> Unit,
-    onStartSleepTimerEndOfTrack: () -> Unit,
-    onCancelSleepTimer: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp),
-    ) {
-        MoreSectionTitle("定时播放")
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ChoiceChip(
-                label = "关闭",
-                selected = !state.sleepTimerActive,
-                testTag = "player-more-sleep-off",
-                onClick = onCancelSleepTimer,
-            )
-            SleepTimerMinutes.forEach { minutes ->
-                ChoiceChip(
-                    label = "$minutes 分钟",
-                    selected = false,
-                    testTag = "player-more-sleep-$minutes",
-                    onClick = { onStartSleepTimer(minutes) },
-                )
-            }
-            ChoiceChip(
-                label = "播完当前歌曲",
-                selected = state.sleepTimerEndOfTrack,
-                testTag = "player-more-sleep-end-track",
-                onClick = onStartSleepTimerEndOfTrack,
-            )
-        }
-        if (state.sleepTimerRemainingMs > 0L) {
-            Text(
-                text = "剩余 ${formatCountdown(state.sleepTimerRemainingMs)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            )
-        }
-        if (state.sleepTimerEndOfTrack) {
-            Text(
-                text = "将在当前歌曲播完后暂停",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            )
-        }
-    }
-}
-
 /** 小米妙播 casting entry, enabled only when the ROM exposes the service. */
 @Composable
-private fun MiPlaySection(
+private fun MiPlayRow(
     state: PlayerUiState,
     onOpenMiPlay: () -> Unit,
 ) {
     val haptics = rememberHaptics()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         ListItem(
             onClick = {
                 haptics.tap()
@@ -499,10 +686,11 @@ private fun MiPlaySection(
                 .testTag("player-more-miplays"),
             enabled = state.miPlaySupported,
             leadingContent = {
-                TonalIcon(
-                    icon = Icons.Rounded.Cast,
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                Icon(
+                    imageVector = Icons.Rounded.Cast,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
                 )
             },
             supportingContent = {
@@ -510,41 +698,33 @@ private fun MiPlaySection(
                     text = when {
                         !state.miPlaySupported -> "当前设备不支持，可在系统控制中心尝试投射"
                         state.miPlayCasting -> "正在投射到其他设备"
-                        else -> "投射到小米音箱 / 电视"
+                        else -> "投射到小米音箱 / 电视，需搭载小米澎湃 OS 的设备"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
+            trailingContent = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         ) {
             Text(
                 text = "小米妙播",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Text(
-            text = "需搭载小米澎湃 OS 的设备和局域网",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
     }
 }
 
-/** Small section heading reused by the speed and sleep groups. */
-@Composable
-private fun MoreSectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMediumEmphasized,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-    )
-}
-
-/** Hairline divider between playback sections. */
+/** Thin divider between logical groups inside the sheet. */
 @Composable
 private fun SectionDivider() {
     HorizontalDivider(
@@ -553,10 +733,7 @@ private fun SectionDivider() {
     )
 }
 
-/**
- * Selectable chip with a check icon for the selected state so selection never relies on color
- * alone.
- */
+/** Compact chip used by the speed and sleep-timer groups. */
 @Composable
 private fun ChoiceChip(
     label: String,
@@ -592,25 +769,13 @@ private fun ChoiceChip(
     )
 }
 
-/** 40 dp tonal circular container for a single leading icon. */
-@Composable
-private fun TonalIcon(
-    icon: ImageVector,
-    containerColor: Color,
-    contentColor: Color,
-) {
-    Surface(
-        modifier = Modifier.size(40.dp),
-        shape = CircleShape,
-        color = containerColor,
-        contentColor = contentColor,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
+private fun formatSpeed(speed: Float): String = when {
+    abs(speed - speed.toInt()) < 0.01f -> "${speed.toInt()}.0×"
+    else -> "$speed×"
+}
+
+private fun sleepTimerValue(state: PlayerUiState): String = when {
+    state.sleepTimerRemainingMs > 0L -> "剩余 ${formatCountdown(state.sleepTimerRemainingMs)}"
+    state.sleepTimerEndOfTrack -> "播完当前"
+    else -> "关闭"
 }
