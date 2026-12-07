@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -103,6 +104,8 @@ fun LibraryScreen(
     onPlaylistClick: (Long) -> Unit = {},
     onHeartbeatClick: (PlaylistSummary) -> Unit = {},
     onRecentSongsClick: () -> Unit = {},
+    onDownloadsClick: () -> Unit = {},
+    downloadCount: Int = 0,
     onSettingsClick: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
     onLikeClick: (Song) -> Unit = {},
@@ -218,6 +221,13 @@ fun LibraryScreen(
                     RecentSongsEntry(
                         recentCount = state.recentSongs.size,
                         onClick = onDebouncedRecentClick,
+                    )
+                }
+
+                item(key = "downloads-entry") {
+                    DownloadsEntry(
+                        downloadCount = downloadCount,
+                        onClick = onDownloadsClick,
                     )
                 }
 
@@ -477,7 +487,7 @@ private fun SignedInHero(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (profile.vipLevel > 0) {
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
                             VipTag()
                         }
                     }
@@ -705,10 +715,75 @@ private fun RecentSongsEntry(
     }
 }
 
+/** Library entry for the offline downloads page; the count reflects finished downloads only. */
+@Composable
+private fun DownloadsEntry(
+    downloadCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    Surface(
+        onClick = {
+            haptics.tap()
+            onClick()
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .pressScale(0.97f)
+            .testTag("library-downloads-entry"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(56.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.DownloadDone,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "我的下载",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (downloadCount > 0) {
+                        "$downloadCount 首已下载 · 可离线播放"
+                    } else {
+                        "下载歌曲即可离线播放"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Previews
 // ---------------------------------------------------------------------------------------------
-
 @Preview(name = "我的 · 未登录 · 浅色", showBackground = true)
 @Composable
 private fun LibrarySignedOutPreviewLight() {

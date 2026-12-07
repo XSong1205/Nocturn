@@ -174,6 +174,15 @@ class SettingsStore(context: Context) {
             preferences.edit().putBoolean(KEY_HAPTICS, value).apply()
         }
 
+    /** Playback rate chosen in the player "更多" menu, restored when the media session connects. */
+    var playbackSpeed: Float
+        get() = preferences.getFloat(KEY_PLAYBACK_SPEED, 1f).coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+        set(value) {
+            preferences.edit()
+                .putFloat(KEY_PLAYBACK_SPEED, value.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED))
+                .apply()
+        }
+
     /** Status bar lyric provider integration (Lyricon); on by default. */
     var lyriconEnabled: Boolean
         get() = preferences.getBoolean(KEY_LYRICON_ENABLED, true)
@@ -227,6 +236,8 @@ class SettingsStore(context: Context) {
     }
 
     internal companion object {
+        const val MIN_PLAYBACK_SPEED = 0.5f
+        const val MAX_PLAYBACK_SPEED = 2f
         const val KEY_THEME = "theme-mode"
         const val KEY_DYNAMIC_COLOR = "dynamic-color"
         const val KEY_COLOR_SCHEME = "color-scheme-key"
@@ -237,6 +248,7 @@ class SettingsStore(context: Context) {
         const val KEY_IMMERSE_TYPE = "audio-immerse-type"
         const val KEY_UNBLOCK_ENABLED = "audio-unblock-enabled"
         const val KEY_HAPTICS = "haptics-enabled"
+        const val KEY_PLAYBACK_SPEED = "playback-speed"
         const val KEY_LYRICON_ENABLED = "lyricon-enabled"
         const val KEY_SCROBBLE_ENABLED = "scrobble-enabled"
         const val KEY_RELAY_PLAY_STATE_ENABLED = "relay-play-state-enabled"

@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.LyricLine
+import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.GlassMaterials
@@ -87,6 +88,9 @@ import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.PlayerMonetBackdrop
 import dev.nocturn.app.ui.components.rememberPlayerArtworkSeed
 import dev.nocturn.app.ui.components.glass
+import dev.nocturn.app.ui.components.glassHairlineColor
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.unit.Dp
 import dev.nocturn.app.ui.components.pressScale
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.preview.PreviewData
@@ -113,6 +117,8 @@ fun PlayerScreen(
     onCycleRepeat: () -> Unit = {},
     onCyclePlaybackMode: () -> Unit = onCycleRepeat,
     onQueueSongClick: (Int) -> Unit = {},
+    onOpenMore: () -> Unit = {},
+    onSongMore: (Song) -> Unit = {},
     initialLyricsVisible: Boolean = false,
     sheetDrag: PlayerSheetDrag? = null,
     artworkColorEngine: ColorEngine = ColorEngine.Default,
@@ -215,7 +221,9 @@ fun PlayerScreen(
                     }
                 },
                 details = { compact ->
-                    if (song != null) PlayerSongDetails(song, state.liked, onToggleLike, compact)
+                    if (song != null) {
+                        PlayerSongDetails(song, state.liked, onToggleLike, compact, onMore = onOpenMore)
+                    }
                 },
                 lyrics = { lyricsModifier ->
                     LyricsView(
@@ -285,6 +293,10 @@ fun PlayerScreen(
             onSongClick = { index ->
                 queueVisible = false
                 onQueueSongClick(index)
+            },
+            onSongMore = { track ->
+                queueVisible = false
+                onSongMore(track)
             },
         )
     }
@@ -454,6 +466,7 @@ fun MiniPlayer(
                 .then(if (backdrop != null) Modifier.glass(backdrop, capsuleShape, capsule) else Modifier)
                 .testTag("mini-player"),
             shape = capsuleShape,
+            border = BorderStroke(Dp.Hairline, glassHairlineColor()),
             color = if (backdrop != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = if (backdrop != null) 0.dp else 4.dp,

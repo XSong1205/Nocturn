@@ -236,6 +236,11 @@ Use the deployed Docs (`https://ncmapi.rpixel.online/docs/`) and `home.md`, toge
 
 ### 7.1 Android Release Workflow
 
+Publish each completed fix or feature by pushing it to `main` after validation:
+
+- **Fix**: Keep `app/version.properties` as-is. GitHub Actions publishes the commit with the next `+fixN` suffix for the current base version, such as `v0.1.122+fix1`.
+- **Feature**: Run `.\build.bat bump` once to increment the patch version and `versionCode` in `app/version.properties` (for example, `0.1.122` → `0.1.123`). Commit the version change and release notes with the feature before publishing.
+
 Configure the same release keystore locally and in GitHub Actions to support in-place updates. Put the following settings in the ignored root `keystore.properties` or set them as environment variables. On Windows, use forward slashes in the keystore path.
 
 ```properties
@@ -253,9 +258,9 @@ Add `NOCTURN_RELEASE_KEYSTORE_BASE64`, `NOCTURN_RELEASE_STORE_PASSWORD`, `NOCTUR
 
 Before publishing, verify the APK's signing certificate with `apksigner verify --print-certs` and compare its SHA-256 digest to the intended signing key.
 
-1. Debug and Release builds use the checked-in version by default. To prepare a new release, run `.\build.bat -Type release -b` (`-bump` is equivalent). This increments `versionCode` and the `versionName` patch number once in `app/version.properties`.
+1. Run `.\build.bat` for Debug APKs or `.\build.bat release` for signed Release APKs. Both use the checked-in version by default. To prepare a new release version, run `.\build.bat bump`. This increments `versionCode` and the `versionName` patch number once in `app/version.properties` without building APKs.
 2. Write user-facing update notes in `docs/releases/v<versionName>.md`, such as `docs/releases/v0.1.122.md`. Summarize notable features, fixes, and any applicable upgrade steps. Commit the notes and `app/version.properties` together so CI reads both from the same revision.
-3. Merge the release commit into `main` or run **Build & Release** manually on the intended revision. CI builds the Release APKs with the committed version and publishes them under `v<versionName>`. It includes the Markdown file in the GitHub Release body alongside the generated notes. Docs-only changes require a manual run to publish. Reusing a version moves the existing tag and updates the corresponding release.
+3. Merge the release commit into `main` or run **Build & Release** manually on the intended revision. CI publishes a new base version under `v<versionName>`. Further commits with the same base version get SemVer build metadata `+fix1`, `+fix2`, and so on in the tag and APK version name. A rerun for the same commit reuses its tag. The existing tags and Android `versionCode` stay unchanged. For a fix release, name the notes file after its tag, for example `docs/releases/v0.1.122+fix1.md`. CI includes the matching Markdown file alongside the generated notes. Docs-only changes require a manual run to publish.
 4. After a successful release from `main`, the cleanup job removes the published notes file from `main` if it still matches the published revision. Verify that the GitHub Release shows the expected tag, APKs, and written update notes.
 
 ---

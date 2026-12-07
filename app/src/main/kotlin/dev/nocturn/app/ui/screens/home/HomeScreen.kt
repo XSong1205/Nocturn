@@ -118,6 +118,7 @@ fun HomeScreen(
     onPlaylistClick: (Long) -> Unit = {},
     onChartClick: (Toplist) -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
+    onSongMore: (Song) -> Unit = {},
     onOpenDaily: () -> Unit = {},
     onPlayAllDaily: () -> Unit = {},
     onPlayPlaylist: (Long) -> Unit = {},
@@ -155,6 +156,7 @@ fun HomeScreen(
         onPlaylistClick = onPlaylistClick,
         onChartClick = onChartClick,
         onSongClick = onSongClick,
+        onSongMore = onSongMore,
         onOpenDaily = onOpenDaily,
         onPlayAllDaily = onPlayAllDaily,
         onPlayPlaylist = onPlayPlaylist,
@@ -186,6 +188,7 @@ private fun HomeFeed(
     onPlaylistClick: (Long) -> Unit,
     onChartClick: (Toplist) -> Unit,
     onSongClick: (Song, List<Song>) -> Unit,
+    onSongMore: (Song) -> Unit,
     onOpenDaily: () -> Unit,
     onPlayAllDaily: () -> Unit,
     onPlayPlaylist: (Long) -> Unit,
@@ -286,6 +289,7 @@ private fun HomeFeed(
                         SongGridPager(
                             songs = gridSongs,
                             onSongClick = { song -> onSongClick(song, gridSongs) },
+                            onSongMore = onSongMore,
                             nowPlayingSongId = state.nowPlayingSongId,
                             modifier = Modifier.testTag("home-song-grid"),
                         )

@@ -1,161 +1,166 @@
 # Nocturn
 
-遵循 Material Design 3 Expressive 设计规范的网易云音乐 Android 客户端，内置本地 Node.js 运行时作为离线优先的 API 服务层。
-
 <p align="center">
-  <img src="https://img.shields.io/badge/Android-API%2024%2B-3DDC84?style=flat&logo=android&logoColor=white" alt="Android Version" />
-  <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin" />
-  <img src="https://img.shields.io/badge/Compose-Material%203%20Expressive-4285F4?style=flat&logo=jetpackcompose&logoColor=white" alt="Compose" />
-  <img src="https://img.shields.io/badge/Navigation-Navigation%203-00C853?style=flat" alt="Navigation 3" />
-  <img src="https://img.shields.io/badge/Media-Jetpack%20Media3-FF6F00?style=flat" alt="Media3" />
-  <img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="License" />
+  <strong>自包含的网易云音乐 Android 客户端</strong>
 </p>
 
----
+<p align="center">
+  Jetpack Compose · Material 3 Expressive · Navigation 3 · Media3 · Kotlin Multiplatform · Embedded Node.js
+</p>
 
-> **Android 兼容性**：最低安装版本为 Android 7.0（API 24）。Android 7.0～9 使用基础 Compose 歌词视图。Android 10 起使用 Accompanist Lyrics UI。
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-API%2024%2B-3DDC84?style=flat&logo=android&logoColor=white" alt="Android API 24+" />
+  <img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.4.21" />
+  <img src="https://img.shields.io/badge/UI-Material%203%20Expressive-4285F4?style=flat&logo=jetpackcompose&logoColor=white" alt="Material 3 Expressive" />
+  <img src="https://img.shields.io/badge/Playback-Media3-FF6F00?style=flat" alt="Media3" />
+  <img src="https://img.shields.io/badge/Service-LocalAPI-00A86B?style=flat" alt="LocalAPI" />
+</p>
 
-## 简介
+Nocturn 将 Android 客户端、Kotlin Multiplatform API 客户端和 Node.js 本地服务打包进同一个应用。启动后，应用进程内的 LocalAPI 在 `127.0.0.1` 提供服务，界面、播放、账号与数据访问由一套完整的本地架构协同完成。
 
-**Nocturn** 是一个第三方的网易云音乐 Android 客户端，采用 Jetpack Compose、Material Design 3 Expressive 和 Navigation 3 构建。
+> **Android 兼容性**：最低安装版本为 Android 7.0（API 24）。Android 7.0～9 使用基础 Compose 歌词视图，支持 YRC 逐字高亮和 LRC 逐行高亮。Android 10 起使用 Accompanist Lyrics UI。
 
-常规第三方客户端通常需要用户自行搭建或连接远程代理服务。Nocturn 将 Node.js Mobile 运行时通过 JNI 嵌入在应用主进程中，在设备本地（`127.0.0.1`）提供 API 服务（LocalAPI），无需额外配置服务器或抓取网页数据。
+## 界面
 
-> **免责声明**：本应用为个人开源项目，仅供学习与技术交流，与网易云音乐官方无关。本应用不提供音源转存与 VIP 破解，登录凭证与音频资源访问均遵循网易云音乐服务协议。
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/home.jpg" width="100%" alt="Nocturn 发现页，包含每日推荐、歌曲推荐和迷你播放器" />
+      <br /><sub>发现</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/player.jpg" width="100%" alt="Nocturn 正在播放页，展示专辑封面和播放控制" />
+      <br /><sub>正在播放</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/lyrics.jpg" width="100%" alt="Nocturn 流体歌词页，展示逐字歌词和翻译" />
+      <br /><sub>流体歌词</sub>
+    </td>
+  </tr>
+</table>
 
----
+<p align="center">
+  <img src="docs/images/readme/adaptive.png" width="100%" alt="Nocturn 平板宽屏播放器，左侧显示封面与播放控制，右侧显示歌词" />
+  <br /><sub>平板宽屏布局</sub>
+</p>
 
-## 功能特性
+## 核心体验
 
-- **界面与设计**：
-  - 基于 Jetpack Compose 与 Material Design 3 Expressive 开发，包含完整的深浅色语义色彩体系，支持 Android 12+ 基于系统壁纸的动态取色（Monet）。
-  - 使用 AndroidX Navigation 3，支持 Android 14+ 预测性返回手势（Predictive Back）。
-  - 支持手机（Compact）、折叠屏/平板（Medium/Expanded）自适应布局，以及桌面端三栏布局（`DesktopScaffold`）。
-
-- **播放与歌词**：
-  - 基于 Jetpack Media3（`MediaSessionService` + `ExoPlayer`）实现后台播放、系统媒体通知与锁屏控制。
-  - 正在播放背景通过封面量化与 Monet HCT 生成纯色底色，遵循外观设置中的 M3E/M3 与取色风格，随切歌平滑更新；无图或加载失败时使用主题回退色，适配手机、平板和大屏。
-  - 接入 Accompanist Lyrics UI，支持 YRC 逐字高亮与 LRC 逐行回退，支持翻译与罗马音切换；采用统一硬件时钟与平滑滚动，Android 12+ 支持背景距离模糊。
-  - 支持 Lyricon 词幕协议，可将播放进度与歌词推送到系统状态栏（需系统或模块支持）。
-
-- **日常功能**：
-  - **发现**：主页轮播推荐、推荐歌单、排行榜、每日推荐歌曲。
-  - **搜索**：双态搜索栏，支持热门搜索、搜索建议、搜索历史，以及单曲、歌单、专辑、歌手的分类检索与分页加载。
-  - **曲库与详情**：歌单/专辑详情页（支持批量播放与收藏）、歌手页、我喜欢的音乐及最近播放。
-  - **账号**：支持二维码扫码登录与验证码登录，Session Cookie 使用 AndroidKeyStore (AES-GCM) 在本地加密存储。
-  - **设置**：音质选择（标准至 Hi-Res，受账号权限约束）、深浅色主题切换、词幕开关与存储占用管理。
-
----
+- **完整音乐浏览**：发现、搜索、每日推荐、歌单、排行榜、专辑、歌手、喜欢的音乐与最近播放。
+- **歌曲「更多」菜单**：主页歌曲、歌单 / 专辑 / 歌手 / 搜索 / 喜欢与最近播放列表、播放队列都可在行内打开更多菜单，支持收藏、添加到歌单、离线下载、查看歌曲信息，以及跳转歌手与专辑。
+- **播放器「更多」**：正在播放页可切换音质（含跟随网络设置）、调节 0.5×–2.0× 倍速、设置定时暂停（倒计时或播完当前歌曲），并在支持的设备上提供小米妙播入口。
+- **沉浸式播放**：Media3 后台播放、系统媒体控制、播放队列、多档音质，以及随封面变化的播放器视觉。
+- **离线下载**：下载后的歌曲以本地文件优先播放，可在「我的 → 我的下载」管理、批量播放或删除，断网也能听。
+- **流体歌词**：YRC 逐字高亮、LRC 逐行回退、翻译与罗马音、点句跳转、手动浏览恢复跟随和 Lyricon 词幕同步。
+- **账号与音乐库**：二维码、验证码和手机号登录，会话由 Android Keystore 加密保存。
+- **自适应 Material 3 Expressive**：手机底部导航、平板导航轨、宽屏多栏布局、动态取色、预测性返回和硬件加速模糊。
+- **动态取色引擎**：在「个性化 → 取色引擎」选择 Material 3（2021）或 M3 Expressive（2025）。壁纸与自定义种子色都使用对应的 Material Color Utilities 调色规则，两套引擎分别保存取色风格，默认使用标准平衡（Tonal Spot）。
+- **自包含 LocalAPI**：应用内置 Node.js Mobile 运行时，通过类型化 Kotlin API 调用本地服务，无需单独部署后端。
 
 ## 架构
 
-Nocturn 由客户端应用及内置的 LocalAPI 服务组成：
-
 ```text
-┌──────────────────────────────────────────────────────────────────┐
-│                      Nocturn 客户端 (:app)                       │
-│  Jetpack Compose · Material 3 Expressive · Navigation 3 · Media3 │
-│  UI 界面 · 播放调度 · 歌词渲染 · 状态栏词幕 · 加密凭据存储       │
-└────────────────────────────────┬─────────────────────────────────┘
-                                 │
-                                 ▼
-┌──────────────────────────────────────────────────────────────────┐
-│             Kotlin Multiplatform 客户端 (:local-api)              │
-│  Ktor HTTP Client · 数据模型归一化 · 歌单分页 · 歌词解析 (YRC/LRC)│
-└────────────────────────────────┬─────────────────────────────────┘
-                                 │ Bearer Token / HTTP 127.0.0.1 (Loopback)
-                                 ▼
-┌──────────────────────────────────────────────────────────────────┐
-│             Android 原生运行时编排 (:local-api-android)          │
-│  JNI C++ 桥接 · Node.js Mobile 进程管理 · 端口分配与健康检查     │
-└────────────────────────────────┬─────────────────────────────────┘
-                                 │
-                                 ▼
-┌──────────────────────────────────────────────────────────────────┐
-│                 内置服务打包 (:local-api-node)                   │
-│  API Enhanced 4.41.1 · 端点白名单 · Android 本地沙盒路径适配     │
-└────────────────────────────────┬─────────────────────────────────┘
-                                 │ HTTPS
-                                 ▼
-                          网易云音乐线上服务
+Android 客户端 (:app)
+Compose · Material 3 Expressive · Navigation 3 · Media3
+                         │
+                         │ 类型化调用
+                         ▼
+Kotlin Multiplatform 客户端 (:local-api)
+Ktor · 数据归一化 · 分页 · YRC/LRC 解析
+                         │
+                         │ Bearer Token / HTTP 127.0.0.1
+                         ▼
+Android 运行时管理 (:local-api-android)
+生命周期 · 健康检查 · JNI Bridge
+                         │
+                         ▼
+Node.js LocalAPI (local-api-node/)
+端点白名单 · Provider 适配 · 资源打包
+                         │
+                         │ HTTPS
+                         ▼
+                  网易云音乐服务
 ```
 
-### 模块结构
-
-| 模块 | 说明 |
+| 目录 | 职责 |
 | --- | --- |
-| **`:app`** | 客户端应用层。负责 UI、导航路由、Media3 播放器集成、歌词渲染、词幕推送及本地加密会话管理。 |
-| **`:local-api`** | Kotlin Multiplatform 客户端。提供类型化 API 接口、数据字段清洗归一化、歌词解析及跨平台契约测试。 |
-| **`:local-api-android`** | Android 平台 JNI 模块。管理内嵌 Node.js Mobile 的启动与生命周期，限制环回网络策略并提供就绪检查。 |
-| **`:local-api-node`** | Node.js 服务封装层。引入 API Enhanced 依赖，通过白名单限制端点，打包为单文件供 Android 端加载。 |
+| `app/` | Android 客户端、导航、播放、歌词、账号与自适应 UI。 |
+| `local-api/` | KMP 类型化客户端、数据模型、操作封装与歌词解析。 |
+| `local-api-android/` | 内嵌 Node 运行时的 Android 生命周期、JNI、鉴权与健康检查。 |
+| `local-api-node/` | 独立 npm 工程，负责白名单端点、Provider 适配和 Android 资源 bundle。 |
+| `scripts/` | Node.js Mobile 运行时下载、校验与构建辅助脚本。 |
+| `docs/` | API、导航、歌词、词幕和运行时设计文档。 |
 
----
+## 构建
 
-## 构建与运行
+环境要求：
 
-### 环境要求
-- **JDK**：21
-- **Node.js**：18+ 及 npm
-- **Android SDK**：Compile SDK `37`，Target SDK `36`，Min SDK `29`
-- **NDK**：`28.2.13676358`
-- **CMake**：`3.22.1`
-- **Gradle**：9.8.2（使用项目自带 wrapper）
+- JDK 21
+- Node.js 18+
+- Compile SDK 37，Target SDK 36，Min SDK 24
+- NDK `28.2.13676358`
+- CMake `3.22.1`
 
-### 常用命令
+在仓库根目录运行：
 
 ```powershell
-# 编译 Debug APK
-.\gradlew.bat :app:assembleDebug
-
-# 运行单元测试与 Lint 检查
-.\gradlew.bat :app:testDebugUnitTest :app:lintDebug
-
-# 构建并测试 LocalAPI 模块
-.\gradlew.bat :local-api:hostTest :local-api-android:assembleDebug
+.\build.bat                   # 构建 Debug APK
+.\build.bat release           # 构建签名 Release APK
+.\build.bat all               # 构建 Debug 和 Release APK
+.\build.bat -Install          # 构建 Debug 并安装到已连接的设备
+.\build.bat release -Open     # 构建 Release 并打开产物目录
+.\build.bat bump              # 递增补丁版本和 versionCode，不构建 APK
 ```
 
-首次构建时会自动执行 `npm ci` 并下载经过校验的官方 Node.js Mobile 原生库解压至缓存目录。
+常规构建沿用当前版本号。连接多个设备时，可用 `-Install -Device <序列号>` 指定设备。Release 签名配置见 [Android Release Workflow](AGENTS.md#71-android-release-workflow)。
 
----
+首次构建会自动安装 Node 依赖、生成 LocalAPI bundle，并下载与校验固定版本的 Node.js Mobile 运行时。构建完成后会列出本次 APK 的路径，产物位于 `app/build/outputs/apk/` 下对应的构建类型目录。
 
-## LocalAPI 模块使用说明
+运行应用测试与 Lint：
 
-如需将内置的 LocalAPI 模块作为独立库引入其他项目：
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug
+```
+
+验证 LocalAPI：
+
+```powershell
+.\gradlew.bat :local-api:hostTest :local-api-android:lintDebug
+
+cd local-api-node
+npm.cmd ci
+npm.cmd test
+```
+
+嵌入式运行时面向 4 KB 内存页设备，产物覆盖 `arm64-v8a`、`armeabi-v7a` 和 `x86_64`。
+
+## LocalAPI
+
+Android 端通过挂起函数创建进程级本地服务客户端：
 
 ```kotlin
-import dev.nocturn.localapi.client.createLocalApi
 import dev.nocturn.localapi.client.*
 
-// 初始化客户端（会在后台线程拉起进程内 Node 服务）
 val api = createLocalApi(applicationContext)
 
-// 基础调用
-val health = api.health()
-val results = api.searchSongs("Nocturne", limit = 20)
-val detail = api.songDetail(listOf(347230L))
-
-// 歌词解析（返回类型化歌词结构，优先包含 YRC 逐字时间与翻译）
-val lyrics = api.songLyrics(1824020871L)
-
-// 关闭客户端 HTTP 资源
-api.close()
+try {
+    val page = api.searchSongPage("夜曲")
+    val lyrics = api.songLyrics(page.songs.first().id)
+} finally {
+    api.close()
+}
 ```
 
-### 运行时说明
-- **ABI 与页大小**：内置 Node 运行时为官方 Node.js Mobile 18.20.4 构建，支持 `arm64-v8a` 和 `x86_64`，采用 4 KB ELF 对齐（不支持 16 KB 页大小设备）。
-- **进程限制**：Node 虚拟机在 Android 进程生命周期中只能启动一次。
-- **网络策略**：本地服务绑定于 `127.0.0.1`，仅对环回地址开放明文 HTTP 通信，对外请求均走 HTTPS。
+LocalAPI 使用临时 Bearer Token 保护环回请求；账号会话由应用层显式传递并存储在 Android Keystore 中。完整操作、分页模型和歌词类型见 [`local-api/README.md`](local-api/README.md)。
 
----
+## 工程文档
 
-## 边界与已知限制
-
-- 仅支持 4 KB 内存页的 Android 设备（大部分现有设备为 4 KB 页，不支持开启 16 KB 兼容模式的设备）。
-- 音频播放地址由接口返回，部分曲目根据网易云版权策略需要对应 VIP 账号权限。
-- 状态栏歌词（Lyricon）依赖系统或三方模块（如配合 LSPosed / 词幕模块）支持，未安装对应环境时不生效。
-
----
-
-## 许可证
-
-本项目基于 [MIT 许可证](LICENSE) 开源。相关第三方依赖分别遵循其对应的开源协议。
+| 文档 | 内容 |
+| --- | --- |
+| [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) | LocalAPI 合约、参数与上游实现对照。 |
+| [`docs/DOCS_REFRESH_2026-11-01.md`](docs/DOCS_REFRESH_2026-11-01.md) | 上游文档刷新与接口差异审计。 |
+| [`docs/LYRICS_UI.md`](docs/LYRICS_UI.md) | 歌词时钟、滚动、渲染与性能验证。 |
+| [`docs/LYRICON.md`](docs/LYRICON.md) | Lyricon Provider 同步模型与验证方式。 |
+| [`docs/NAVIGATION.md`](docs/NAVIGATION.md) | Navigation 3、页面栈与预测性返回。 |
+| [`docs/NODE_RUNTIME.md`](docs/NODE_RUNTIME.md) | Node.js Mobile、JNI、生命周期与设备验证。 |
+| [`local-api-node/README.md`](local-api-node/README.md) | Node 服务构建、启动协议与 HTTP 合约。 |

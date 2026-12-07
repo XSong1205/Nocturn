@@ -18,11 +18,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
@@ -36,6 +39,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.Lyrics
+import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.screens.player.MiniPlayer
@@ -78,6 +82,8 @@ class PlayerScreensTest {
         onToggleShuffle: () -> Unit = {},
         onCycleRepeat: () -> Unit = {},
         onQueueSongClick: (Int) -> Unit = {},
+        onOpenMore: () -> Unit = {},
+        onSongMore: (Song) -> Unit = {},
     ) {
         compose.setContent {
             NocturnTheme(themeMode = ThemeMode.Dark) {
@@ -92,6 +98,8 @@ class PlayerScreensTest {
                     onToggleShuffle = onToggleShuffle,
                     onCycleRepeat = onCycleRepeat,
                     onQueueSongClick = onQueueSongClick,
+                    onOpenMore = onOpenMore,
+                    onSongMore = onSongMore,
                 )
             }
         }
@@ -128,6 +136,28 @@ class PlayerScreensTest {
         assertEquals(1, nextCount)
         assertEquals(1, previousCount)
         assertEquals(1, likeCount)
+    }
+
+    @Test
+    fun playerMoreButtonDispatchesCallback() {
+        var moreClicks = 0
+        setPlayer(onOpenMore = { moreClicks++ })
+
+        compose.onNodeWithTag("player-more").performClick()
+        assertEquals(1, moreClicks)
+    }
+
+    @Test
+    fun queueSongMoreReportsTheTrackFromTheQueueSheet() {
+        var moreSong: Song? = null
+        setPlayer(onSongMore = { moreSong = it })
+
+        compose.onNodeWithTag("player-queue").performClick()
+        compose.onNodeWithTag("player-queue-sheet").assertExists()
+        compose.onAllNodesWithTag("song-more").onFirst().performClick()
+
+        val current = PreviewData.playerState.queue.getOrNull(PreviewData.playerState.currentIndex)
+        assertEquals(current?.id, moreSong?.id)
     }
 
     @Test
@@ -362,7 +392,8 @@ class PlayerScreensTest {
         val toggle = compose.onNodeWithTag("player-toggle-lyrics").assertIsOn().fetchSemanticsNode().boundsInRoot
         val actions = compose.onNodeWithTag("player-supporting-actions").fetchSemanticsNode().boundsInRoot
         assertTrue("lyrics toggle belongs in the playback toolbar", toggle.top >= actions.top && toggle.bottom <= actions.bottom)
-        val translation = compose.onNodeWithTag("lyrics-translation").fetchSemanticsNode().boundsInRoot
+        val translation = compose.onNodeWithTag("lyrics-translation").assertIsOn().fetchSemanticsNode().boundsInRoot
+        val captions = compose.onNodeWithTag("player-caption-actions").fetchSemanticsNode().boundsInRoot
         val lyrics = compose.onNodeWithTag("player-lyrics-list").fetchSemanticsNode().boundsInRoot
         val seek = compose.onNodeWithTag("player-seek").fetchSemanticsNode().boundsInRoot
         val dp = compose.density.density
@@ -371,8 +402,10 @@ class PlayerScreensTest {
         assertEquals("the handle sits near the safe top edge", header.top + 8 * dp, handle.top, dp)
         assertEquals("the header reserves just 32dp for the handle", 32 * dp, header.height, dp)
         assertTrue("the collapse control remains easy to tap", collapse.width >= 48 * dp && collapse.height >= 48 * dp)
-        assertEquals("lyrics continue behind the caption controls", lyrics.bottom, translation.bottom, dp)
-        assertEquals("translation floats at the end of the viewport", lyrics.right, translation.right, dp)
+        assertEquals("lyrics continue behind the caption container", lyrics.bottom, captions.bottom, dp)
+        assertEquals("the caption container floats at the end of the viewport", lyrics.right, captions.right, dp)
+        assertEquals("the caption background fits closely around the toggle", 2 * dp, captions.right - translation.right, dp)
+        assertEquals("the caption background keeps a small vertical inset", 2 * dp, captions.bottom - translation.bottom, dp)
         assertTrue("the seek bar stays below the lyrics", lyrics.bottom <= seek.top)
         val artwork = compose.onNodeWithTag("player-cover-thumbnail").fetchSemanticsNode().boundsInRoot
         val track = compose.onNodeWithTag("player-track-details").fetchSemanticsNode().boundsInRoot
@@ -386,6 +419,7 @@ class PlayerScreensTest {
         compose.onNodeWithText("Hi-Res").assertDoesNotExist()
         compose.onNodeWithText("倘若失去", substring = true).assertExists()
         compose.onNodeWithTag("lyrics-translation").performClick()
+        compose.onNodeWithTag("lyrics-translation").assertIsOff()
         compose.onNodeWithText("倘若失去", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("player-toggle-lyrics").performClick()
         compose.onNodeWithTag("lyrics-translation").assertDoesNotExist()
@@ -404,9 +438,41 @@ class PlayerScreensTest {
         }
         waitForLyricRow(compose, 2)
         capture("player-lyrics-bilingual-dark.png")
+        compose.onNodeWithTag("lyrics-translation").performClick().assertIsOff()
+        capture("player-lyrics-caption-off-dark.png")
+        compose.onNodeWithTag("lyrics-translation").performClick().assertIsOn()
         compose.runOnIdle { theme.value = ThemeMode.Light }
         waitForLyricRow(compose, 2)
         capture("player-lyrics-bilingual-light.png")
+        compose.onNodeWithTag("lyrics-translation").performClick().assertIsOff()
+        capture("player-lyrics-caption-off-light.png")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun captionContainersFitLargeTextAndToggleIndependently() {
+        val state = PreviewData.bilingualPlayerState.copy(
+            lyrics = Lyrics(PreviewData.bilingualPlayerState.lyrics.lines.map { it.copy(romanization = "romaji") }),
+        )
+        compose.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
+                NocturnTheme(themeMode = ThemeMode.Dark) {
+                    PlayerScreen(state = state, initialLyricsVisible = true)
+                }
+            }
+        }
+        waitForLyricRow(compose, 2)
+        for ((tag, label) in listOf("lyrics-translation" to "译", "lyrics-romanization" to "音")) {
+            val button = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val text = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("caption text fits inside its button", button.contains(text.topLeft) && button.contains(text.bottomRight))
+        }
+        compose.onNodeWithTag("lyrics-translation").assertIsOn()
+        compose.onNodeWithTag("lyrics-romanization").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithTag("lyrics-translation").performClick().assertIsOff()
+        compose.onNodeWithTag("lyrics-romanization").assertIsOn()
+        capture("player-lyrics-captions-large-text.png")
     }
 
     @Test

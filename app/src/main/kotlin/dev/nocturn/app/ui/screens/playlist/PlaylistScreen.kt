@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.nocturn.app.data.model.PlaylistDetail
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
@@ -95,6 +96,7 @@ fun PlaylistScreen(
     onPlayAll: (List<Song>) -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
     onLikeClick: (Song) -> Unit = {},
+    onSongMore: (Song) -> Unit = {},
     onLoadMore: () -> Unit = {},
     onRetry: () -> Unit = {},
     onSubscribeToggle: () -> Unit = {},
@@ -154,6 +156,7 @@ fun PlaylistScreen(
         onPlayAll = onPlayAll,
         onSongClick = onSongClick,
         onLikeClick = onLikeClick,
+        onSongMore = onSongMore,
         onLoadMore = onLoadMore,
         onRetry = onRetry,
         onSubscribeToggle = onSubscribeToggle,
@@ -171,6 +174,7 @@ private fun PlaylistContent(
     onPlayAll: (List<Song>) -> Unit,
     onSongClick: (Song, List<Song>) -> Unit,
     onLikeClick: (Song) -> Unit,
+    onSongMore: (Song) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onSubscribeToggle: () -> Unit,
@@ -191,7 +195,7 @@ private fun PlaylistContent(
         if (shouldLoadMore && state.hasMore && !state.loadingMore && state.error == null) onLoadMore()
     }
     // Once the hero has scrolled away the playlist name appears in the frosted bar.
-    val heroScrolledAway by listState.scrolledPast(180)
+    val heroScrolledAway by listState.scrolledPast(160)
 
     val widthClass = LocalWindowWidthClass.current
     val isExpanded = widthClass.isExpanded
@@ -254,7 +258,8 @@ private fun PlaylistContent(
                         append(" 首")
                         if (state.hasMore) append(" · 上滑加载更多")
                     },
-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                    compact = true,
                 )
             }
             if (state.songs.isEmpty() && !state.loadingMore) {
@@ -274,7 +279,7 @@ private fun PlaylistContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                            .padding(horizontal = 12.dp, vertical = 1.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val song0 = pair[0]
@@ -289,6 +294,8 @@ private fun PlaylistContent(
                             isPlaying = state.nowPlayingSongId == song0.id,
                             isLiked = song0.id in state.likedSongIds,
                             onLikeClick = { onLikeClick(song0) },
+                            onMoreClick = { onSongMore(song0) },
+                            compact = true,
                         )
                         if (pair.size > 1) {
                             val song1 = pair[1]
@@ -303,6 +310,8 @@ private fun PlaylistContent(
                                 isPlaying = state.nowPlayingSongId == song1.id,
                                 isLiked = song1.id in state.likedSongIds,
                                 onLikeClick = { onLikeClick(song1) },
+                                onMoreClick = { onSongMore(song1) },
+                                compact = true,
                             )
                         } else {
                             Spacer(Modifier.weight(1f))
@@ -324,6 +333,8 @@ private fun PlaylistContent(
                         isPlaying = state.nowPlayingSongId == song.id,
                         isLiked = song.id in state.likedSongIds,
                         onLikeClick = { onLikeClick(song) },
+                        onMoreClick = { onSongMore(song) },
+                        compact = true,
                     )
                 }
             }
@@ -351,11 +362,16 @@ private fun PlaylistHero(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val wide = LocalWindowWidthClass.current.isAtLeastMedium
+    val titleStyle = MaterialTheme.typography.titleLarge.copy(
+        fontSize = if (wide) 20.sp else 18.sp,
+        lineHeight = if (wide) 27.sp else 24.sp,
+    )
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("playlist-header")
-            .padding(start = 20.dp, end = 20.dp, top = topInset + 12.dp, bottom = 12.dp),
+            .padding(start = 20.dp, end = 20.dp, top = topInset + 8.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val playlistIcon = if (detail.name.contains("喜欢") || detail.name.contains("Favorite", ignoreCase = true)) {
@@ -365,32 +381,32 @@ private fun PlaylistHero(
             }
             CoverArt(
                 imageUrl = detail.coverUrl,
-                modifier = Modifier.size(if (LocalWindowWidthClass.current.isAtLeastMedium) 144.dp else 104.dp),
+                modifier = Modifier.size(if (wide) 104.dp else 88.dp),
                 shape = MaterialTheme.shapes.large,
                 seed = detail.id.hashCode(),
                 contentDescription = null,
                 placeholderIcon = playlistIcon,
             )
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = detail.name,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = titleStyle,
                     color = colors.onSurface,
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!detail.creatorName.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = detail.creatorName,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = "${detail.trackCount} 首歌曲 · ${formatCount(detail.playCount)} 次播放",
                     style = MaterialTheme.typography.bodySmall,
@@ -403,7 +419,7 @@ private fun PlaylistHero(
         }
         val description = detail.description
         if (!description.isNullOrBlank()) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
@@ -414,8 +430,14 @@ private fun PlaylistHero(
             if (description.length > 60) {
                 TextButton(
                     onClick = onToggleDescription,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.testTag("playlist-description-toggle"),
-                ) { Text(if (expanded) "收起" else "展开简介") }
+                ) {
+                    Text(
+                        text = if (expanded) "收起" else "展开简介",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
     }
@@ -437,7 +459,7 @@ private fun PlaylistActions(
         val haptics = rememberHaptics()
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SplitButtonLayout(

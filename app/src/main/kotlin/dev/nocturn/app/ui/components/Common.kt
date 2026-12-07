@@ -80,6 +80,7 @@ fun SectionHeader(
     subtitle: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     Row(
         modifier = modifier
@@ -91,11 +92,15 @@ fun SectionHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = if (compact) {
+                    MaterialTheme.typography.titleMediumEmphasized
+                } else {
+                    MaterialTheme.typography.titleLarge
+                },
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (subtitle != null) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(if (compact) 1.dp else 2.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,

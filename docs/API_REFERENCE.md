@@ -46,7 +46,7 @@
 | `/song/url/v1` | `id`、`level`、可选 `immerseType` 与 `unblock`；支持多个 ID | 已支持 1–200 个 ID；Kotlin 使用字符串传输 ID；已完整支持十档音质（包含 `vivid`）、沉浸声类型 `immerseType`、第三方解锁 `unblock` 以及杜比音质时自动附加 `os=pc` Cookie |
 | `/check/music` | `id` 与可选码率 `br`，返回可用性结果 | 已封装 |
 | `/song/music/detail` | 各种音质的文件参数 | 已封装 |
-| `/song/download/url/v1` | 下载链接，与试听链接接口不同 | 尚未封装，下载功能留后续阶段 |
+| `/song/download/url/v1` | 下载链接，与试听链接接口不同 | 尚未封装；客户端离线下载复用 `/song/url/v1` 的鉴权流地址并写入应用私有目录 |
 
 最新文档列出十档音质：`standard`、`higher`、`exhigh`、`lossless`、`hires`、`jyeffect`（高清臻音）、`dolby`（杜比全景声）、`vivid`（臻音全景声）、`jymaster`（超清母带）、`sky`（沉浸环绕声）。文档还新增仅对 `level=sky` 生效的 `immerseType=c512/ste2/aac2/c51/ste/aac`，默认 `c51`，以及 `unblock` 歌曲解锁支持。Dolby 涉及设备能力和 Cookie 中的 `os=pc`，LocalAPI 适配层在 `level=dolby` 时自动注入；`vivid` 音质由上游模块配置为 `os=android, appver=9.5.61`。
 
@@ -106,4 +106,4 @@
 - 官方 Node.js Mobile 18.20.4 运行库仅支持 4 KB 页设备；已有设备验证记录见 `NODE_RUNTIME.md`，本轮 LocalAPI 扩展的设备状态单独记录。
 - 短信、真实账号登录、收藏与凭证恢复目前仅做隔离测试，真实账号集成验证需由宿主应用完成。
 
-下载管理和其余非首版接口仍不在当前实现范围内。
+下载管理不新增 LocalAPI 路由：客户端复用 `/song/url/v1` 的鉴权流地址，将音频写入应用私有 `files/downloads/` 目录并用原子 JSON 索引持久化，离线播放时以 `file:` URI 直接交给 Media3（不经流地址续签）。其余非首版接口仍不在当前实现范围内。

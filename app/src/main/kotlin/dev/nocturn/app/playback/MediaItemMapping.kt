@@ -42,10 +42,21 @@ internal object MediaItemMapping {
         }
     }
 
+    /**
+     * Resolves the media source URI. Remote streams must be HTTP(S) and are upgraded to HTTPS;
+     * an app-private download may instead be referenced with a `file:` URI.
+     */
+    fun normalizePlayableUrl(rawUrl: String?): String? {
+        val trimmed = rawUrl?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("file:", ignoreCase = true)) return trimmed
+        return normalizeUrl(trimmed)
+    }
+
     /** Builds a playable item, or returns null when the entry has no usable stream URL. */
     @OptIn(UnstableApi::class)
     fun buildMediaItem(song: PlayableSong): MediaItem? {
-        val streamUrl = normalizeUrl(song.url) ?: return null
+        val sourceUrl = normalizePlayableUrl(song.url) ?: return null
         val metadata = MediaMetadata.Builder()
             .setTitle(song.title)
             .setArtist(song.artist)
@@ -59,8 +70,11 @@ internal object MediaItemMapping {
             .build()
         return MediaItem.Builder()
             .setMediaId(mediaIdFor(song.id))
-            .setUri(streamUrl)
-            .setCustomCacheKey(song.streamRequest?.toDataSourceKey())
+            .setUri(sourceUrl)
+            .apply {
+                // Only remote streams get the renewal cache key; a local download must play as-is.
+                song.streamRequest?.let { setCustomCacheKey(it.toDataSourceKey()) }
+            }
             .setMediaMetadata(metadata)
             .build()
     }

@@ -32,15 +32,17 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -303,8 +305,20 @@ private fun PlayerLyricsPane(
     Box(modifier) {
         lyrics(Modifier.fillMaxSize())
         if (captions != null) {
-            Row(Modifier.align(Alignment.BottomEnd).testTag("player-caption-actions")) {
-                captions()
+            Surface(
+                modifier = Modifier.align(Alignment.BottomEnd).testTag("player-caption-actions"),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 3.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    captions()
+                }
             }
         }
     }
@@ -412,7 +426,7 @@ internal fun PlayerArtwork(
     val haptics = rememberHaptics()
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight, 440.dp)
-        val shape = if (thumbnail) MaterialTheme.shapes.small else MaterialTheme.shapes.extraLarge
+        val shape = RoundedCornerShape(percent = 10)
         val scale by animateFloatAsState(
             targetValue = if (playing || buffering || thumbnail) 1f else 0.98f,
             animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
@@ -458,7 +472,13 @@ internal fun PlayerArtwork(
 }
 
 @Composable
-internal fun PlayerSongDetails(song: Song, liked: Boolean, onToggleLike: () -> Unit, compact: Boolean) {
+internal fun PlayerSongDetails(
+    song: Song,
+    liked: Boolean,
+    onToggleLike: () -> Unit,
+    compact: Boolean,
+    onMore: (() -> Unit)? = null,
+) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     Row(
         modifier = Modifier.fillMaxWidth().testTag("player-track-details"),
@@ -490,6 +510,22 @@ internal fun PlayerSongDetails(song: Song, liked: Boolean, onToggleLike: () -> U
             }
         }
         LikeButton(liked = liked, onToggle = onToggleLike, modifier = Modifier.size(48.dp).testTag("player-like"))
+        if (onMore != null) {
+            val haptics = rememberHaptics()
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onMore()
+                },
+                modifier = Modifier.size(48.dp).testTag("player-more"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "更多",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -531,25 +567,18 @@ private fun PlayerCaptionToggle(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
-    val colors = MaterialTheme.colorScheme
-    IconToggleButton(
+    FilledTonalIconToggleButton(
         checked = checked,
         onCheckedChange = { haptics.toggle(it); onCheckedChange(it) },
         modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .semantics { contentDescription = description },
+        shapes = IconButtonDefaults.toggleableShapes(),
     ) {
-        Box(
-            modifier = Modifier.sizeIn(minWidth = 28.dp, minHeight = 28.dp)
-                .background(colors.onSurface.copy(alpha = SecondaryControlContainerAlpha), MaterialTheme.shapes.extraSmall)
-                .padding(horizontal = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = if (checked) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-                color = if (checked) colors.primary else colors.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            style = if (checked) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
+        )
     }
 }
 

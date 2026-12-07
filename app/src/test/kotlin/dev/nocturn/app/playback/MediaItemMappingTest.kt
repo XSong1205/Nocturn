@@ -66,6 +66,31 @@ class MediaItemMappingTest {
     }
 
     @Test
+    fun appPrivateDownloadFilesPlayAsLocalSourcesWithoutRenewalKeys() {
+        val local = "file:///data/user/0/dev.nocturn.app/files/downloads/42.flac"
+        val item = requireNotNull(MediaItemMapping.buildMediaItem(playableSong(url = local)))
+
+        assertEquals(local, requireNotNull(item.localConfiguration).uri.toString())
+        assertEquals("42", item.mediaId)
+        // A local payload has no signed-stream renewal key: the data source must open the file as-is.
+        assertNull(item.localConfiguration?.customCacheKey)
+    }
+
+    @Test
+    fun normalizePlayableUrlKeepsLocalFilesButStillNormalizesRemoteStreams() {
+        assertEquals(
+            "file:///data/user/0/dev.nocturn.app/files/downloads/7.mp3",
+            MediaItemMapping.normalizePlayableUrl("file:///data/user/0/dev.nocturn.app/files/downloads/7.mp3"),
+        )
+        assertEquals(
+            "https://m701.music.126.net/a.mp3",
+            MediaItemMapping.normalizePlayableUrl("http://m701.music.126.net/a.mp3"),
+        )
+        assertNull(MediaItemMapping.normalizePlayableUrl("content://media/external/audio/1"))
+        assertNull(MediaItemMapping.normalizePlayableUrl(""))
+    }
+
+    @Test
     fun mediaIdRoundTripsToDomainSongId() {
         assertEquals(42L, MediaItemMapping.songIdOf(MediaItemMapping.mediaIdFor(42L)))
         assertEquals(42L, MediaItemMapping.songIdOf(" 42 "))

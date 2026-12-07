@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.state.PlayerUiState
@@ -48,6 +49,7 @@ internal fun PlayerQueueSheet(
     onDismiss: () -> Unit,
     onSongClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onSongMore: (Song) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val sheetState = rememberBottomSheetState(
@@ -123,6 +125,7 @@ internal fun PlayerQueueSheet(
                             onClick = { onSongClick(index) },
                             index = index + 1,
                             isPlaying = index == state.currentIndex && state.playing,
+                            onMoreClick = { onSongMore(song) },
                             showCover = false,
                             showDuration = true,
                         )

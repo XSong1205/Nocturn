@@ -88,7 +88,7 @@ import dev.nocturn.app.ui.util.formatDuration
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-internal const val SecondaryControlContainerAlpha = 0.10f
+private const val SecondaryControlContainerAlpha = 0.10f
 
 @Composable
 internal fun PlayerControls(

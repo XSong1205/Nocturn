@@ -17,6 +17,8 @@ sealed interface Screen {
     data object RecentSongs : Screen
     data object LikedSongs : Screen
     data object DailySongs : Screen
+    /** Offline downloads library. */
+    data object Downloads : Screen
     data object Settings : Screen
     data object SettingsPlayback : Screen
     data object SettingsAppearance : Screen
