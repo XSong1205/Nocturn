@@ -1,8 +1,8 @@
 // Explicit routes are also the only provider modules included in the mobile bundle.
 // Request transport controls are intentionally absent from the parameter lists.
 export const endpoints = Object.freeze({
-  'login/qr/key': { module: 'login_qr_key', params: [] },
-  'login/qr/create': { module: 'login_qr_create', params: ['key', 'qrimg'], required: ['key'] },
+  'login/qr/key': { module: 'login_qr_key', params: ['cookie'] },
+  'login/qr/create': { module: 'login_qr_create', params: ['key', 'qrimg', 'cookie'], required: ['key'] },
   'login/qr/check': { module: 'login_qr_check', params: ['key'], required: ['key'] },
   'login/status': { module: 'login_status', params: [] },
   'login/refresh': { module: 'login_refresh', params: [] },

@@ -75,6 +75,10 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
     @Volatile
     private var client: LocalApiClient? = null
 
+    /** Guest cookie used only when the QR key call needs a session; never an account credential. */
+    @Volatile
+    private var qrGuestCookie: String? = null
+
     override val session: StateFlow<AccountProfile?> = sessionStore.session
 
     // ---------------------------------------------------------------------------------------
@@ -642,7 +646,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
 
     override suspend fun createQrChallenge(): QrChallenge = withContext(Dispatchers.IO) {
         guarded {
-            val keyBody = requestOk(LocalApiEndpoint.LoginQrKey)
+            val keyBody = requestQrKey()
             val key = NeteaseJson.parseQrKey(keyBody)
                 ?: throw MusicRepositoryException(Kind.Service, "获取登录二维码失败，请稍后重试。")
             val createBody = requestOk(
@@ -650,11 +654,29 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                 buildJsonObject {
                     put("key", key)
                     put("qrimg", true)
+                    qrGuestCookie?.let { put("cookie", it) }
                 },
             )
             QrChallenge(key = key, imageBase64 = NeteaseJson.parseQrImage(createBody))
         }
     }
+
+    /**
+     * The anonymous `unikey` call is refused as "需要验证" on some networks unless a guest session
+     * exists. Retry once with a guest cookie, which carries no account identity.
+     */
+    private suspend fun requestQrKey(): JsonObject = attempt {
+        requestOk(LocalApiEndpoint.LoginQrKey)
+    }.getOrElse { failure ->
+        val cookie = qrGuestCookie ?: guestCookie() ?: throw failure
+        qrGuestCookie = cookie
+        requestOk(LocalApiEndpoint.LoginQrKey, buildJsonObject { put("cookie", cookie) })
+    }
+
+    private suspend fun guestCookie(): String? = attempt {
+        requestOk(LocalApiEndpoint.GuestLogin)["cookie"]?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()?.also { qrGuestCookie = it }
 
     override suspend fun pollQrLogin(key: String): QrPollResult = withContext(Dispatchers.IO) {
         guarded {
