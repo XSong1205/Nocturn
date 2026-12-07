@@ -2,7 +2,10 @@ package dev.nocturn.localapi
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
 import java.io.File
 import java.net.HttpURLConnection
@@ -52,8 +55,16 @@ class LocalApiRuntime private constructor(private val context: Application) {
                     "LocalAPI must be started in the application's main process."
                 }
                 mutableState.value = LocalApiRuntimeState.Preparing
+                // The pinned libnode.so only has 4096-byte ELF LOAD alignment. Loading it on a
+                // 16 KiB page device fails inside the linker with an opaque message, so refuse
+                // early with an explicit, user-visible reason instead.
+                val pageSize = pageSizeBytes()
+                check(pageSize <= SUPPORTED_PAGE_SIZE) {
+                    "此设备使用 ${pageSize / 1024} KiB 内存页，内置 Node 运行时按 " +
+                        "${SUPPORTED_PAGE_SIZE / 1024} KiB 对齐构建，无法在此设备运行。"
+                }
                 val entry = installBundle()
-                val dataDirectory = File(context.noBackupFilesDir, "nocturn-local-api/data").apply { mkdirs() }
+                val dataDirectory = runtimeDataDirectory().apply { mkdirs() }
                 val readyFile = File(dataDirectory, "runtime-ready.json")
                 check(!readyFile.exists() || readyFile.delete()) { "Unable to clear LocalAPI readiness state." }
                 val token = ByteArray(32).also(SecureRandom()::nextBytes)
@@ -96,6 +107,39 @@ class LocalApiRuntime private constructor(private val context: Application) {
             }
         }.also { startup = it }
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Diagnostics
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * Snapshot of the embedded runtime plus the device facts that decide whether it can run.
+     * The access token never appears here; only the loopback port does.
+     */
+    fun diagnostics(): LocalApiDiagnostics {
+        val pageSize = pageSizeBytes()
+        val errorLog = runCatching {
+            val file = File(runtimeDataDirectory(), "startup-error.log")
+            if (file.isFile && file.length() in 1..MAX_DIAGNOSTIC_BYTES) file.readText() else null
+        }.getOrNull()
+        return LocalApiDiagnostics(
+            pageSizeBytes = pageSize,
+            pageSizeSupported = pageSize <= SUPPORTED_PAGE_SIZE,
+            supportedAbis = Build.SUPPORTED_ABIS?.toList().orEmpty(),
+            sdkInt = Build.VERSION.SDK_INT,
+            androidRelease = Build.VERSION.RELEASE.orEmpty(),
+            bundleVersion = runCatching { bundleVersion() }.getOrNull(),
+            nodeVersion = errorLog?.lineSequence()?.firstOrNull()
+                ?.let { NODE_VERSION_PATTERN.find(it)?.groupValues?.get(1) },
+            runtimeState = state.value.describe(),
+            startupError = errorLog?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    private fun bundleVersion(): String = context.assets.open("$ASSET_ROOT/manifest.json")
+        .bufferedReader().use { JSONObject(it.readText()).getString("version") }
+
+    private fun runtimeDataDirectory(): File = File(context.noBackupFilesDir, "nocturn-local-api/data")
 
     private fun readReadyPort(file: File): Int? = runCatching {
         if (!file.isFile || file.length() > 4096) return null
@@ -210,6 +254,15 @@ class LocalApiRuntime private constructor(private val context: Application) {
     companion object {
         private const val ASSET_ROOT = "nocturn-local-api"
         private const val STARTUP_TIMEOUT_MS = 30_000L
+        private const val MAX_DIAGNOSTIC_BYTES = 64L * 1024
+        private val NODE_VERSION_PATTERN = Regex("node=(\\S+)")
+
+        /** The pinned libnode.so is only 4096-byte aligned; 16 KiB page devices cannot load it. */
+        const val SUPPORTED_PAGE_SIZE = 4096L
+
+        fun pageSizeBytes(): Long = runCatching { Os.sysconf(OsConstants._SC_PAGESIZE) }
+            .getOrDefault(SUPPORTED_PAGE_SIZE)
+
         @Volatile private var instance: LocalApiRuntime? = null
 
         fun get(context: Context): LocalApiRuntime = instance ?: synchronized(this) {

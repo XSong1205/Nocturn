@@ -17,6 +17,7 @@ import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.screens.library.LibraryScreen
 import dev.nocturn.app.ui.screens.settings.SettingsAboutScreen
 import dev.nocturn.app.ui.screens.settings.SettingsAppearanceScreen
+import dev.nocturn.app.ui.screens.settings.SettingsDebugScreen
 import dev.nocturn.app.ui.screens.settings.SettingsGeneralScreen
 import dev.nocturn.app.ui.screens.settings.SettingsPlaybackScreen
 import dev.nocturn.app.ui.screens.settings.SettingsScreen
@@ -70,8 +71,25 @@ class SettingsScreensTest {
         compose.onNodeWithTag("settings-screen").performScrollToNode(hasTestTag("settings-menu-storage"))
         compose.onNodeWithTag("settings-menu-storage").assertExists()
 
+        compose.onNodeWithTag("settings-screen").performScrollToNode(hasTestTag("settings-menu-debug"))
+        compose.onNodeWithTag("settings-menu-debug").assertExists()
+
         compose.onNodeWithTag("settings-screen").performScrollToNode(hasTestTag("settings-menu-about"))
         compose.onNodeWithTag("settings-menu-about").assertExists()
+    }
+
+    @Test
+    fun settingsDebugScreenShowsRuntimeFactsAndCopyAction() {
+        setScreen {
+            SettingsDebugScreen()
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("settings-debug-screen").assertExists()
+        compose.onNodeWithTag("settings-debug-screen").performScrollToNode(hasTestTag("settings-debug-refresh"))
+        compose.onNodeWithTag("settings-debug-refresh").assertExists()
+        compose.onNodeWithTag("settings-debug-screen").performScrollToNode(hasTestTag("settings-debug-copy"))
+        compose.onNodeWithTag("settings-debug-copy").assertExists()
     }
 
     @Test

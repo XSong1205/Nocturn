@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
@@ -66,6 +67,7 @@ fun SettingsScreen(
     onNavigateGeneral: () -> Unit = {},
     onNavigateStorage: () -> Unit = {},
     onNavigateAbout: () -> Unit = {},
+    onNavigateDebug: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val collapsed by listState.scrolledPast(140)
@@ -142,6 +144,16 @@ fun SettingsScreen(
                             subtitle = "${state.searchHistoryCount} 条搜索历史 · ${formatFileSize(state.cacheSizeBytes)} 缓存",
                             testTag = "settings-menu-storage",
                             onClick = onNavigateStorage,
+                        )
+                        SettingsDivider()
+                        SettingsMenuRow(
+                            icon = Icons.Rounded.BugReport,
+                            iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            title = "运行诊断",
+                            subtitle = "内置 Node 服务状态与设备运行时信息",
+                            testTag = "settings-menu-debug",
+                            onClick = onNavigateDebug,
                         )
                         SettingsDivider()
                         SettingsMenuRow(

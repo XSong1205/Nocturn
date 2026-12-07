@@ -25,6 +25,8 @@ sealed interface Screen {
     data object SettingsGeneral : Screen
     data object SettingsStorage : Screen
     data object SettingsAbout : Screen
+    /** LocalAPI runtime diagnostics. */
+    data object SettingsDebug : Screen
 }
 
 data class NavState(

@@ -115,6 +115,7 @@ import dev.nocturn.app.ui.screens.playlist.PlaylistScreen
 import dev.nocturn.app.ui.screens.search.SearchScreen
 import dev.nocturn.app.ui.screens.settings.SettingsAboutScreen
 import dev.nocturn.app.ui.screens.settings.SettingsAppearanceScreen
+import dev.nocturn.app.ui.screens.settings.SettingsDebugScreen
 import dev.nocturn.app.ui.screens.settings.SettingsGeneralScreen
 import dev.nocturn.app.ui.screens.settings.SettingsPlaybackScreen
 import dev.nocturn.app.ui.screens.settings.SettingsScreen
@@ -233,7 +234,8 @@ fun NocturnApp(model: NocturnViewModel) {
                                         navigation.current is Screen.SettingsAppearance ||
                                         navigation.current is Screen.SettingsGeneral ||
                                         navigation.current is Screen.SettingsStorage ||
-                                        navigation.current is Screen.SettingsAbout,
+                                        navigation.current is Screen.SettingsAbout ||
+                                        navigation.current is Screen.SettingsDebug,
                                 ) {
                                     CompositionLocalProvider(
                                         LocalBottomChromePadding provides 0.dp,
@@ -578,6 +580,7 @@ private fun ScreenContent(
         Screen.SettingsGeneral -> SettingsGeneralRoute(model)
         Screen.SettingsStorage -> SettingsStorageRoute(model)
         Screen.SettingsAbout -> SettingsAboutRoute(model)
+        Screen.SettingsDebug -> SettingsDebugRoute(model)
     }
 }
 
@@ -680,6 +683,7 @@ private fun SettingsRoute(model: NocturnViewModel) {
         onNavigateGeneral = dropUnlessResumed { model.openSettingsGeneral() },
         onNavigateStorage = dropUnlessResumed { model.openSettingsStorage() },
         onNavigateAbout = dropUnlessResumed { model.openSettingsAbout() },
+        onNavigateDebug = dropUnlessResumed { model.openSettingsDebug() },
     )
 }
 
@@ -734,6 +738,13 @@ private fun SettingsStorageRoute(model: NocturnViewModel) {
         onBack = { model.back() },
         onClearSearchHistory = model::clearSearchHistory,
         onClearCache = model::clearCache,
+    )
+}
+
+@Composable
+private fun SettingsDebugRoute(model: NocturnViewModel) {
+    SettingsDebugScreen(
+        onBack = { model.back() },
     )
 }
 

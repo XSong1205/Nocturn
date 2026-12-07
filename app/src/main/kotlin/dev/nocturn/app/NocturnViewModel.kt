@@ -438,6 +438,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun openSettingsDebug() {
+        mutableNavigation.update {
+            if (it.stack.lastOrNull() == Screen.SettingsDebug) it
+            else it.copy(stack = it.stack + Screen.SettingsDebug)
+        }
+    }
+
     fun openPlayer() {
         mutablePlayer.update { it.copy(visible = true) }
         mutablePlayer.value.song?.let { song ->
