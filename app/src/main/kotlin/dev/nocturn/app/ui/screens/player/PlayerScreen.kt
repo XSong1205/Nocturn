@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.LyricLine
+import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.GlassMaterials
@@ -116,6 +117,8 @@ fun PlayerScreen(
     onCycleRepeat: () -> Unit = {},
     onCyclePlaybackMode: () -> Unit = onCycleRepeat,
     onQueueSongClick: (Int) -> Unit = {},
+    onOpenMore: () -> Unit = {},
+    onSongMore: (Song) -> Unit = {},
     initialLyricsVisible: Boolean = false,
     isActive: Boolean = true,
     sheetDrag: PlayerSheetDrag? = null,
@@ -224,7 +227,9 @@ fun PlayerScreen(
                     }
                 },
                 details = { compact ->
-                    if (song != null) PlayerSongDetails(song, state.liked, onToggleLike, compact)
+                    if (song != null) {
+                        PlayerSongDetails(song, state.liked, onToggleLike, compact, onMore = onOpenMore)
+                    }
                 },
                 lyrics = { lyricsModifier ->
                     LyricsView(
@@ -295,6 +300,10 @@ fun PlayerScreen(
             onSongClick = { index ->
                 queueVisible = false
                 onQueueSongClick(index)
+            },
+            onSongMore = { track ->
+                queueVisible = false
+                onSongMore(track)
             },
         )
     }

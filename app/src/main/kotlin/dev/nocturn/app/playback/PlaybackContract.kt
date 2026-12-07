@@ -80,6 +80,10 @@ interface PlaybackEngine {
 
     fun setShuffle(enabled: Boolean)
 
+    /** Sets playback rate with pitch correction; 1.0 is normal speed. */
+    fun setPlaybackSpeed(speed: Float) {}
+
+    /** Pins the pitch to 1.0 while the rate changes (players already pitch-correct by default). */
     fun clearError()
 
     fun release()

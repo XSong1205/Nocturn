@@ -13,6 +13,7 @@ import dev.nocturn.app.data.model.DefaultSearchKeyword
 import dev.nocturn.app.data.model.HomeFeed
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.PlaylistDetail
+import dev.nocturn.app.data.model.PlaylistEditResult
 import dev.nocturn.app.data.model.PlaylistSongsPage
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.QrChallenge
@@ -39,6 +40,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -727,8 +729,303 @@ class SettingsViewModelTest {
         assertTrue(22L in model.library.value.likedSongIds)
     }
 
+    // ---------------------------------------------------------------------------------------
+    // Song "更多", downloads and the now-playing "更多" menu
+    // ---------------------------------------------------------------------------------------
+
+    @Test
+    fun playbackSpeedIsClampedPersistedAndForwardedToTheEngine() {
+        val engine = FeaturePlaybackEngine()
+        val model = createViewModel(fixturePlayback = engine)
+
+        model.setPlaybackSpeed(1.5f)
+        assertEquals(1.5f, model.player.value.playbackSpeed)
+        assertEquals(1.5f, engine.lastSpeed)
+        assertEquals(1.5f, SettingsStore(RuntimeEnvironment.getApplication()).playbackSpeed)
+
+        model.setPlaybackSpeed(9f)
+        assertEquals(2f, model.player.value.playbackSpeed)
+        assertEquals(2f, engine.lastSpeed)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun manualQualityPinsTheProfileAndRearmsTheQueue() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val engine = FeaturePlaybackEngine()
+            val model = createViewModel(streamingRepository(), engine)
+            val song = Song(1, "无损测试", emptyList(), null, 200_000)
+            model.playSongs(listOf(song), 0)
+            runCurrent()
+            assertEquals(listOf(1L), engine.installedQueues.last())
+
+            // Simulate a live position, then switch quality: the restart must resume there.
+            engine.emit(
+                PlaybackSnapshot(
+                    currentSongId = song.id,
+                    currentIndex = 0,
+                    playing = true,
+                    durationMs = 200_000,
+                    positionMs = 42_000L,
+                ),
+            )
+            runCurrent()
+            model.setPlaybackQuality(AudioQuality.Lossless)
+            runCurrent()
+
+            assertEquals(AudioQuality.Lossless, model.player.value.qualityOverride)
+            assertEquals(2, engine.installedQueues.size)
+            assertEquals(42_000L, engine.seekPositions.last())
+            val container = (RuntimeEnvironment.getApplication() as NocturnApplication).container
+            assertEquals(AudioQuality.Lossless, container.qualityProfile.order().first())
+
+            model.setPlaybackQuality(null)
+            runCurrent()
+            assertEquals(null, model.player.value.qualityOverride)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun sleepTimerCountdownPausesPlaybackWhenItElapses() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val engine = FeaturePlaybackEngine()
+            val model = createViewModel(streamingRepository(), engine)
+            model.playSongs(listOf(Song(5, "定时", emptyList(), null, 180_000)), 0)
+            runCurrent()
+            assertEquals(0, engine.pauses)
+
+            model.startSleepTimer(1)
+            runCurrent()
+            assertTrue(model.player.value.sleepTimerRemainingMs > 0L)
+            advanceTimeBy(61_000L)
+            runCurrent()
+
+            assertTrue("expected at least one pause", engine.pauses >= 1)
+            assertEquals(0L, model.player.value.sleepTimerRemainingMs)
+            assertFalse(model.player.value.sleepTimerActive)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun endOfTrackSleepTimerPausesWhenTheArmedTrackNaturallyEnds() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val engine = FeaturePlaybackEngine()
+            val model = createViewModel(streamingRepository(), engine)
+            val first = Song(11, "第一首", emptyList(), null, 200_000)
+            val second = Song(12, "第二首", emptyList(), null, 200_000)
+            model.playSongs(listOf(first, second), 0)
+            runCurrent()
+
+            model.startSleepTimerEndOfTrack()
+            runCurrent()
+            assertTrue(model.player.value.sleepTimerEndOfTrack)
+
+            // The first track reaches its end, then the engine auto-advances to the next item.
+            engine.emit(
+                PlaybackSnapshot(
+                    currentSongId = first.id,
+                    currentIndex = 0,
+                    playing = true,
+                    durationMs = 200_000,
+                    positionMs = 199_000,
+                ),
+            )
+            runCurrent()
+            engine.emit(
+                PlaybackSnapshot(
+                    currentSongId = second.id,
+                    currentIndex = 1,
+                    playing = true,
+                    durationMs = 200_000,
+                    positionMs = 0L,
+                    positionDiscontinuity = 1L,
+                ),
+            )
+            runCurrent()
+
+            assertTrue("expected pause after the armed track", engine.pauses >= 1)
+            assertFalse(model.player.value.sleepTimerEndOfTrack)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun manualTrackChangeCancelsTheEndOfTrackTimerWithoutPausing() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val engine = FeaturePlaybackEngine()
+            val model = createViewModel(streamingRepository(), engine)
+            val first = Song(21, "第一首", emptyList(), null, 200_000)
+            val second = Song(22, "第二首", emptyList(), null, 200_000)
+            model.playSongs(listOf(first, second), 0)
+            runCurrent()
+
+            model.startSleepTimerEndOfTrack()
+            runCurrent()
+            assertTrue(model.player.value.sleepTimerEndOfTrack)
+            model.next()
+            runCurrent()
+
+            assertFalse(model.player.value.sleepTimerEndOfTrack)
+            assertEquals(0, engine.pauses)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun songActionsSheetLoadsPlaylistsAndTogglesLike() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val addedTo = mutableListOf<Long>()
+            val repository = object : FakeMusicRepository() {
+                override val session: StateFlow<AccountProfile?> =
+                    MutableStateFlow(AccountProfile(77, "测试用户", null))
+                override suspend fun userPlaylists(): List<PlaylistSummary> =
+                    listOf(PlaylistSummary(207, "我的歌单", trackCount = 3))
+                override suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean = liked
+                override suspend fun addToPlaylist(playlistId: Long, songIds: List<Long>): PlaylistEditResult {
+                    addedTo += playlistId
+                    return PlaylistEditResult(success = true)
+                }
+            }
+            val model = createViewModel(repository)
+            val song = Song(31, "更多测试", emptyList(), null, 180_000)
+
+            model.openSongActions(song)
+            runCurrent()
+
+            assertTrue(model.songActions.value.visible)
+            assertEquals(song.id, model.songActions.value.song?.id)
+            assertTrue(model.songActions.value.loggedIn)
+            assertEquals(listOf(207L), model.songActions.value.playlists.map { it.id })
+
+            model.toggleSongActionsLike()
+            runCurrent()
+            assertTrue(model.songActions.value.liked)
+
+            model.addSongToPlaylist(song, 207L)
+            runCurrent()
+            assertEquals(listOf(207L), addedTo)
+
+            model.closeSongActions()
+            assertFalse(model.songActions.value.visible)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun downloadsRoutePushesAndDeduplicates() {
+        val model = createViewModel()
+
+        model.openDownloads()
+        assertEquals(listOf(Screen.Downloads), model.navigation.value.stack)
+        model.openDownloads()
+        assertEquals(listOf(Screen.Downloads), model.navigation.value.stack)
+        model.back()
+        assertEquals(emptyList<Screen>(), model.navigation.value.stack)
+    }
+
+    private fun streamingRepository(): MusicRepository = object : FakeMusicRepository() {
+        override suspend fun streamCandidates(
+            ids: List<Long>,
+            quality: AudioQuality,
+            immerseType: ImmerseType?,
+            unblock: Boolean,
+        ): Map<Long, AudioStream> = ids.associateWith { id -> AudioStream("https://example.com/$id.mp3", quality, quality) }
+
+        override suspend fun streamUrls(
+            ids: List<Long>,
+            quality: AudioQuality,
+            immerseType: ImmerseType?,
+            unblock: Boolean,
+        ): Map<Long, String?> = ids.associateWith { id -> "https://example.com/$id.mp3" }
+    }
+
+    /** Records queue installs, speed changes and pauses for the player-menu tests. */
+    private class FeaturePlaybackEngine : PlaybackEngine {
+        private val state = MutableStateFlow(PlaybackSnapshot())
+        override val snapshot: StateFlow<PlaybackSnapshot> = state
+        val installedQueues = mutableListOf<List<Long>>()
+        val seekPositions = mutableListOf<Long>()
+        var lastSpeed = 1f
+        var pauses = 0
+
+        override suspend fun connect() {}
+
+        override fun setQueue(songs: List<PlayableSong>, startIndex: Int) {
+            installedQueues += songs.map { it.id }
+            state.value = state.value.copy(
+                currentSongId = songs[startIndex].id,
+                currentIndex = startIndex,
+                durationMs = songs[startIndex].durationMs,
+                positionMs = 0L,
+                queueIds = songs.map { it.id },
+            )
+        }
+
+        override fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean) {
+            val previous = state.value
+            val ids = songs.map { it.id }
+            val updated = if (prepend) ids + previous.queueIds else previous.queueIds + ids
+            state.value = previous.copy(queueIds = updated, currentIndex = updated.indexOf(previous.currentSongId))
+        }
+
+        override fun playQueueItem(songId: Long): Boolean {
+            val index = state.value.queueIds.indexOf(songId)
+            if (index < 0) return false
+            state.value = state.value.copy(currentSongId = songId, currentIndex = index)
+            play()
+            return true
+        }
+
+        override fun play() {
+            state.value = state.value.copy(playing = true)
+        }
+
+        override fun pause() {
+            pauses += 1
+            state.value = state.value.copy(playing = false)
+        }
+
+        override fun next() {}
+        override fun previous() {}
+
+        override fun seekTo(positionMs: Long) {
+            seekPositions += positionMs
+            state.value = state.value.copy(positionMs = positionMs)
+        }
+
+        override fun setRepeatMode(mode: RepeatMode) {}
+        override fun setShuffle(enabled: Boolean) {}
+
+        override fun setPlaybackSpeed(speed: Float) {
+            lastSpeed = speed
+        }
+
+        override fun clearError() {}
+        override fun release() {}
+
+        fun emit(snapshot: PlaybackSnapshot) {
+            state.value = snapshot
+        }
+    }
+
     private open class FakeMusicRepository : MusicRepository {
-        override val session: StateFlow<AccountProfile?> = MutableStateFlow(null)
+        override open val session: StateFlow<AccountProfile?> = MutableStateFlow(null)
         override suspend fun homeFeed(): HomeFeed = HomeFeed()
         override suspend fun playlistDetail(id: Long): PlaylistDetail = error("Not needed")
         override suspend fun playlistSongs(id: Long, offset: Int, limit: Int): PlaylistSongsPage = error("Not needed")
@@ -742,7 +1039,7 @@ class SettingsViewModelTest {
         override suspend fun albumDetail(id: Long): AlbumDetail = error("Not needed")
         override suspend fun artistDetail(id: Long): ArtistDetail = error("Not needed")
         override suspend fun lyrics(songId: Long): Lyrics = error("Not needed")
-        override suspend fun streamUrls(
+        override open suspend fun streamUrls(
             ids: List<Long>,
             quality: AudioQuality,
             immerseType: dev.nocturn.localapi.client.ImmerseType?,
@@ -756,9 +1053,9 @@ class SettingsViewModelTest {
         override suspend fun restoreSession(): AccountProfile? = null
         override suspend fun logout() {}
         override suspend fun accountStats(): AccountStats = error("Not needed")
-        override suspend fun userPlaylists(): List<PlaylistSummary> = emptyList()
-        override suspend fun likedSongIds(): Set<Long> = emptySet()
-        override suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean = false
+        override open suspend fun userPlaylists(): List<PlaylistSummary> = emptyList()
+        override open suspend fun likedSongIds(): Set<Long> = emptySet()
+        override open suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean = false
         override suspend fun likedSongs(): List<dev.nocturn.app.data.model.Song> = emptyList()
         override suspend fun dailySongs(): List<dev.nocturn.app.data.model.Song> = emptyList()
         override suspend fun personalizedSongs(): List<dev.nocturn.app.data.model.Song> = emptyList()

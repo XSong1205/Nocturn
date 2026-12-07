@@ -46,9 +46,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
@@ -577,7 +579,13 @@ internal fun PlayerArtwork(
 }
 
 @Composable
-internal fun PlayerSongDetails(song: Song, liked: Boolean, onToggleLike: () -> Unit, compact: Boolean) {
+internal fun PlayerSongDetails(
+    song: Song,
+    liked: Boolean,
+    onToggleLike: () -> Unit,
+    compact: Boolean,
+    onMore: (() -> Unit)? = null,
+) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     Row(
         modifier = Modifier.fillMaxWidth().testTag("player-track-details"),
@@ -609,6 +617,22 @@ internal fun PlayerSongDetails(song: Song, liked: Boolean, onToggleLike: () -> U
             }
         }
         LikeButton(liked = liked, onToggle = onToggleLike, modifier = Modifier.size(48.dp).testTag("player-like"))
+        if (onMore != null) {
+            val haptics = rememberHaptics()
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onMore()
+                },
+                modifier = Modifier.size(48.dp).testTag("player-more"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "更多",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

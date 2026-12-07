@@ -99,6 +99,19 @@ object NocturnText {
         lineHeightStyle = CenteredLineHeight,
     )
 
+    /**
+     * Compact entitlement monogram for dense metadata lines. Deliberately smaller than [eyebrow]
+     * so a "VIP" mark reads as a secondary attribute next to the artist instead of a button.
+     */
+    val vip = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 8.5.sp,
+        lineHeight = 11.sp,
+        letterSpacing = 0.3.sp,
+        lineHeightStyle = CenteredLineHeight,
+    )
+
     /** Pill labels that mostly carry Chinese copy ("编辑精选", "12 首歌曲"). */
     val chip = TextStyle(
         fontFamily = FontFamily.Default,

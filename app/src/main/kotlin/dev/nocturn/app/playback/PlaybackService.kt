@@ -80,7 +80,7 @@ class PlaybackService : MediaSessionService() {
         val streamFactory = RefreshingStreamDataSource.Factory(
             upstreamFactory,
             selectStream = { seed ->
-                val order = settings.qualityOrder(settings.activeStreamingNetwork())
+                val order = container.qualityProfile.order()
                 val immerse = settings.immerseType
                 val unblock = settings.unblockEnabled
                 if (order == seed.order && immerse == seed.immerseType && unblock == seed.unblock) null

@@ -24,6 +24,8 @@ import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +39,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.Lyrics
+import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.screens.player.MiniPlayer
@@ -79,6 +82,8 @@ class PlayerScreensTest {
         onToggleShuffle: () -> Unit = {},
         onCycleRepeat: () -> Unit = {},
         onQueueSongClick: (Int) -> Unit = {},
+        onOpenMore: () -> Unit = {},
+        onSongMore: (Song) -> Unit = {},
     ) {
         compose.setContent {
             NocturnTheme(themeMode = ThemeMode.Dark) {
@@ -94,6 +99,8 @@ class PlayerScreensTest {
                     onToggleShuffle = onToggleShuffle,
                     onCycleRepeat = onCycleRepeat,
                     onQueueSongClick = onQueueSongClick,
+                    onOpenMore = onOpenMore,
+                    onSongMore = onSongMore,
                 )
             }
         }
@@ -130,6 +137,28 @@ class PlayerScreensTest {
         assertEquals(1, nextCount)
         assertEquals(1, previousCount)
         assertEquals(1, likeCount)
+    }
+
+    @Test
+    fun playerMoreButtonDispatchesCallback() {
+        var moreClicks = 0
+        setPlayer(onOpenMore = { moreClicks++ })
+
+        compose.onNodeWithTag("player-more").performClick()
+        assertEquals(1, moreClicks)
+    }
+
+    @Test
+    fun queueSongMoreReportsTheTrackFromTheQueueSheet() {
+        var moreSong: Song? = null
+        setPlayer(onSongMore = { moreSong = it })
+
+        compose.onNodeWithTag("player-queue").performClick()
+        compose.onNodeWithTag("player-queue-sheet").assertExists()
+        compose.onAllNodesWithTag("song-more").onFirst().performClick()
+
+        val current = PreviewData.playerState.queue.getOrNull(PreviewData.playerState.currentIndex)
+        assertEquals(current?.id, moreSong?.id)
     }
 
     @Test

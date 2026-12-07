@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -427,6 +428,14 @@ class DiscoverScreensTest {
     }
 
     @Test
+    fun playlistMarksVipTracksWithAccessibleBadge() {
+        setScreen { PlaylistScreen(state = PreviewData.playlistState) }
+
+        compose.onNodeWithTag("playlist-list").performScrollToNode(hasTestTag("playlist-song-1"))
+        compose.onNodeWithContentDescription("VIP 专属").assertExists()
+    }
+
+    @Test
     fun playlistPlayAllPassesLoadedSongs() {
         var playedSongs: List<Song>? = null
         setScreen {
@@ -545,5 +554,43 @@ class DiscoverScreensTest {
         }
         compose.onNodeWithTag("home-feed").assertExists()
         assertTrue(PreviewData.homeState.hasContent)
+    }
+
+    @Test
+    fun homeSongTileMoreReportsTheSong() {
+        var moreSong: Song? = null
+        val recommended = PreviewData.personalizedSongs
+        setScreen {
+            HomeScreen(
+                state = PreviewData.homeState,
+                onSongMore = { moreSong = it },
+            )
+        }
+
+        compose.onNodeWithTag("home-feed")
+            .performScrollToNode(hasTestTag("song-tile-more-${recommended.first().id}"))
+        compose.onNodeWithTag("song-tile-more-${recommended.first().id}").performClick()
+
+        compose.runOnIdle {
+            assertEquals(recommended.first().id, moreSong?.id)
+        }
+    }
+
+    @Test
+    fun playlistSongRowMoreReportsTheSong() {
+        var moreSong: Song? = null
+        setScreen {
+            PlaylistScreen(
+                state = PreviewData.playlistState,
+                onSongMore = { moreSong = it },
+            )
+        }
+
+        compose.onNodeWithTag("playlist-list").performScrollToNode(hasTestTag("playlist-song-0"))
+        compose.onAllNodesWithTag("song-more").onFirst().performClick()
+
+        compose.runOnIdle {
+            assertEquals(PreviewData.playlistState.songs.first().id, moreSong?.id)
+        }
     }
 }

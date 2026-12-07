@@ -22,6 +22,7 @@ import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.screens.home.DailySongsScreen
 import dev.nocturn.app.ui.screens.home.HomeScreen
 import dev.nocturn.app.ui.screens.library.LibraryScreen
+import dev.nocturn.app.ui.screens.library.DownloadsScreen
 import dev.nocturn.app.ui.screens.library.LikedSongsScreen
 import dev.nocturn.app.ui.screens.library.RecentSongsScreen
 import dev.nocturn.app.ui.screens.library.LoginSheetContent
@@ -89,6 +90,8 @@ class ScreenshotGalleryTest {
                             GalleryTarget.LikedSongs -> LikedSongsScreen(state = PreviewData.likedSongsState)
                             GalleryTarget.RecentSongs -> RecentSongsScreen(state = PreviewData.libraryLoggedIn)
                             GalleryTarget.DailySongs -> DailySongsScreen(state = PreviewData.homeState)
+                            GalleryTarget.Downloads -> DownloadsScreen(entries = PreviewData.downloadEntries)
+                            GalleryTarget.DownloadsEmpty -> DownloadsScreen(entries = emptyList())
                             GalleryTarget.PlayerCover -> PlayerScreen(state = PreviewData.playerState)
                             GalleryTarget.PlayerLyrics -> PlayerScreen(
                                 state = PreviewData.playerState.copy(positionMs = 46_000),
@@ -152,6 +155,8 @@ class ScreenshotGalleryTest {
         LikedSongs("liked-songs-light", false),
         RecentSongs("recent-songs-light", false),
         DailySongs("daily-songs-light", false),
+        Downloads("downloads-light", false),
+        DownloadsEmpty("downloads-empty-dark", true),
         PlayerCover("player-cover-dark", true),
         PlayerLyrics("player-lyrics-dark", true),
         LoginQr("login-qr-light", false),

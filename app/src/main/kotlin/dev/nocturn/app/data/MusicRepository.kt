@@ -10,6 +10,7 @@ import dev.nocturn.app.data.model.FreeListenRights
 import dev.nocturn.app.data.model.HomeFeed
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.PlaylistDetail
+import dev.nocturn.app.data.model.PlaylistEditResult
 import dev.nocturn.app.data.model.PlaylistSongsPage
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.QrChallenge
@@ -129,6 +130,13 @@ interface MusicRepository {
     suspend fun recentSongs(): List<Song>
 
     suspend fun setPlaylistSubscribed(playlistId: Long, subscribed: Boolean): Boolean
+
+    /**
+     * Adds [songIds] to an account playlist through the single-submission `playlist/tracks`
+     * adapter. Business codes are preserved (512 = tracks already present or unavailable).
+     */
+    suspend fun addToPlaylist(playlistId: Long, songIds: List<Long>): PlaylistEditResult =
+        PlaylistEditResult(success = false, code = -1)
 
     /** Queries remaining free listening time and today's claim status. */
     suspend fun getFreeListenRights(): FreeListenRights = FreeListenRights()

@@ -93,6 +93,7 @@ fun AlbumScreen(
     onPlayAll: (List<Song>) -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
     onLikeClick: (Song) -> Unit = {},
+    onSongMore: (Song) -> Unit = {},
     onArtistClick: (Long) -> Unit = {},
 ) {
     val detail = state.detail
@@ -173,6 +174,7 @@ fun AlbumScreen(
                             state = state,
                             onSongClick = onSongClick,
                             onLikeClick = onLikeClick,
+                            onSongMore = onSongMore,
                             modifier = Modifier.weight(1f),
                         )
                         if (pair.size > 1) {
@@ -185,6 +187,7 @@ fun AlbumScreen(
                                 state = state,
                                 onSongClick = onSongClick,
                                 onLikeClick = onLikeClick,
+                                onSongMore = onSongMore,
                                 modifier = Modifier.weight(1f),
                             )
                         } else {
@@ -204,6 +207,7 @@ fun AlbumScreen(
                         state = state,
                         onSongClick = onSongClick,
                         onLikeClick = onLikeClick,
+                        onSongMore = onSongMore,
                     )
                 }
             }
@@ -219,6 +223,7 @@ private fun AlbumSongRow(
     state: AlbumUiState,
     onSongClick: (Song, List<Song>) -> Unit,
     onLikeClick: (Song) -> Unit,
+    onSongMore: (Song) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SongRow(
@@ -231,6 +236,7 @@ private fun AlbumSongRow(
         isPlaying = state.nowPlayingSongId == song.id,
         isLiked = song.id in state.likedSongIds,
         onLikeClick = { onLikeClick(song) },
+        onMoreClick = { onSongMore(song) },
     )
 }
 
@@ -490,6 +496,7 @@ fun ArtistScreen(
     onBack: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
     onLikeClick: (Song) -> Unit = {},
+    onSongMore: (Song) -> Unit = {},
     onAlbumClick: (Long) -> Unit = {},
     onPlayAll: (List<Song>) -> Unit = {},
 ) {
@@ -597,6 +604,7 @@ fun ArtistScreen(
                             isPlaying = state.nowPlayingSongId == song0.id,
                             isLiked = song0.id in state.likedSongIds,
                             onLikeClick = { onLikeClick(song0) },
+                            onMoreClick = { onSongMore(song0) },
                         )
                         if (pair.size > 1) {
                             val song1 = pair[1]
@@ -612,6 +620,7 @@ fun ArtistScreen(
                                 isPlaying = state.nowPlayingSongId == song1.id,
                                 isLiked = song1.id in state.likedSongIds,
                                 onLikeClick = { onLikeClick(song1) },
+                                onMoreClick = { onSongMore(song1) },
                             )
                         } else {
                             Spacer(Modifier.weight(1f))
@@ -633,6 +642,7 @@ fun ArtistScreen(
                         isPlaying = state.nowPlayingSongId == song.id,
                         isLiked = song.id in state.likedSongIds,
                         onLikeClick = { onLikeClick(song) },
+                        onMoreClick = { onSongMore(song) },
                     )
                 }
             }

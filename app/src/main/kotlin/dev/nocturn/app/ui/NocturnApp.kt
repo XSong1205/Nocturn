@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.dropUnlessResumed
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import dev.nocturn.app.NocturnViewModel
+import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.ui.adaptive.LocalAppPlatform
 import dev.nocturn.app.ui.adaptive.LocalDesktopUiEnabled
 import dev.nocturn.app.ui.adaptive.LocalWindowWidthClass
@@ -91,16 +92,19 @@ import dev.nocturn.app.ui.components.LocalBottomChromePadding
 import dev.nocturn.app.ui.components.LocalHapticsEnabled
 import dev.nocturn.app.ui.components.LocalShellBackdrop
 import dev.nocturn.app.ui.components.NocturnSnackbarHost
+import dev.nocturn.app.ui.components.SongActionsSheet
 import dev.nocturn.app.ui.components.blurAvailable
 import dev.nocturn.app.ui.components.glass
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.screens.home.DailySongsScreen
 import dev.nocturn.app.ui.screens.home.HomeScreen
 import dev.nocturn.app.ui.screens.library.LibraryScreen
+import dev.nocturn.app.ui.screens.library.DownloadsScreen
 import dev.nocturn.app.ui.screens.library.RecentSongsScreen
 import dev.nocturn.app.ui.screens.library.LikedSongsScreen
 import dev.nocturn.app.ui.screens.library.LoginSheet
 import dev.nocturn.app.ui.screens.player.MiniPlayer
+import dev.nocturn.app.ui.screens.player.PlayerMoreSheet
 import dev.nocturn.app.ui.screens.player.PlayerScreen
 import dev.nocturn.app.ui.components.rememberPlayerArtworkSeed
 import dev.nocturn.app.ui.screens.player.PlayerSheetDrag
@@ -247,6 +251,7 @@ fun NocturnApp(model: NocturnViewModel) {
                                             state = playerState.value,
                                             onDismiss = { desktopQueueOpen = false },
                                             onSongClick = model::playQueueIndex,
+                                            onSongMore = model::openSongActions,
                                         )
                                     }
                                 }
@@ -362,6 +367,8 @@ fun NocturnApp(model: NocturnViewModel) {
                             onCycleRepeat = model::cycleRepeatMode,
                             onCyclePlaybackMode = model::cyclePlaybackMode,
                             onQueueSongClick = model::playQueueIndex,
+                            onOpenMore = model::openPlayerMore,
+                            onSongMore = model::openSongActions,
                             sheetDrag = playerSheet,
                             artworkSeed = artworkSeed.value,
                             artworkColorEngine = library.colorEngine,
@@ -412,6 +419,62 @@ fun NocturnApp(model: NocturnViewModel) {
                     onClaim = model::claimFreeListen,
                     onDismiss = model::closeFreeListenDialog,
                 )
+
+                // Sheets are hosted once by the shell: any track row and the now-playing menu share
+                // the same song action surface, so they can never stack or drift apart.
+                val songActionsState by model.songActions.collectAsStateWithLifecycle()
+                val showPlayerMore by model.showPlayerMore.collectAsStateWithLifecycle()
+                val playerMoreMessage by model.playerMoreMessage.collectAsStateWithLifecycle()
+                val openArtistFromSheet: (Long) -> Unit = { artistId ->
+                    model.closeSongActions()
+                    model.closePlayerMore()
+                    model.collapsePlayer()
+                    model.openArtist(artistId)
+                }
+                val openAlbumFromSheet: (Long) -> Unit = { albumId ->
+                    model.closeSongActions()
+                    model.closePlayerMore()
+                    model.collapsePlayer()
+                    model.openAlbum(albumId)
+                }
+                if (songActionsState.visible) {
+                    SongActionsSheet(
+                        state = songActionsState,
+                        onDismiss = model::closeSongActions,
+                        onToggleLike = model::toggleLike,
+                        onRetryPlaylists = model::retrySongActionPlaylists,
+                        onAddToPlaylist = model::addSongToPlaylist,
+                        onDownload = model::downloadSong,
+                        onCancelDownload = { song -> model.cancelDownload(song.id) },
+                        onRemoveDownload = { song -> model.removeDownload(song.id) },
+                        onOpenArtist = openArtistFromSheet,
+                        onOpenAlbum = openAlbumFromSheet,
+                        onLoginRequested = model::requestLoginFromSheet,
+                    )
+                }
+                if (showPlayerMore && playerState.value.song != null) {
+                    PlayerMoreSheet(
+                        state = playerState.value,
+                        songActions = songActionsState,
+                        message = playerMoreMessage,
+                        onDismiss = model::closePlayerMore,
+                        onSetQuality = model::setPlaybackQuality,
+                        onSetSpeed = model::setPlaybackSpeed,
+                        onStartSleepTimer = model::startSleepTimer,
+                        onStartSleepTimerEndOfTrack = model::startSleepTimerEndOfTrack,
+                        onCancelSleepTimer = model::cancelSleepTimer,
+                        onOpenMiPlay = model::openMiPlayPicker,
+                        onToggleLike = model::toggleLike,
+                        onRetryPlaylists = model::retrySongActionPlaylists,
+                        onAddToPlaylist = model::addSongToPlaylist,
+                        onDownload = model::downloadSong,
+                        onCancelDownload = { song -> model.cancelDownload(song.id) },
+                        onRemoveDownload = { song -> model.removeDownload(song.id) },
+                        onOpenArtist = openArtistFromSheet,
+                        onOpenAlbum = openAlbumFromSheet,
+                        onLoginRequested = model::requestLoginFromSheet,
+                    )
+                }
             }
         }
     }
@@ -508,6 +571,7 @@ private fun ScreenContent(
         Screen.RecentSongs -> RecentSongsRoute(model)
         Screen.LikedSongs -> LikedSongsRoute(model)
         Screen.DailySongs -> DailySongsRoute(model)
+        Screen.Downloads -> DownloadsRoute(model)
         Screen.Settings -> SettingsRoute(model)
         Screen.SettingsPlayback -> SettingsPlaybackRoute(model)
         Screen.SettingsAppearance -> SettingsAppearanceRoute(model)
@@ -531,6 +595,7 @@ private fun HomeRoute(model: NocturnViewModel) {
         onSongClick = { song, songs ->
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
+        onSongMore = model::openSongActions,
         onOpenDaily = dropUnlessResumed { model.openDailySongs() },
         onPlayAllDaily = { model.playAll(home.dailySongs) },
         onPlayPlaylist = { model.playPlaylist(it) },
@@ -561,6 +626,7 @@ private fun SearchRoute(model: NocturnViewModel) {
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
         onLikeClick = model::toggleLike,
+        onSongMore = model::openSongActions,
         onPlaylistClick = rememberResumedNavigation(model::openPlaylist),
         onAlbumClick = rememberResumedNavigation(model::openAlbum),
         onArtistClick = rememberResumedNavigation(model::openArtist),
@@ -574,6 +640,7 @@ private fun SearchRoute(model: NocturnViewModel) {
 @Composable
 private fun LibraryRoute(model: NocturnViewModel) {
     val library by model.library.collectAsStateWithLifecycle()
+    val downloads by model.downloads.collectAsStateWithLifecycle()
     val reselectFlow = remember(model) {
         model.tabReselectEvents.filter { it == AppTab.Library }.map { }
     }
@@ -594,6 +661,8 @@ private fun LibraryRoute(model: NocturnViewModel) {
         onPlaylistClick = rememberResumedNavigation(model::openPlaylist),
         onHeartbeatClick = model::startHeartbeatMode,
         onRecentSongsClick = dropUnlessResumed { model.openRecentSongs() },
+        onDownloadsClick = dropUnlessResumed { model.openDownloads() },
+        downloadCount = downloads.count { it.isPlayable },
         onSettingsClick = dropUnlessResumed { model.openSettings() },
         onRetry = model::refreshLibrary,
         reselectFlow = reselectFlow,
@@ -691,6 +760,7 @@ private fun PlaylistRoute(id: Long, model: NocturnViewModel) {
         onPlayAll = { model.playPlaylist(id) },
         onSongClick = { song, _ -> model.playPlaylist(id, song.id) },
         onLikeClick = model::toggleLike,
+        onSongMore = model::openSongActions,
         onLoadMore = { model.loadMorePlaylist(id) },
         onRetry = { model.loadPlaylist(id) },
         onSubscribeToggle = { model.togglePlaylistSubscription(id) },
@@ -727,6 +797,7 @@ private fun AlbumRoute(id: Long, model: NocturnViewModel) {
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
         onLikeClick = model::toggleLike,
+        onSongMore = model::openSongActions,
         onArtistClick = rememberResumedNavigation(model::openArtist),
     )
 }
@@ -742,6 +813,7 @@ private fun ArtistRoute(id: Long, model: NocturnViewModel) {
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
         onLikeClick = model::toggleLike,
+        onSongMore = model::openSongActions,
         onAlbumClick = rememberResumedNavigation(model::openAlbum),
         onPlayAll = model::playAll,
     )
@@ -758,6 +830,7 @@ private fun RecentSongsRoute(model: NocturnViewModel) {
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
         onLikeClick = model::toggleLike,
+        onSongMore = model::openSongActions,
     )
 }
 
@@ -772,6 +845,7 @@ private fun LikedSongsRoute(model: NocturnViewModel) {
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
         onLikeClick = model::toggleLike,
+        onSongMore = model::openSongActions,
     )
 }
 
@@ -786,6 +860,25 @@ private fun DailySongsRoute(model: NocturnViewModel) {
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
         onLikeClick = model::toggleLike,
+        onSongMore = model::openSongActions,
+    )
+}
+
+/** Offline downloads: completed tracks play from disk, active rows can be cancelled. */
+@Composable
+private fun DownloadsRoute(model: NocturnViewModel) {
+    val entries by model.downloads.collectAsStateWithLifecycle()
+    val player by model.player.collectAsStateWithLifecycle()
+    val completedSongs = remember(entries) { entries.filter { it.isPlayable }.map { entry -> entry.song } }
+    DownloadsScreen(
+        entries = entries,
+        nowPlayingSongId = player.song?.id,
+        onBack = { model.back() },
+        onPlayAll = { model.playDownloadedSongs(completedSongs) },
+        onSongClick = { song -> model.playDownloadedSongs(completedSongs, song.id) },
+        onDeleteClick = { song -> model.removeDownload(song.id) },
+        onCancelClick = { song -> model.cancelDownload(song.id) },
+        onRetryClick = { song -> model.downloadSong(song) },
     )
 }
 

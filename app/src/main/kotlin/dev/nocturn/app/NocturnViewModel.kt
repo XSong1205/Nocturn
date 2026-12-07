@@ -1,12 +1,14 @@
 package dev.nocturn.app
 
 import android.app.Application
+import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.nocturn.app.data.MusicRepository
 import dev.nocturn.app.data.MusicRepositoryException
 import dev.nocturn.app.data.SettingsStore
+import dev.nocturn.app.data.download.DownloadEntry
 import dev.nocturn.app.data.rankedStreams
 import dev.nocturn.app.data.model.DecoderPreference
 import dev.nocturn.app.data.model.StreamingNetwork
@@ -31,6 +33,7 @@ import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.data.model.displayName
 import dev.nocturn.app.data.model.isDynamic
+import dev.nocturn.app.playback.MiPlayController
 import dev.nocturn.app.playback.PlayableSong
 import dev.nocturn.app.playback.PlaybackEngine
 import dev.nocturn.app.playback.PlaybackSnapshot
@@ -54,6 +57,7 @@ import dev.nocturn.app.ui.state.Screen
 import dev.nocturn.app.ui.state.SearchTab
 import dev.nocturn.app.ui.state.SearchUiState
 import dev.nocturn.app.ui.state.SettingsUiState
+import dev.nocturn.app.ui.state.SongActionsUiState
 import java.io.File
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +76,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * One application-scoped view model drives the whole shell: navigation, screen states, account
@@ -148,11 +153,32 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private val mutableLikedSongs = MutableStateFlow(LikedSongsUiState())
     val likedSongs: StateFlow<LikedSongsUiState> = mutableLikedSongs.asStateFlow()
 
-    private val mutablePlayer = MutableStateFlow(PlayerUiState())
+    private val mutablePlayer = MutableStateFlow(
+        PlayerUiState(
+            playbackSpeed = settings.playbackSpeed,
+            qualityOverride = container.qualityProfile.override,
+            miPlaySupported = container.miPlay.supported,
+        ),
+    )
     val player: StateFlow<PlayerUiState> = mutablePlayer.asStateFlow()
 
     private val mutableMiniPlayer = MutableStateFlow(MiniPlayerUiState())
     val miniPlayer: StateFlow<MiniPlayerUiState> = mutableMiniPlayer.asStateFlow()
+
+    /** Song "更多" sheet state shared by every track row and the now-playing menu. */
+    private val mutableSongActions = MutableStateFlow(SongActionsUiState())
+    val songActions: StateFlow<SongActionsUiState> = mutableSongActions.asStateFlow()
+
+    /** Whether the now-playing "更多" sheet is presented by the shell. */
+    private val mutableShowPlayerMore = MutableStateFlow(false)
+    val showPlayerMore: StateFlow<Boolean> = mutableShowPlayerMore.asStateFlow()
+
+    /** Inline feedback for the now-playing sheet (its dialog window covers the shell snackbar). */
+    private val mutablePlayerMoreMessage = MutableStateFlow<String?>(null)
+    val playerMoreMessage: StateFlow<String?> = mutablePlayerMoreMessage.asStateFlow()
+
+    /** Offline download entries (in-flight first is computed by the downloads screen). */
+    val downloads: StateFlow<List<DownloadEntry>> = container.downloads.entries
 
     private val mutableMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = mutableMessages.asSharedFlow()
@@ -173,6 +199,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     val showFreeListenDialog: StateFlow<Boolean> = mutableShowFreeListenDialog.asStateFlow()
 
     private var freeListenMonitorJob: Job? = null
+
+    /** Cached account playlists for the "添加到歌单" picker; invalidated on logout. */
+    private var cachedPlaylists: List<PlaylistSummary>? = null
 
     private var queue: List<Song> = emptyList()
     private data class QueuePlaylist(val id: Long, val nextOffset: Int?)
@@ -214,6 +243,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     init {
         observeFavoriteState()
         observePlayback()
+        observeMiPlay()
+        observeDownloads()
+        observeSleepTimer()
         loadHome()
         refreshLibrary()
         loadSearchLanding()
@@ -351,6 +383,14 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         mutableNavigation.update {
             if (it.stack.lastOrNull() == Screen.DailySongs) it
             else it.copy(stack = it.stack + Screen.DailySongs)
+        }
+    }
+
+    /** Opens the offline downloads page; entries are already live from [DownloadManager]. */
+    fun openDownloads() {
+        mutableNavigation.update {
+            if (it.stack.lastOrNull() == Screen.Downloads) it
+            else it.copy(stack = it.stack + Screen.Downloads)
         }
     }
 
@@ -1125,6 +1165,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             }
             mutableHome.update { it.copy(isLoggedIn = false, dailySongs = emptyList()) }
             applyLikedState()
+            cachedPlaylists = null
+            mutableSongActions.update {
+                if (it.visible) it.copy(loggedIn = false, playlists = emptyList(), playlistsError = null) else it
+            }
             loadHome(refresh = true)
             loadSearchLanding()
             notify("已退出登录")
@@ -1241,6 +1285,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun playPlaylist(playlistId: Long, startSongId: Long? = null) {
+        cancelEndOfTrackSleepTimer()
         requestPlayback(playlistId) {
             val cached = playlistStates[playlistId]?.takeIf { it.detail != null }
             var songs = cached?.songs.orEmpty()
@@ -1359,6 +1404,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun playSongs(songs: List<Song>, startIndex: Int) {
         if (songs.isEmpty()) return
+        cancelHeartbeatPreparation()
+        queueRestoreRequest?.cancel()
+        cancelEndOfTrackSleepTimer()
         startPlayback(songs, startIndex.coerceIn(0, songs.lastIndex))
     }
 
@@ -1367,6 +1415,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         val target = index.coerceIn(0, queue.lastIndex)
         cancelHeartbeatPreparation()
         queueRestoreRequest?.cancel()
+        cancelEndOfTrackSleepTimer()
         if (engine.playQueueItem(queue[target].id)) {
             if (playbackRequest !== installedQueueRequest) {
                 playbackRequest?.cancel()
@@ -1381,18 +1430,56 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun playAll(songs: List<Song>) = playSongs(songs, 0)
 
+    /**
+     * Resolves every queue entry to a playable source. Offline downloads win over the network so
+     * downloaded tracks keep playing without a connection; the remaining entries are ranked through
+     * the session quality ladder. The resolved label is cached so the UI can show the quality before
+     * the player opens the URL.
+     */
     private suspend fun resolvePlayableSongs(songs: List<Song>): List<PlayableSong> {
-        val order = settings.qualityOrder(settings.activeStreamingNetwork())
+        val localPaths = songs.mapNotNull { song ->
+            container.downloads.localPath(song.id)?.let { path -> song.id to path }
+        }.toMap()
+        val remoteSongs = songs.filter { it.id !in localPaths }
+        val order = container.qualityProfile.order()
         val immerseType = settings.immerseType
         val unblock = settings.unblockEnabled
         val requestedAtMs = SystemClock.elapsedRealtime()
-        val streams = repository.rankedStreams(songs.map { it.id }, order, immerseType, unblock)
+        val streams = if (remoteSongs.isEmpty()) {
+            emptyMap()
+        } else {
+            repository.rankedStreams(remoteSongs.map { it.id }, order, immerseType, unblock)
+        }
+        // A new resolution invalidates the previously opened rendition for the same song id.
+        songs.forEach { song -> container.openedStreams.remove(song.id) }
+        songs.forEach { song ->
+            val local = localPaths[song.id]
+            val stream = streams[song.id]
+            val label = when {
+                local != null -> "已下载"
+                stream != null -> (stream.reportedQuality ?: stream.requestedQuality).displayName()
+                else -> "音质未知"
+            }
+            container.streamLabels.put(song.id, label)
+        }
         return songs.mapNotNull { song ->
-            val stream = streams[song.id] ?: return@mapNotNull null
-            PlayableSong.from(song, stream.url).copy(
-                streamRequest = StreamRequest(song.id, stream.reportedQuality ?: stream.requestedQuality,
-                    immerseType, unblock, requestedAtMs, order, stream.reportedQuality),
-            )
+            val local = localPaths[song.id]
+            if (local != null) {
+                PlayableSong.from(song, Uri.fromFile(File(local)).toString())
+            } else {
+                val stream = streams[song.id] ?: return@mapNotNull null
+                PlayableSong.from(song, stream.url).copy(
+                    streamRequest = StreamRequest(
+                        song.id,
+                        stream.reportedQuality ?: stream.requestedQuality,
+                        immerseType,
+                        unblock,
+                        requestedAtMs,
+                        order,
+                        stream.reportedQuality,
+                    ),
+                )
+            }
         }
     }
 
@@ -1469,7 +1556,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 queue = songs,
                 currentIndex = queueIndex,
                 liked = song.id in likedSongIds,
-                qualityLabel = playable.first().streamRequest?.reportedQuality?.displayName() ?: "音质未知",
+                qualityLabel = playable.first().streamRequest?.reportedQuality?.displayName()
+                    ?: container.streamLabels.get(song.id) ?: "音质未知",
                 playbackMode = currentPlaybackMode,
             )
         }
@@ -1515,10 +1603,12 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun next() {
+        cancelEndOfTrackSleepTimer()
         engine.next()
     }
 
     fun previous() {
+        cancelEndOfTrackSleepTimer()
         engine.previous()
     }
 
@@ -1711,6 +1801,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
      * Starts heartbeat mode seeded from a specific playlist (e.g. "我喜欢的音乐").
      */
     fun startHeartbeatMode(playlist: PlaylistSummary? = null) {
+        cancelEndOfTrackSleepTimer()
         val targetPlaylist = playlist ?: mutableLibrary.value.playlists.firstOrNull {
             it.specialType == 5 || it.name.contains("喜欢")
         }
@@ -1794,6 +1885,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         }
                     }
                 }
+                // Keep the "更多" sheet heart in sync; id/count bookkeeping flows from the store.
+                mutableSongActions.update { state ->
+                    if (state.song?.id == song.id) state.copy(liked = liked) else state
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1804,6 +1899,274 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleLikeCurrent() {
         mutablePlayer.value.song?.let { toggleLike(it) }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Song "更多" sheet
+    // ---------------------------------------------------------------------------------------
+
+    /** Opens the shared song actions sheet for [song] and lazily fills account playlists. */
+    fun openSongActions(song: Song) {
+        mutableSongActions.value = SongActionsUiState(
+            visible = true,
+            song = song,
+            liked = song.id in likedSongIds,
+            loggedIn = repository.isLoggedIn(),
+            download = container.downloads.find(song.id),
+            playlists = cachedPlaylists.orEmpty(),
+        )
+        loadSongActionPlaylists()
+    }
+
+    fun closeSongActions() {
+        mutableSongActions.update { it.copy(visible = false, actionMessage = null) }
+    }
+
+    /** Reuses the sheet's song metadata for the now-playing menu without presenting the sheet. */
+    private fun prepareSongActionsFor(song: Song) {
+        mutableSongActions.value = SongActionsUiState(
+            visible = false,
+            song = song,
+            liked = song.id in likedSongIds,
+            loggedIn = repository.isLoggedIn(),
+            download = container.downloads.find(song.id),
+            playlists = cachedPlaylists.orEmpty(),
+        )
+        loadSongActionPlaylists()
+    }
+
+    fun retrySongActionPlaylists() {
+        cachedPlaylists = null
+        loadSongActionPlaylists()
+    }
+
+    private fun loadSongActionPlaylists() {
+        val state = mutableSongActions.value
+        if (!state.loggedIn) return
+        cachedPlaylists?.let { playlists ->
+            if (state.playlists != playlists) {
+                mutableSongActions.update { it.copy(playlists = playlists, playlistsLoading = false) }
+            }
+            return
+        }
+        if (state.playlistsLoading) return
+        mutableSongActions.update { it.copy(playlistsLoading = true, playlistsError = null) }
+        viewModelScope.launch {
+            try {
+                val playlists = repository.userPlaylists()
+                cachedPlaylists = playlists
+                mutableSongActions.update {
+                    it.copy(playlists = playlists, playlistsLoading = false, playlistsError = null)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableSongActions.update {
+                    it.copy(playlistsLoading = false, playlistsError = error.userMessage())
+                }
+            }
+        }
+    }
+
+    fun toggleSongActionsLike() {
+        mutableSongActions.value.song?.let { toggleLike(it) }
+    }
+
+    /** Adds the sheet's song to [playlistId] through the single-submission playlist adapter. */
+    fun addSongToPlaylist(song: Song, playlistId: Long) {
+        if (!repository.isLoggedIn()) {
+            notify("登录后即可添加到歌单")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val result = repository.addToPlaylist(playlistId, listOf(song.id))
+                notify(result.userMessage())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                notify("添加失败：${error.userMessage()}")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Downloads
+    // ---------------------------------------------------------------------------------------
+
+    fun downloadSong(song: Song) {
+        val existing = container.downloads.find(song.id)
+        if (existing?.isActive == true || existing?.isPlayable == true) return
+        container.downloads.enqueue(song)
+        notify("已加入下载队列")
+    }
+
+    fun cancelDownload(songId: Long) {
+        container.downloads.cancel(songId)
+        notify("已取消下载")
+    }
+
+    fun removeDownload(songId: Long) {
+        container.downloads.remove(songId)
+        notify("已删除本地下载")
+    }
+
+    fun playDownloadedSongs(songs: List<Song>, startSongId: Long? = null) {
+        if (songs.isEmpty()) {
+            notify("还没有下载完成的歌曲")
+            return
+        }
+        val index = songs.indexOfFirst { it.id == startSongId }.coerceAtLeast(0)
+        playSongs(songs, index)
+    }
+
+    private fun observeDownloads() {
+        viewModelScope.launch {
+            container.downloads.entries.collect { entries ->
+                mutableSongActions.update { state ->
+                    val song = state.song ?: return@update state
+                    state.copy(download = entries.firstOrNull { it.songId == song.id })
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Now Playing "更多": quality, speed, sleep timer and MiPlay
+    // ---------------------------------------------------------------------------------------
+
+    fun openPlayerMore() {
+        mutablePlayerMoreMessage.value = null
+        mutableShowPlayerMore.value = true
+        mutablePlayer.value.song?.let { prepareSongActionsFor(it) }
+    }
+
+    fun closePlayerMore() {
+        mutableShowPlayerMore.value = false
+        mutablePlayerMoreMessage.value = null
+    }
+
+    /** Opens the login sheet from a "song 更多" surface that needs an account. */
+    fun requestLoginFromSheet() {
+        closeSongActions()
+        closePlayerMore()
+        startLogin()
+    }
+
+    /**
+     * Switches the stream quality for this session. The current queue is re-resolved from scratch
+     * and playback resumes at the live position, so the new rendition really starts playing instead
+     * of only changing the label.
+     */
+    fun setPlaybackQuality(quality: AudioQuality?) {
+        if (container.qualityProfile.override == quality) return
+        container.qualityProfile.override = quality
+        mutablePlayer.update { it.copy(qualityOverride = quality) }
+        val snapshot = engine.snapshot.value
+        val currentSongId = snapshot.currentSongId
+        if (currentSongId == null || queue.isEmpty()) {
+            notify(if (quality == null) "已改为跟随网络设置" else "音质已切换为${quality.displayName()}")
+            return
+        }
+        notify(if (quality == null) "已改为跟随网络设置" else "已切换音质：${quality.displayName()}")
+        restartQueueWithCurrentQuality(snapshot.currentSongId)
+    }
+
+    private fun restartQueueWithCurrentQuality(startSongId: Long?) {
+        if (startSongId == null || queue.isEmpty()) return
+        val fallbackIndex = queue.indexOfFirst { it.id == startSongId }.coerceAtLeast(0)
+        playbackRequest?.cancel()
+        playbackRequest = viewModelScope.launch {
+            mutablePlayer.update { it.copy(buffering = true, error = null) }
+            mutableMiniPlayer.update { it.copy(buffering = true) }
+            try {
+                if (!connectEngine()) {
+                    notify("播放服务未就绪，稍后再切换音质")
+                    mutablePlayer.update { it.copy(buffering = false) }
+                    return@launch
+                }
+                val playable = resolvePlayableSongs(queue)
+                if (playable.isEmpty()) {
+                    // Keep the previous rendition audible instead of tearing playback down.
+                    notify("暂时没有可用音源，已继续使用当前音质")
+                    mutablePlayer.update { it.copy(buffering = false) }
+                    return@launch
+                }
+                // The old rendition kept playing during resolution: restart from the live state.
+                val live = engine.snapshot.value
+                val liveSongId = live.currentSongId
+                if (liveSongId != null && liveSongId != startSongId) {
+                    // The listener moved on while resolving; the new track already resolves with the
+                    // updated profile, so only refresh its label and leave playback alone.
+                    mutablePlayer.update {
+                        it.copy(
+                            buffering = live.buffering,
+                            qualityLabel = container.streamLabels.get(liveSongId) ?: it.qualityLabel,
+                        )
+                    }
+                    return@launch
+                }
+                val engineIndex = playable.indexOfFirst { it.id == startSongId }
+                    .takeIf { it >= 0 } ?: fallbackIndex
+                engine.setQueue(playable, engineIndex.coerceIn(0, playable.lastIndex))
+                engine.seekTo(live.positionMs)
+                if (live.playing) engine.play() else engine.pause()
+                mutablePlayer.update {
+                    it.copy(
+                        qualityLabel = container.streamLabels.get(startSongId) ?: it.qualityLabel,
+                        buffering = true,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                notify("切换音质失败：${error.userMessage()}")
+                mutablePlayer.update { it.copy(buffering = false) }
+            }
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(SettingsStore.MIN_PLAYBACK_SPEED, SettingsStore.MAX_PLAYBACK_SPEED)
+        settings.playbackSpeed = clamped
+        engine.setPlaybackSpeed(clamped)
+        mutablePlayer.update { it.copy(playbackSpeed = clamped) }
+    }
+
+    /** Arms a countdown sleep timer; playback pauses when it elapses. */
+    fun startSleepTimer(minutes: Int) {
+        val safeMinutes = minutes.coerceIn(1, 24 * 60)
+        container.sleepTimer.start(safeMinutes)
+        notify("${safeMinutes} 分钟后暂停播放")
+    }
+
+    /** Arms the sleep timer to pause after the current track finishes. */
+    fun startSleepTimerEndOfTrack() {
+        container.sleepTimer.startEndOfTrack()
+        notify("将在当前歌曲播完后暂停")
+    }
+
+    fun cancelSleepTimer() {
+        if (container.sleepTimer.cancel()) notify("已关闭定时播放")
+    }
+
+    /** Opens the Xiaomi MiPlay device picker when the ROM exposes it, with plain-language fallbacks. */
+    fun openMiPlayPicker() {
+        val message = when (container.miPlay.openRoutePicker()) {
+            MiPlayController.Result.Opened -> "已打开小米妙播设备选择"
+            MiPlayController.Result.PermissionDenied -> "小米妙播无权限，请在系统设置中允许本应用"
+            MiPlayController.Result.Unsupported -> "当前设备或系统不支持小米妙播，可在系统控制中心尝试投射"
+            MiPlayController.Result.NoSdk -> "系统未提供妙播选择器，请在控制中心使用小米妙播"
+        }
+        notify(message)
+    }
+
+    private fun observeMiPlay() {
+        viewModelScope.launch {
+            container.miPlay.casting.collect { casting ->
+                mutablePlayer.update { it.copy(miPlayCasting = casting) }
+            }
+        }
     }
 
     private fun observePlayback() {
@@ -1842,10 +2205,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 currentIndex = queue.indexOfFirst { item -> item.id == song?.id }
                     .takeIf { index -> index >= 0 } ?: it.currentIndex,
                 liked = song?.id?.let { id -> id in likedSongIds } ?: it.liked,
-                qualityLabel = snapshot.currentSongId?.let(container.openedStreams::get)?.let { stream ->
-                    stream.reportedQuality?.displayName() ?: "音质未知"
-                }
-                    ?: if (songChanged) "音质未知" else it.qualityLabel,
+                qualityLabel = snapshot.currentSongId?.let { id ->
+                    container.openedStreams.get(id)?.reportedQuality?.displayName()
+                        ?: container.streamLabels.get(id)
+                } ?: if (songChanged) "音质未知" else it.qualityLabel,
                 error = snapshot.error,
             )
         }
@@ -1863,11 +2226,39 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
         applyNowPlaying(song?.id)
         updatePlaybackTracking(song, snapshot, songChanged, playingChanged)
+        if (song == null && mutableShowPlayerMore.value) {
+            // The player-more sheet has nothing to act on once the queue is gone.
+            mutableShowPlayerMore.value = false
+        } else if (songChanged && mutableShowPlayerMore.value) {
+            // Keep the sheet's song actions pinned to the track that is actually playing.
+            prepareSongActionsFor(song!!)
+        }
         if (song != null && (songChanged || currentLyricsSongId != song.id)) {
             rememberPlayed(song)
             loadLyrics(song)
         } else if (song == null) {
             currentLyricsSongId = null
+        }
+    }
+
+    /** Mirrors the process-scoped sleep timer into the player state shown by the sheets. */
+    private fun observeSleepTimer() {
+        viewModelScope.launch {
+            container.sleepTimer.state.collect { state ->
+                mutablePlayer.update {
+                    it.copy(
+                        sleepTimerRemainingMs = state.remainingMs,
+                        sleepTimerEndOfTrack = state.endOfTrack,
+                    )
+                }
+            }
+        }
+    }
+
+    /** A deliberate track change replaces the armed track, so the end-of-track timer is dropped. */
+    private fun cancelEndOfTrackSleepTimer() {
+        if (container.sleepTimer.onDeliberateTrackChange()) {
+            notify("已取消「播完当前歌曲后暂停」")
         }
     }
 
@@ -1914,7 +2305,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             if (wasPlaying && !snapshot.buffering && lastSnapshotNanos > 0L) {
                 val deltaMs = (now - lastSnapshotNanos) / 1_000_000L
                 if (deltaMs in 1..5000) {
-                    trackedPlayedMs += deltaMs
+                    // Track content time, not wall-clock time: 2× playback listens twice as fast.
+                    val speed = snapshot.playbackSpeed.takeIf { it.isFinite() && it > 0f } ?: 1f
+                    trackedPlayedMs += (deltaMs * speed).toLong()
                 }
             }
             lastSnapshotNanos = now
@@ -1973,8 +2366,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun connectEngine(): Boolean {
-        if (engine.snapshot.value.currentSongId != null) return true
-        return runCatching { engine.connect() }.isSuccess
+        val connected = if (engine.snapshot.value.currentSongId != null) {
+            true
+        } else {
+            runCatching { engine.connect() }.isSuccess
+        }
+        if (connected) engine.setPlaybackSpeed(settings.playbackSpeed)
+        return connected
     }
 
     private fun loadLyrics(song: Song) {
@@ -2059,6 +2457,14 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     private fun notify(message: String) {
         mutableMessages.tryEmit(message)
+        // ModalBottomSheet lives in its own dialog window above the shell snackbar host, so a sheet
+        // that triggers a mutation must surface the result inside itself or the action looks silent.
+        if (mutableSongActions.value.visible) {
+            mutableSongActions.update { it.copy(actionMessage = message) }
+        }
+        if (mutableShowPlayerMore.value) {
+            mutablePlayerMoreMessage.value = message
+        }
     }
 
     // ---------------------------------------------------------------------------------------

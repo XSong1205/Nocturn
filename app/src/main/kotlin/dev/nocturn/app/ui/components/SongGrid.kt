@@ -16,9 +16,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +39,8 @@ private val TileGap = 4.dp
 /**
  * Paged song grid: columns of [rows] compact tiles, each page narrower than the screen so the next
  * column peeks in and invites a swipe. Every page has the same height, so swiping onto a shorter
- * last page never moves the content below. Tapping a tile reports that song.
+ * last page never moves the content below. Tapping a tile reports that song; [onSongMore] adds a
+ * per-tile overflow action when provided.
  */
 @Composable
 fun SongGridPager(
@@ -46,6 +49,7 @@ fun SongGridPager(
     modifier: Modifier = Modifier,
     rows: Int = 3,
     nowPlayingSongId: Long? = null,
+    onSongMore: ((Song) -> Unit)? = null,
 ) {
     val pages = remember(songs, rows) { songs.chunked(rows) }
     val pagerState = rememberPagerState { pages.size }
@@ -80,6 +84,7 @@ fun SongGridPager(
                         song = song,
                         onClick = { onSongClick(song) },
                         playing = song.id == nowPlayingSongId,
+                        onMoreClick = onSongMore?.let { more -> { more(song) } },
                         modifier = Modifier.testTag("song-tile-${song.id}"),
                     )
                 }
@@ -88,13 +93,14 @@ fun SongGridPager(
     }
 }
 
-/** Compact song row for grids: cover, title, VIP tag and artist, and a play glyph. */
+/** Compact song row for grids: cover, title, VIP tag and artist, and a play/more action. */
 @Composable
 fun SongTile(
     song: Song,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     playing: Boolean = false,
+    onMoreClick: (() -> Unit)? = null,
 ) {
     val haptics = rememberHaptics()
     Row(
@@ -143,7 +149,7 @@ fun SongTile(
         }
         if (playing) {
             PlaybackBars(playing = true, modifier = Modifier.size(width = 18.dp, height = 16.dp))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(4.dp))
         } else {
             Icon(
                 imageVector = Icons.Rounded.PlayArrow,
@@ -151,6 +157,22 @@ fun SongTile(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(26.dp),
             )
+        }
+        if (onMoreClick != null) {
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onMoreClick()
+                },
+                modifier = Modifier.size(48.dp).testTag("song-tile-more-${song.id}"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "更多 · ${song.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }

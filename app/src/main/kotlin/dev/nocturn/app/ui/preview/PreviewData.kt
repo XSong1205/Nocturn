@@ -1,5 +1,7 @@
 package dev.nocturn.app.ui.preview
 
+import dev.nocturn.app.data.download.DownloadEntry
+import dev.nocturn.app.data.download.DownloadState
 import dev.nocturn.app.data.model.AccountProfile
 import dev.nocturn.app.data.model.AccountStats
 import dev.nocturn.app.data.model.AlbumDetail
@@ -28,6 +30,7 @@ import dev.nocturn.app.ui.state.SearchTab
 import dev.nocturn.app.ui.state.SearchUiState
 import dev.nocturn.app.ui.state.SettingsUiState
 import dev.nocturn.app.playback.RepeatMode
+import dev.nocturn.localapi.client.AudioQuality
 
 /**
  * Deterministic in-memory content for Compose previews, Robolectric screenshot tests and
@@ -385,6 +388,30 @@ object PreviewData {
             previewKaraokeLine(130_000, "Will lead us home", "是否会引领我们归家"),
             previewKaraokeLine(138_000, "We could start again", "我们可以重新开始"),
         )),
+    )
+
+    /** Offline downloads sample: one active transfer, one failure and one finished payload. */
+    val downloadEntries: List<DownloadEntry> = listOf(
+        DownloadEntry(
+            song = songs[1],
+            quality = AudioQuality.Lossless,
+            state = DownloadState.Downloading,
+            progress = 0.42f,
+            sizeBytes = 3_600_000,
+        ),
+        DownloadEntry(
+            song = songs[2],
+            state = DownloadState.Failed,
+            error = "网络中断",
+        ),
+        DownloadEntry(
+            song = songs[0],
+            quality = AudioQuality.Exhigh,
+            filePath = "downloads/${songs[0].id}.flac",
+            sizeBytes = 8_388_608,
+            createdAt = 1_700_000_000_000,
+            state = DownloadState.Completed,
+        ),
     )
 
     private fun previewKaraokeLine(startMs: Long, text: String, translation: String): LyricLine {

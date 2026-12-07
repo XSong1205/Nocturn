@@ -12,6 +12,7 @@ import dev.nocturn.app.data.model.FreeListenRights
 import dev.nocturn.app.data.model.HomeFeed
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.PlaylistDetail
+import dev.nocturn.app.data.model.PlaylistEditResult
 import dev.nocturn.app.data.model.PlaylistSongsPage
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.QrChallenge
@@ -887,6 +888,33 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                 },
             )
             subscribed
+        }
+    }
+
+    override suspend fun addToPlaylist(
+        playlistId: Long,
+        songIds: List<Long>,
+    ): PlaylistEditResult = withContext(Dispatchers.IO) {
+        guarded {
+            require(playlistId > 0) { "A positive playlist id is required." }
+            val ids = songIds.filter { it > 0 }.distinct()
+            require(ids.isNotEmpty() && ids.size <= MAX_BATCH) {
+                "Playlist additions take 1 to $MAX_BATCH song ids."
+            }
+            val (cookie, _) = loginIdentity()
+            // The Node adapter submits exactly once and keeps the upstream business envelope flat,
+            // so code 512 is a business result here instead of an exception.
+            val body = request(
+                LocalApiEndpoint.PlaylistTracks,
+                buildJsonObject {
+                    put("pid", playlistId.toString())
+                    put("tracks", ids.joinToString(","))
+                    put("op", "add")
+                    put("cookie", cookie)
+                },
+            )
+            val code = body["code"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 200
+            PlaylistEditResult(success = code == 200, code = code)
         }
     }
 

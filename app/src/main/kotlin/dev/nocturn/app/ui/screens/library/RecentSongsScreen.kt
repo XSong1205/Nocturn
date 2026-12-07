@@ -62,6 +62,7 @@ fun RecentSongsScreen(
     onPlayAll: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
     onLikeClick: (Song) -> Unit = {},
+    onSongMore: (Song) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val collapsed by listState.scrolledPast(200)
@@ -125,6 +126,7 @@ fun RecentSongsScreen(
                                 isPlaying = song0.id == state.nowPlayingSongId,
                                 isLiked = state.likedSongIds.contains(song0.id),
                                 onLikeClick = { onLikeClick(song0) },
+                                onMoreClick = { onSongMore(song0) },
                             )
                             if (pair.size > 1) {
                                 val song1 = pair[1]
@@ -139,6 +141,7 @@ fun RecentSongsScreen(
                                     isPlaying = song1.id == state.nowPlayingSongId,
                                     isLiked = state.likedSongIds.contains(song1.id),
                                     onLikeClick = { onLikeClick(song1) },
+                                    onMoreClick = { onSongMore(song1) },
                                 )
                             } else {
                                 Spacer(Modifier.weight(1f))
@@ -157,6 +160,7 @@ fun RecentSongsScreen(
                             isPlaying = song.id == state.nowPlayingSongId,
                             isLiked = state.likedSongIds.contains(song.id),
                             onLikeClick = { onLikeClick(song) },
+                            onMoreClick = { onSongMore(song) },
                         )
                     }
                 }

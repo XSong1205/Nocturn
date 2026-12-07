@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -278,6 +279,13 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         publishSnapshot(current)
     }
 
+    override fun setPlaybackSpeed(speed: Float) {
+        val current = controller ?: return
+        val clamped = speed.takeIf { it.isFinite() }?.coerceIn(MIN_SPEED, MAX_SPEED) ?: 1f
+        current.playbackParameters = PlaybackParameters(clamped)
+        publishSnapshot(current)
+    }
+
     override fun clearError() {
         mutableSnapshot.update { it.copy(error = null) }
     }
@@ -304,5 +312,7 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
 
     private companion object {
         const val PROGRESS_UPDATE_INTERVAL_MS = 500L
+        const val MIN_SPEED = 0.25f
+        const val MAX_SPEED = 4f
     }
 }

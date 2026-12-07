@@ -1,224 +1,153 @@
-﻿<#
-.SYNOPSIS
-    Nocturn Android 客户端编译脚本 (Release / Debug)
-
-.DESCRIPTION
-    自动配置环境（JDK 21、PATH），调用 Gradle 构建 APK，并在完成后展示产物路径与大小。
-    支持自动安装至已连接的 ADB 设备或在资源管理器中打开产物目录。
-
-.PARAMETER Type
-    编译类型：'release' (默认), 'debug', 或 'all' (两者均编译)
-
-.PARAMETER Bump
-    将 versionCode 和 versionName 的补丁号各加 1，可简写为 -b
-
-.PARAMETER Clean
-    在编译前执行 clean 清理操作
-
-.PARAMETER Install
-    编译完成后自动通过 adb 安装到已连接的 Android 设备 (优先安装 arm64-v8a 或 universal 包)
-
-.PARAMETER Open
-    编译完成后自动在 Windows 资源管理器中打开输出目录
-
-.EXAMPLE
-    .\build.ps1
-    # 默认编译 release 版本
-
-.EXAMPLE
-    .\build.ps1 -Type debug
-    # 编译 debug 版本
-
-.EXAMPLE
-    .\build.ps1 -Clean -Open
-    # 清理并编译 release 版本，完成后打开产物目录
-
-.EXAMPLE
-    .\build.ps1 -Install
-    # 编译 release 并自动安装到手机
-#>
-
 [CmdletBinding()]
 param (
-    [ValidateSet('release', 'debug', 'all', IgnoreCase = $true)]
-    [string]$Type = 'release',
+    [Parameter(Position = 0)]
+    [Alias('Type')]
+    [ValidateSet('debug', 'release', 'all', 'bump', 'help')]
+    [string]$Command = 'debug',
 
     [Alias('b')]
     [switch]$Bump,
     [switch]$Clean,
     [switch]$Install,
+    [string]$Device,
     [switch]$Open
 )
 
 $ErrorActionPreference = 'Stop'
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
-Set-Location $ScriptDir
 
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  Nocturn Android Build Script" -ForegroundColor Cyan
-Write-Host "========================================" -ForegroundColor Cyan
+if ($Command -eq 'help') {
+    @"
+Usage: build [debug|release|all|bump|help] [-Clean] [-Install] [-Device SERIAL] [-Open]
 
-# 1. 查找并配置 JDK 21 (AGENTS.md 要求 JDK 21)
-function Get-Jdk21Dir {
-    # 检查当前 JAVA_HOME 是否为 JDK 21
-    if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME "bin\javac.exe"))) {
-        $ver = & (Join-Path $env:JAVA_HOME "bin\javac.exe") -version 2>&1
-        if ($ver -match "\s21\.") {
-            return $env:JAVA_HOME
-        }
-    }
+  build                  Build debug APKs
+  build release          Build signed release APKs
+  build all              Build debug and release APKs
+  build bump             Advance versionCode and the patch version without building
+  build -Install        Build debug and install it over ADB
+  build release -Open   Build release and open its output folder
 
-    # 常见 JDK 21 安装位置检测
-    $candidates = @(
-        "C:\Program Files\Eclipse Adoptium\jdk-21*",
-        "C:\Program Files\Java\jdk-21*",
-        "C:\Program Files\Microsoft\jdk-21*",
-        "C:\Program Files\Amazon Corretto\jdk21*",
-        "C:\Program Files\Android\Android Studio\jbr",
+-Device selects the ADB device for -Install.
+"@
+    exit 0
+}
+
+function Find-Jdk21 {
+    $candidates = @()
+    if ($env:JAVA_HOME) { $candidates += $env:JAVA_HOME }
+    $javac = Get-Command javac.exe -ErrorAction SilentlyContinue
+    if ($javac) { $candidates += Split-Path (Split-Path $javac.Source) }
+
+    $patterns = @(
+        "$env:ProgramFiles\Eclipse Adoptium\jdk-21*"
+        "$env:ProgramFiles\Java\jdk-21*"
+        "$env:ProgramFiles\Microsoft\jdk-21*"
+        "$env:ProgramFiles\Amazon Corretto\jdk21*"
+        "$env:ProgramFiles\Android\Android Studio\jbr"
         "$env:LOCALAPPDATA\Programs\Eclipse Adoptium\jdk-21*"
     )
+    $candidates += @(Get-Item -Path $patterns -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -ExpandProperty FullName)
 
-    foreach ($pat in $candidates) {
-        $matched = Get-Item $pat -ErrorAction SilentlyContinue |
-            Sort-Object Name -Descending |
-            Select-Object -First 1
-        if ($matched -and (Test-Path (Join-Path $matched.FullName "bin\javac.exe"))) {
-            return $matched.FullName
+    foreach ($candidate in $candidates | Select-Object -Unique) {
+        if ((Test-Path -LiteralPath (Join-Path $candidate 'bin\javac.exe')) -and
+            (Select-String -LiteralPath (Join-Path $candidate 'release') -Pattern '^JAVA_VERSION="21(?:[."]|$)' -Quiet -ErrorAction SilentlyContinue)) {
+            return $candidate
         }
     }
-    return $null
+    throw 'Set JAVA_HOME to a JDK 21 installation.'
 }
 
-$jdk21 = Get-Jdk21Dir
-if ($jdk21) {
-    $env:JAVA_HOME = $jdk21
-    $env:PATH = "$jdk21\bin;$env:PATH"
-    Write-Host "[✓] 使用 JDK 21: $jdk21" -ForegroundColor Green
-} else {
-    Write-Warning "[!] 未找到专用的 JDK 21，将使用当前系统默认 Java。"
+function Get-BuiltApks([string]$Directory) {
+    $metadata = Get-Content -Raw -LiteralPath (Join-Path $Directory 'output-metadata.json') | ConvertFrom-Json
+    if (-not $metadata.elements) { throw "No APKs listed in $Directory." }
+    foreach ($element in $metadata.elements) {
+        $apk = Get-Item -LiteralPath (Join-Path $Directory $element.outputFile)
+        $abi = $element.filters | Where-Object filterType -eq 'ABI' | Select-Object -ExpandProperty value -First 1
+        [pscustomobject]@{ File = $apk; Abi = $abi }
+    }
 }
 
-# 2. 检查 Node.js
-if (Get-Command "node" -ErrorAction SilentlyContinue) {
-    $nodeVer = & node -v
-    Write-Host "[✓] Node.js 版本: $nodeVer" -ForegroundColor Green
-} else {
-    Write-Warning "[!] 未在 PATH 中检测到 Node.js，如编译 Node 资产失败请确保已安装 Node 18+。"
-}
-
-# 3. 确定 Gradle 任务
-$gradleTasks = @()
-if ($Clean) {
-    $gradleTasks += "clean"
-}
-
-switch ($Type.ToLower()) {
-    'release' { $gradleTasks += ":app:assembleRelease" }
-    'debug'   { $gradleTasks += ":app:assembleDebug" }
-    'all'     { $gradleTasks += ":app:assembleDebug"; $gradleTasks += ":app:assembleRelease" }
-}
-
-Write-Host "`n[>] 目标任务: $($gradleTasks -join ' ')" -ForegroundColor Yellow
-Write-Host "[>] 开始执行 Gradle 编译...`n" -ForegroundColor Yellow
-
-$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-
-# 4. 执行 Gradle 构建
-$gradlew = Join-Path $ScriptDir "gradlew.bat"
-if (-not (Test-Path $gradlew)) {
-    Write-Error "未找到 gradlew.bat，请确认脚本位于项目根目录！"
-    exit 1
-}
-
-$gradleArgs = @($gradleTasks)
-if ($Type -in @('release', 'all')) {
-    $gradleArgs += '--no-configuration-cache'
-}
-if ($Bump) {
-    $gradleArgs += '-PbumpVersion'
-}
-& $gradlew @gradleArgs
-$exitCode = $LASTEXITCODE
-
-$stopwatch.Stop()
-$elapsed = $stopwatch.Elapsed
-
-if ($exitCode -ne 0) {
-    Write-Host "`n[✗] 编译失败，退出码: $exitCode (耗时: $($elapsed.ToString('mm\:ss')))" -ForegroundColor Red
-    exit $exitCode
-}
-
-Write-Host "`n========================================" -ForegroundColor Green
-Write-Host " [✓] 编译成功! 耗时: $($elapsed.ToString('mm\:ss'))" -ForegroundColor Green
-Write-Host "========================================" -ForegroundColor Green
-
-# 5. 扫描并展示产物
-$outputBase = Join-Path $ScriptDir "app\build\outputs\apk"
-$targetTypes = if ($Type -eq 'all') { @('release', 'debug') } else { @($Type.ToLower()) }
-$foundApks = @()
-
-foreach ($t in $targetTypes) {
-    $dir = Join-Path $outputBase $t
-    if (Test-Path $dir) {
-        $apks = Get-ChildItem -Path $dir -Filter "*.apk" | Sort-Object LastWriteTime -Descending
-        if ($apks) {
-            Write-Host "`n【$($t.ToUpper()) APK 产物目录】: $dir" -ForegroundColor Cyan
-            foreach ($apk in $apks) {
-                $foundApks += $apk
-                $sizeMb = [Math]::Round($apk.Length / 1MB, 2)
-                Write-Host ("  - {0,-32} ({1,5} MB)" -f $apk.Name, $sizeMb) -ForegroundColor White
-            }
+function Install-BuiltApk([object[]]$Apks) {
+    $adb = Get-Command adb.exe -ErrorAction SilentlyContinue
+    if (-not $adb) {
+        foreach ($sdk in @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA\Android\Sdk")) {
+            if (-not $sdk) { continue }
+            $adb = Get-Command (Join-Path $sdk 'platform-tools\adb.exe') -ErrorAction SilentlyContinue
+            if ($adb) { break }
         }
     }
-}
+    if (-not $adb) { throw 'ADB was not found. Add platform-tools to PATH or set ANDROID_HOME.' }
 
-# 6. 处理 -Install 选项
-if ($Install) {
-    Write-Host "`n[>] 正在检查已连接的 ADB 设备..." -ForegroundColor Yellow
-    if (Get-Command "adb" -ErrorAction SilentlyContinue) {
-        $devices = & adb devices | Select-String -Pattern "([^\s]+)\s+device$"
-        if ($devices.Count -gt 0) {
-            $deviceAbi = (& adb shell getprop ro.product.cpu.abi 2>$null).Trim()
-            if ($deviceAbi) {
-                Write-Host "[>] 检测到设备架构: $deviceAbi" -ForegroundColor Cyan
-            }
-            # 优先匹配当前设备架构，未匹配则选择 universal 包
-            $apkToInstall = $null
-            if ($deviceAbi) {
-                $sanitizedAbi = $deviceAbi.Replace('-', '_')
-                $apkToInstall = $foundApks | Where-Object { $_.Name -like "*$sanitizedAbi*" } | Select-Object -First 1
-            }
-            if (-not $apkToInstall) {
-                $apkToInstall = $foundApks | Where-Object { $_.Name -like "*universal*" } | Select-Object -First 1
-            }
-            if (-not $apkToInstall) {
-                $apkToInstall = $foundApks | Select-Object -First 1
-            }
-
-            if ($apkToInstall) {
-                Write-Host "[>] 正在安装 $($apkToInstall.Name) 到设备..." -ForegroundColor Cyan
-                & adb install -r $apkToInstall.FullName
-                if ($LASTEXITCODE -eq 0) {
-                    Write-Host "[✓] 安装成功！" -ForegroundColor Green
-                } else {
-                    Write-Warning "[!] ADB 安装返回非零状态码: $LASTEXITCODE"
-                }
-            } else {
-                Write-Warning "[!] 未找到可安装的 APK 文件。"
-            }
-        } else {
-            Write-Warning "[!] 未检测到已连接的 Android 设备，跳过安装。"
+    $serial = $Device
+    if (-not $serial) {
+        $serial = $env:ANDROID_SERIAL
+    }
+    if (-not $serial) {
+        $deviceList = & $adb.Source devices
+        if ($LASTEXITCODE -ne 0) { throw 'adb devices failed.' }
+        $online = @($deviceList | ForEach-Object {
+            if ($_ -match '^(\S+)\s+device\s*$') { $Matches[1] }
+        })
+        if ($online.Count -ne 1) {
+            throw "Found $($online.Count) online devices. Connect one device or select it with -Device SERIAL."
         }
-    } else {
-        Write-Warning "[!] 未找到 adb 命令，跳过安装。"
+        $serial = $online[0]
     }
+
+    $abis = & $adb.Source -s $serial shell getprop ro.product.cpu.abilist
+    if ($LASTEXITCODE -ne 0) { throw "Could not read Android ABIs from $serial." }
+    $apk = $null
+    foreach ($abi in ("$abis".Trim() -split ',')) {
+        if (-not $abi) { continue }
+        $apk = $Apks | Where-Object Abi -eq $abi | Select-Object -First 1
+        if ($apk) { break }
+    }
+    if (-not $apk) {
+        $apk = $Apks | Where-Object { -not $_.Abi } | Select-Object -First 1
+    }
+    if (-not $apk) { throw "No APK matches the ABIs reported by $serial ($abis)." }
+    & $adb.Source -s $serial install -r $apk.File.FullName
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-# 7. 处理 -Open 选项
-if ($Open) {
-    $firstDir = Join-Path $outputBase ($targetTypes[0])
-    if (Test-Path $firstDir) {
-        Write-Host "`n[>] 正在打开输出目录: $firstDir" -ForegroundColor Cyan
-        Start-Process "explorer.exe" -ArgumentList $firstDir
+Push-Location -LiteralPath $PSScriptRoot
+$originalJavaHome = $env:JAVA_HOME
+try {
+    $env:JAVA_HOME = Find-Jdk21
+    $gradleArgs = @("-Dorg.gradle.java.home=$env:JAVA_HOME")
+    if ($Command -eq 'bump') {
+        if ($Clean -or $Install -or $Device -or $Open) {
+            throw 'Use build bump by itself to advance the version.'
+        }
+        & .\gradlew.bat @gradleArgs ':app:incrementAppVersion' '-PbumpVersion'
+        exit $LASTEXITCODE
     }
+
+    if ($Device -and -not $Install) { throw '-Device requires -Install.' }
+    if ($Clean) { $gradleArgs += ':app:clean' }
+    if ($Command -ne 'release') { $gradleArgs += ':app:assembleDebug' }
+    if ($Command -ne 'debug') { $gradleArgs += ':app:assembleRelease', '--no-configuration-cache' }
+    if ($Bump) { $gradleArgs += '-PbumpVersion' }
+
+    & .\gradlew.bat @gradleArgs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    $output = Join-Path $PSScriptRoot 'app\build\outputs\apk'
+    $variants = if ($Command -eq 'all') { @('debug', 'release') } else { @($Command) }
+    $installApks = @()
+    foreach ($variant in $variants) {
+        $directory = Join-Path $output $variant
+        $apks = @(Get-BuiltApks $directory)
+        if ($variant -eq $variants[0]) { $installApks = $apks }
+        foreach ($apk in $apks) { Write-Host $apk.File.FullName }
+    }
+
+    if ($Open) {
+        $directory = if ($Command -eq 'all') { $output } else { Join-Path $output $Command }
+        Start-Process explorer.exe -ArgumentList ('"{0}"' -f $directory)
+    }
+    if ($Install) { Install-BuiltApk $installApks }
+} finally {
+    $env:JAVA_HOME = $originalJavaHome
+    Pop-Location
 }

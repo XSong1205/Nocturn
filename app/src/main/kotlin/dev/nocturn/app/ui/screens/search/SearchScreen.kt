@@ -162,6 +162,7 @@ fun SearchScreen(
     onLoadMore: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
     onLikeClick: (Song) -> Unit = {},
+    onSongMore: (Song) -> Unit = {},
     onPlaylistClick: (Long) -> Unit = {},
     onAlbumClick: (Long) -> Unit = {},
     onArtistClick: (Long) -> Unit = {},
@@ -479,6 +480,7 @@ fun SearchScreen(
                                     onRetry = onRetry,
                                     onSongClick = onSongClick,
                                     onLikeClick = onLikeClick,
+                                    onSongMore = onSongMore,
                                     onPlaylistClick = onPlaylistClick,
                                     onAlbumClick = onAlbumClick,
                                     onArtistClick = onArtistClick,
@@ -510,11 +512,11 @@ private fun SearchFloatingExploreContent(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         if (isQueryActive) {
             SearchSectionTitle(title = "搜索建议")
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
 
             val trimmedQuery = state.query.trim()
             Row(
@@ -538,7 +540,7 @@ private fun SearchFloatingExploreContent(
                 Spacer(Modifier.width(14.dp))
                 Text(
                     text = "搜索 \"$trimmedQuery\"",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -573,11 +575,11 @@ private fun SearchFloatingExploreContent(
             }
             if (matchingHistory.isNotEmpty()) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
+                    modifier = Modifier.padding(vertical = 8.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
                 SearchSectionTitle(title = "历史匹配")
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 matchingHistory.forEach { keyword ->
                     SuggestionRow(
                         keyword = keyword,
@@ -595,12 +597,12 @@ private fun SearchFloatingExploreContent(
             }
         } else {
             if (state.hotKeywords.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 SearchSectionTitle(title = "热门搜索")
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     state.hotKeywords.forEachIndexed { index, keyword ->
                         SuggestionChip(
@@ -627,7 +629,7 @@ private fun SearchFloatingExploreContent(
             }
 
             if (state.history.isNotEmpty()) {
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(12.dp))
                 SearchSectionTitle(
                     title = "搜索历史",
                     trailing = {
@@ -646,10 +648,10 @@ private fun SearchFloatingExploreContent(
                         }
                     },
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     state.history.forEach { keyword ->
                         SuggestionChip(
@@ -671,7 +673,7 @@ private fun SearchFloatingExploreContent(
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -737,7 +739,7 @@ private fun SearchExploreContent(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(scrollState)
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 16.dp)
             .testTag("search-explore"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -761,18 +763,18 @@ private fun SearchExploreContent(
                     )
                 }
                 HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
+                    modifier = Modifier.padding(vertical = 8.dp),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
             }
 
         if (state.hotKeywords.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            SearchSectionTitle(title = "热门搜索")
             Spacer(Modifier.height(8.dp))
+            SearchSectionTitle(title = "热门搜索")
+            Spacer(Modifier.height(6.dp))
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 state.hotKeywords.forEachIndexed { index, keyword ->
                     SuggestionChip(
@@ -796,7 +798,7 @@ private fun SearchExploreContent(
         }
 
         if (state.history.isNotEmpty()) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             SearchSectionTitle(
                 title = "搜索历史",
                 trailing = {
@@ -815,10 +817,10 @@ private fun SearchExploreContent(
                     }
                 },
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 state.history.forEach { keyword ->
                     SuggestionChip(
@@ -837,7 +839,7 @@ private fun SearchExploreContent(
             }
         }
 
-        Spacer(Modifier.height(bottomContentPadding(40.dp)))
+        Spacer(Modifier.height(bottomContentPadding(24.dp)))
         }
     }
 }
@@ -867,9 +869,9 @@ private fun SuggestionRow(
             icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = keyword,
             style = MaterialTheme.typography.bodyLarge,
@@ -924,7 +926,7 @@ private fun SearchSectionTitle(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmallEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
         )
         trailing?.invoke()
@@ -944,6 +946,7 @@ private fun SearchResultsContent(
     onRetry: () -> Unit,
     onSongClick: (Song, List<Song>) -> Unit,
     onLikeClick: (Song) -> Unit,
+    onSongMore: (Song) -> Unit,
     onPlaylistClick: (Long) -> Unit,
     onAlbumClick: (Long) -> Unit,
     onArtistClick: (Long) -> Unit,
@@ -976,6 +979,7 @@ private fun SearchResultsContent(
                         state = state,
                         onSongClick = onSongClick,
                         onLikeClick = onLikeClick,
+                        onSongMore = onSongMore,
                         onLoadMore = onLoadMore,
                     )
                     SearchTab.Playlists -> SearchPlaylistsTab(
@@ -1010,7 +1014,7 @@ private fun SearchResultTabs(
     SingleChoiceSegmentedButtonRow(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .testTag("search-tabs"),
     ) {
         tabs.forEachIndexed { index, tab ->
@@ -1041,13 +1045,14 @@ private fun SearchSongsTab(
     state: SearchUiState,
     onSongClick: (Song, List<Song>) -> Unit,
     onLikeClick: (Song) -> Unit,
+    onSongMore: (Song) -> Unit,
     onLoadMore: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("search-results-songs"),
-        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = bottomContentPadding()),
+        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 0.dp, bottom = bottomContentPadding()),
     ) {
         itemsIndexed(state.songs, key = { _, song -> song.id }) { index, song ->
             SongRow(
@@ -1058,6 +1063,8 @@ private fun SearchSongsTab(
                 isPlaying = song.id == state.nowPlayingSongId,
                 isLiked = state.likedSongIds.contains(song.id),
                 onLikeClick = { onLikeClick(song) },
+                onMoreClick = { onSongMore(song) },
+                compact = true,
             )
         }
         item(key = "paging-songs") {
@@ -1077,9 +1084,9 @@ private fun SearchPlaylistsTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("search-results-playlists"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = bottomContentPadding()),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = bottomContentPadding()),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         gridItems(state.playlists, key = { it.id }) { playlist ->
             PlaylistCard(
@@ -1107,7 +1114,7 @@ private fun SearchAlbumsTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("search-results-albums"),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = bottomContentPadding()),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = bottomContentPadding()),
     ) {
         items(state.albums, key = { it.id }) { album ->
             SearchAlbumRow(album = album, onClick = { onAlbumClick(album.id) })
@@ -1133,18 +1140,18 @@ private fun SearchAlbumRow(
                 haptics.tap()
                 onClick()
             }
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag("search-result-album"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverArt(
             imageUrl = album.coverUrl,
-            modifier = Modifier.size(56.dp),
+            modifier = Modifier.size(48.dp),
             shape = MaterialTheme.shapes.small,
             seed = album.id.hashCode(),
             contentDescription = album.name,
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = album.name,
@@ -1153,7 +1160,7 @@ private fun SearchAlbumRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(1.dp))
             Text(
                 text = buildString {
                     if (album.artistText.isNotBlank()) append(album.artistText)
@@ -1181,7 +1188,7 @@ private fun SearchArtistsTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("search-results-artists"),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = bottomContentPadding()),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = bottomContentPadding()),
     ) {
         items(state.artists, key = { it.id }) { artist ->
             SearchArtistRow(artist = artist, onClick = { onArtistClick(artist.id) })
@@ -1207,18 +1214,18 @@ private fun SearchArtistRow(
                 haptics.tap()
                 onClick()
             }
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag("search-result-artist"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverArt(
             imageUrl = artist.avatarUrl,
-            modifier = Modifier.size(56.dp),
+            modifier = Modifier.size(48.dp),
             shape = CircleShape,
             seed = artist.id.hashCode(),
             contentDescription = artist.name,
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = artist.name,
@@ -1227,7 +1234,7 @@ private fun SearchArtistRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(1.dp))
             Text(
                 text = buildString {
                     if (artist.songCount > 0) append("${artist.songCount} 首单曲")
@@ -1268,7 +1275,7 @@ private fun SearchPagingFooter(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 20.dp)
+            .padding(vertical = 12.dp)
             .testTag("search-paging"),
         contentAlignment = Alignment.Center,
     ) {
