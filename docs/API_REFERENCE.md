@@ -81,6 +81,13 @@
 | 专辑与歌手收藏 | `/album/sub`、`/artist/sub` 统一 `t=1/2` 为收藏／取消；`/album/sublist`、`/artist/sublist` 显式 `limit/offset` 分页 |
 | 歌手全部歌曲 | `/artist/songs` 支持 `hot/time` 排序及 `limit/offset`；不受 `/artists` 热门歌曲预览数量限制 |
 
+### 本轮补齐
+
+| 能力 | 新增接口与约定 |
+| --- | --- |
+| 专辑曲目 | `/album` 的曲目可能只出现在响应根 `songs`（`album.songs` 为空数组）；客户端优先使用非空列表并在为空时回退根字段 |
+| 歌手粉丝数 | `/artist/follow/count` 读取 `data.fansCnt`，匿名可用；`/artist/detail` 已不再返回粉丝数，客户端将其作为可选增强请求 |
+
 新增写接口与收藏列表要求非空账号 Cookie，所有调用均显式触发。读取分类、精品歌单和歌手歌曲可以不传 Cookie。Kotlin 操作返回原始 `JsonObject`，保留上游业务 `code`，调用方仍需判断是否成功。
 
 固定版上游 `playlist_tracks.js` 会嵌套首次成功响应，并在业务码 512 时重复提交歌曲。本地独立适配器只提交一次，直接返回标准响应信封；512 作为业务结果保留，不自动重试。网络错误继续走已有脱敏错误处理。文档中的 `/playlist/track/add` 和 `/playlist/track/delete` 用于视频歌单，不能替代音乐歌单增删接口。

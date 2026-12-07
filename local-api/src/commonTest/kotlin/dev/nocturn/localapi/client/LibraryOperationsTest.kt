@@ -204,6 +204,22 @@ class LibraryOperationsTest {
     }
 
     @Test
+    fun artistFollowCountUsesTheDedicatedAnonymousRoute() = runTest {
+        var calls = 0
+        withApi({ route, body ->
+            assertEquals("artist/follow/count", route)
+            assertEquals(Long.MAX_VALUE.toString(), body.text("id"))
+            assertTrue(body["id"]!!.jsonPrimitive.isString)
+            if (calls++ == 0) assertFalse("cookie" in body) else assertEquals(COOKIE, body.text("cookie"))
+            SUCCESS
+        }) { api ->
+            api.artistFollowCount(Long.MAX_VALUE)
+            api.artistFollowCount(Long.MAX_VALUE, COOKIE)
+        }
+        assertEquals(2, calls)
+    }
+
+    @Test
     fun invalidLibraryArgumentsNeverDispatchMutationsOrQueries() = runTest {
         withApi({ _, _ -> error("No request may be sent") }) { api ->
             assertFailsWith<IllegalArgumentException> { api.topPlaylists(" ") }

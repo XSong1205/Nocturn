@@ -166,6 +166,15 @@ suspend fun LocalApiClient.artistSongs(
     })
 }
 
+/** Anonymous-friendly fan/follow counters for the artist profile (`data.fansCnt`). */
+suspend fun LocalApiClient.artistFollowCount(id: Long, cookie: String? = null): JsonObject {
+    require(id > 0) { "A positive artist ID is required." }
+    return request(LocalApiEndpoint.ArtistFollowCount, buildJsonObject {
+        put("id", id.toString())
+        cookie?.let { put("cookie", it) }
+    })
+}
+
 private suspend fun LocalApiClient.librarySubscription(
     endpoint: LocalApiEndpoint,
     id: Long,

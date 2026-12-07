@@ -63,6 +63,7 @@ export const endpoints = Object.freeze({
   'album/sublist': { module: 'album_sublist', params: ['limit', 'offset'], required: ['cookie'] },
   artists: { module: 'artists', params: ['id'], required: ['id'] },
   'artist/detail': { module: 'artist_detail', params: ['id'], required: ['id'] },
+  'artist/follow/count': { module: 'artist_follow_count', params: ['id'], required: ['id'] },
   'artist/album': { module: 'artist_album', params: ['id', 'limit', 'offset'], required: ['id'] },
   'artist/songs': { module: 'artist_songs', params: ['id', 'order', 'limit', 'offset'], required: ['id'] },
   'artist/sub': { module: 'artist_sub', params: ['id', 't'], required: ['id', 't', 'cookie'] },

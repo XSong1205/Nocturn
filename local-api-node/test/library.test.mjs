@@ -26,6 +26,7 @@ const validRequests = [
   ['artist/sub', { id: '123', t: 1, cookie }],
   ['artist/sublist', { limit: 30, offset: 30, cookie }],
   ['artist/songs', { id: '123', order: 'time', limit: 30, offset: 30 }],
+  ['artist/follow/count', { id: '123' }],
   ['personalized/newsong', { limit: 30 }],
   ['recommend/resource', { cookie }],
 ];
@@ -89,6 +90,11 @@ test('discovery and artist sorts have distinct namespaces and safe cursor bounds
   for (const order of ['hot', 'time']) assert.equal(validateParameters('artist/songs', { id: '1', order }), null);
   assert.match(validateParameters('top/playlist', { order: 'time' }), /order/);
   assert.match(validateParameters('artist/songs', { id: '1', order: 'new' }), /order/);
+  assert.equal(validateParameters('artist/follow/count', { id: '6452' }), null);
+  assert.equal(validateParameters('artist/follow/count', { id: 6452 }), null);
+  assert.match(validateParameters('artist/follow/count', {}), /id/);
+  assert.match(validateParameters('artist/follow/count', { id: 0 }), /id/);
+  assert.match(validateParameters('artist/follow/count', { id: '6452', limit: 20 }), /Unsupported/);
   for (const before of [0, '0', Number.MAX_SAFE_INTEGER, String(Number.MAX_SAFE_INTEGER)]) {
     assert.equal(validateParameters('top/playlist/highquality', { before }), null);
   }

@@ -64,6 +64,7 @@ enum class LocalApiEndpoint(val path: String) {
     SubscribedAlbums("album/sublist"),
     Artists("artists"),
     ArtistDetail("artist/detail"),
+    ArtistFollowCount("artist/follow/count"),
     ArtistAlbum("artist/album"),
     ArtistSubscribe("artist/sub"),
     SubscribedArtists("artist/sublist"),

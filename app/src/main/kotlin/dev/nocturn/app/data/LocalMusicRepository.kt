@@ -499,9 +499,22 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                         )
                     }
                 }
+                // `/artist/detail` no longer carries a fan counter; the follow/count route supplies it.
+                val followCountJob = async {
+                    attempt {
+                        requestOk(
+                            LocalApiEndpoint.ArtistFollowCount,
+                            buildJsonObject {
+                                put("id", id.toString())
+                                cookie?.let { put("cookie", it) }
+                            },
+                        )
+                    }
+                }
                 val artist = artistJob.await()
                 val detail = detailJob.await()
                 val albums = albumsJob.await()
+                val followCount = followCountJob.await()
                 if (artist.isFailure && detail.isFailure) {
                     throw (artist.exceptionOrNull() ?: detail.exceptionOrNull()!!)
                 }
@@ -509,6 +522,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                     artist.getOrNull(),
                     detail.getOrNull(),
                     albums.getOrNull(),
+                    followCount.getOrNull(),
                 ) ?: throw MusicRepositoryException(Kind.Empty, "没有找到该歌手。")
             }
         }

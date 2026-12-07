@@ -373,7 +373,12 @@ internal object NeteaseJson {
         val id = album.long("id")?.takeIf { it > 0 } ?: return null
         val name = album.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val artists = parseArtists(album["artists"] ?: album["artist"])
-        val songs = parseSongs(album.array("songs") ?: body.array("songs"))
+        // The album payload repeats the tracklist at both levels: newer responses keep `songs`
+        // empty inside the album object and return the actual list at the body root.
+        val albumSongs = album.array("songs")
+        val songs = parseSongs(
+            albumSongs?.takeIf { it.isNotEmpty() } ?: body.array("songs"),
+        )
         return AlbumDetail(
             id = id,
             name = name,
@@ -397,6 +402,7 @@ internal object NeteaseJson {
         artistBody: JsonObject?,
         detailBody: JsonObject?,
         albumBody: JsonObject?,
+        followCountBody: JsonObject? = null,
     ): ArtistDetail? {
         val identity = firstArtistObject(
             artistBody?.obj("artist"),
@@ -418,11 +424,21 @@ internal object NeteaseJson {
                 ?: albumBody?.obj("data")?.array("albums"),
         )
         val avatar = identity?.string("picUrl") ?: identity?.string("avatarUrl")
-            ?: identity?.string("img1v1Url") ?: enrichment?.string("picUrl")
-            ?: enrichment?.string("avatarUrl") ?: enrichment?.string("img1v1Url")
+            ?: identity?.string("img1v1Url") ?: identity?.string("avatar")
+            ?: enrichment?.string("picUrl") ?: enrichment?.string("avatarUrl")
+            ?: enrichment?.string("img1v1Url") ?: enrichment?.string("avatar")
         val briefDescription = enrichment?.string("briefDesc")
             ?: enrichment?.string("briefDescription")
             ?: identity?.string("briefDesc") ?: identity?.string("briefDescription")
+        // `/artist/detail` no longer exposes a fan counter; `/artist/follow/count` reports
+        // `data.fansCnt`. Older payloads may still carry the count inline, so keep the fallbacks.
+        val followData = followCountBody?.obj("data") ?: followCountBody
+        val fansCount = listOfNotNull(
+            followData?.long("fansCnt"),
+            followData?.long("fansCount"),
+            enrichment?.long("fansCount"),
+            identity?.long("fansCount"),
+        ).firstOrNull() ?: 0L
         return ArtistDetail(
             id = id,
             name = name,
@@ -434,8 +450,7 @@ internal object NeteaseJson {
                 .coerceAtLeast(0),
             songCount = (identity?.int("musicSize") ?: enrichment?.int("musicSize") ?: hotSongs.size)
                 .coerceAtLeast(0),
-            fansCount = (enrichment?.long("fansCount") ?: identity?.long("fansCount") ?: 0L)
-                .coerceAtLeast(0L),
+            fansCount = fansCount.coerceAtLeast(0L),
             hotSongs = hotSongs,
             albums = albums,
         )

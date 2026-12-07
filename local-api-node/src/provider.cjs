@@ -78,6 +78,7 @@ module.exports = function createProvider(dataDirectory) {
   'album/sublist': require('@neteasecloudmusicapienhanced/api/module/album_sublist.js'),
   artists: require('@neteasecloudmusicapienhanced/api/module/artists.js'),
   'artist/detail': require('@neteasecloudmusicapienhanced/api/module/artist_detail.js'),
+  'artist/follow/count': require('@neteasecloudmusicapienhanced/api/module/artist_follow_count.js'),
   'artist/album': require('@neteasecloudmusicapienhanced/api/module/artist_album.js'),
   'artist/songs': require('@neteasecloudmusicapienhanced/api/module/artist_songs.js'),
   'artist/sub': require('@neteasecloudmusicapienhanced/api/module/artist_sub.js'),
