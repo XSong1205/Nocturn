@@ -7,8 +7,6 @@ package dev.nocturn.localapi
 data class LocalApiDiagnostics(
     /** Kernel page size reported by `sysconf(_SC_PAGESIZE)`. */
     val pageSizeBytes: Long,
-    /** False when this device cannot load the 4096-byte-aligned `libnode.so`. */
-    val pageSizeSupported: Boolean,
     val supportedAbis: List<String>,
     val sdkInt: Int,
     val androidRelease: String,
@@ -21,7 +19,6 @@ data class LocalApiDiagnostics(
     val startupError: String?,
 ) {
     val pageSizeKib: Long get() = pageSizeBytes / 1024
-    val isSixteenKilobyteDevice: Boolean get() = pageSizeBytes > LocalApiRuntime.SUPPORTED_PAGE_SIZE
 }
 
 internal fun LocalApiRuntimeState.describe(): String = when (this) {

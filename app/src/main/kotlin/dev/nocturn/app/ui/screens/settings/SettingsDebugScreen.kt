@@ -27,7 +27,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,12 +103,6 @@ fun SettingsDebugScreen(
                     )
                 }
 
-                if (!diagnostics.pageSizeSupported) {
-                    item(key = "unsupported") {
-                        UnsupportedRuntimeNotice(diagnostics)
-                    }
-                }
-
                 item(key = "state-header") {
                     SettingsSection(
                         title = "运行状态",
@@ -135,13 +128,7 @@ fun SettingsDebugScreen(
                         SettingsDivider()
                         DebugRow("ABI", diagnostics.supportedAbis.joinToString(", ").ifBlank { "未知" })
                         SettingsDivider()
-                        DebugRow(
-                            "内存页",
-                            "${diagnostics.pageSizeKib} KiB" +
-                                if (diagnostics.pageSizeSupported) "（受支持）" else "（不受支持）",
-                        )
-                        SettingsDivider()
-                        DebugRow("最低页大小", "4 KiB")
+                        DebugRow("内存页", "${diagnostics.pageSizeKib} KiB")
                     }
                 }
 
@@ -221,31 +208,6 @@ fun SettingsDebugScreen(
 }
 
 @Composable
-private fun UnsupportedRuntimeNotice(diagnostics: LocalApiDiagnostics) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "此设备不受支持",
-                style = MaterialTheme.typography.titleMediumEmphasized,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "系统使用 ${diagnostics.pageSizeKib} KiB 内存页，而内置 Node 运行时只有 " +
-                    "4 KiB 对齐，原生库无法加载。修复需要重新构建 16 KiB 对齐的运行时。",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
 private fun DebugRow(label: String, value: String) {
     Row(
         modifier = Modifier
@@ -279,7 +241,7 @@ private fun LocalApiDiagnostics.toReport(state: String): String = buildString {
     appendLine("Node：${nodeVersion ?: "未记录"}")
     appendLine("Android：$androidRelease (API $sdkInt)")
     appendLine("ABI：${supportedAbis.joinToString(", ").ifBlank { "未知" }}")
-    appendLine("内存页：${pageSizeKib} KiB（${if (pageSizeSupported) "受支持" else "不受支持"}）")
+    appendLine("内存页：${pageSizeKib} KiB")
     val error = startupError
     if (error != null) {
         appendLine("启动错误：")

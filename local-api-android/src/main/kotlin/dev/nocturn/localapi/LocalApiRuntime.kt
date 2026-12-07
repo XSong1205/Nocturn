@@ -55,14 +55,6 @@ class LocalApiRuntime private constructor(private val context: Application) {
                     "LocalAPI must be started in the application's main process."
                 }
                 mutableState.value = LocalApiRuntimeState.Preparing
-                // The pinned libnode.so only has 4096-byte ELF LOAD alignment. Loading it on a
-                // 16 KiB page device fails inside the linker with an opaque message, so refuse
-                // early with an explicit, user-visible reason instead.
-                val pageSize = pageSizeBytes()
-                check(pageSize <= SUPPORTED_PAGE_SIZE) {
-                    "此设备使用 ${pageSize / 1024} KiB 内存页，内置 Node 运行时按 " +
-                        "${SUPPORTED_PAGE_SIZE / 1024} KiB 对齐构建，无法在此设备运行。"
-                }
                 val entry = installBundle()
                 val dataDirectory = runtimeDataDirectory().apply { mkdirs() }
                 val readyFile = File(dataDirectory, "runtime-ready.json")
@@ -124,7 +116,6 @@ class LocalApiRuntime private constructor(private val context: Application) {
         }.getOrNull()
         return LocalApiDiagnostics(
             pageSizeBytes = pageSize,
-            pageSizeSupported = pageSize <= SUPPORTED_PAGE_SIZE,
             supportedAbis = Build.SUPPORTED_ABIS?.toList().orEmpty(),
             sdkInt = Build.VERSION.SDK_INT,
             androidRelease = Build.VERSION.RELEASE.orEmpty(),
