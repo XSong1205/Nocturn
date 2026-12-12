@@ -66,6 +66,16 @@ abstract class PrepareLyricsSources : DefaultTask() {
             filesMatching("**/LyricsItemHeight.kt") {
                 filter { line: String -> line.replace("extent += 8f * density", "extent += $captionGap * density") }
             }
+            // Publish a complete replacement atomically. Width and typography changes must
+            // keep the previous scene attached, while new lyrics start with a clean scene.
+            filesMatching("**/RememberLyricsScene.kt") {
+                filter { line: String ->
+                    line.replace("remember(request, preparedLyrics)", "remember(request.lyrics, preparedLyrics)")
+                        .replace("LaunchedEffect(layoutState)", "LaunchedEffect(layoutState, request)")
+                        .replace("remember(prepared, timeline)", "remember(layoutState)")
+                        .replace("LaunchedEffect(sceneState, color", "LaunchedEffect(sceneState, session, color")
+                }
+            }
             filesMatching("**/KaraokeLyricsView.kt") {
                 filter { line: String -> line.replace("8f * density.density", "$captionGap * density.density") }
             }

@@ -244,7 +244,7 @@ fun PlayerScreen(
                         positionOverride = seekPreview != null,
                         showTranslation = showTranslation,
                         showRomanization = showRomanization,
-                        modifier = lyricsModifier,
+                        modifier = if (state.lyrics.isEmpty) Modifier.fillMaxSize() else Modifier.fillMaxSize().then(lyricsModifier),
                         onLineClick = onLyricLineClick,
                         songId = song?.id,
                     )

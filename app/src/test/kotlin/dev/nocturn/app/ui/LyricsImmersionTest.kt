@@ -162,7 +162,16 @@ class LyricsImmersionTest {
     @Config(qualifiers = "w680dp-h340dp-land")
     fun shortLandscapeExpandsLyricsAndKeepsCoverEntrance() {
         setLyrics()
-        val width = compose.onNodeWithTag("player-lyrics-list").fetchSemanticsNode().boundsInRoot.width
+        val list = compose.onNodeWithTag("player-lyrics-list")
+        val width = list.fetchSemanticsNode().boundsInRoot.width
+        val measuredWidths = mutableSetOf<Int>()
+        compose.mainClock.advanceTimeBy(3_920)
+        repeat(32) {
+            compose.mainClock.advanceTimeByFrame()
+            measuredWidths += list.fetchSemanticsNode().size.width
+            compose.onNode(lyricRow(2), useUnmergedTree = true).assertExists()
+        }
+        assertTrue("text wraps only at the two endpoint widths", measuredWidths.size == 2)
         hideControls()
         assertTrue(compose.onNodeWithTag("player-lyrics-list").fetchSemanticsNode().boundsInRoot.width > width)
         capture("player-lyrics-immersive-landscape.png")

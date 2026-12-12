@@ -67,9 +67,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -82,6 +84,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -183,6 +186,8 @@ internal fun NowPlayingLayout(
 
                     landscape -> {
                         val panelWidth = (maxWidth - 24.dp) * (1.1f / 2.1f)
+                        val stageHeight = maxHeight - bottomInset
+                        val lyricWidth = if (hidden) maxWidth else maxWidth - panelWidth - 24.dp
                         Row(
                             modifier = Modifier.fillMaxSize().padding(bottom = bottomInset),
                             verticalAlignment = Alignment.CenterVertically,
@@ -197,6 +202,7 @@ internal fun NowPlayingLayout(
                                     SinglePaneLyrics(
                                         artwork, details, lyrics, captions, compact, dismissDrag,
                                         onShowLyricsChange, immersion, hidden,
+                                        renderWidth = lyricWidth, renderHeight = stageHeight,
                                     ) { lyricsBodyTop = it }
                                 },
                             )
@@ -234,11 +240,13 @@ internal fun NowPlayingLayout(
                             else -> 334.dp
                         } + 92.dp * extraTextScale
                         val scroll = maxHeight < minimumHeight
-                        val stageHeight by animateDpAsState(
+                        val lyricsStageHeight = 296.dp + 64.dp * extraTextScale
+                        val availableStageHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+                        val stageHeight = animateDpAsState(
                             targetValue = if (scroll && hidden) {
-                                (maxHeight - bottomInset).coerceAtLeast(0.dp)
+                                availableStageHeight
                             } else {
-                                (if (showLyrics) 296.dp else 236.dp) + 64.dp * extraTextScale
+                                if (showLyrics) lyricsStageHeight else 236.dp + 64.dp * extraTextScale
                             },
                             animationSpec = tween(if (hidden) 400 else 300, easing = ImmersionEasing),
                             label = "immersive-scroll-stage-height",
@@ -255,7 +263,11 @@ internal fun NowPlayingLayout(
                                 showLyrics = showLyrics,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .then(if (scroll) Modifier.height(stageHeight) else Modifier.weight(1f)),
+                                    .then(if (scroll) Modifier.layout { measurable, constraints ->
+                                        val height = stageHeight.value.roundToPx()
+                                        val child = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                                        layout(child.width, child.height) { child.placeRelative(0, 0) }
+                                    } else Modifier.weight(1f)),
                                 cover = {
                                     CoverAndDetails(
                                         artwork = artwork,
@@ -270,6 +282,7 @@ internal fun NowPlayingLayout(
                                     SinglePaneLyrics(
                                         artwork, details, lyrics, captions, compact, dismissDrag,
                                         onShowLyricsChange, immersion, hidden,
+                                        renderHeight = if (scroll) maxOf(availableStageHeight, lyricsStageHeight) else availableStageHeight,
                                     ) { lyricsBodyTop = it }
                                 },
                             )
@@ -314,6 +327,8 @@ private fun SinglePaneLyrics(
     onShowLyricsChange: (Boolean) -> Unit,
     immersion: LyricsImmersion,
     hidden: Boolean,
+    renderHeight: Dp,
+    renderWidth: Dp? = null,
     onBodyTopChange: (Float) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(top = if (compact) 4.dp else 12.dp)) {
@@ -331,6 +346,15 @@ private fun SinglePaneLyrics(
                 captions = captions,
                 modifier = Modifier.weight(1f),
                 hidden = hidden,
+                // Reveal more of the same viewport while the dock moves. Only a final
+                // landscape width change needs new line breaks and prepared rasters.
+                rendererModifier = Modifier.clipToBounds().layout { measurable, constraints ->
+                    val width = renderWidth?.roundToPx() ?: constraints.maxWidth
+                    val header = if (compact) 60.dp else 84.dp
+                    val height = (renderHeight - header).roundToPx().coerceAtLeast(1)
+                    val child = measurable.measure(Constraints.fixed(width, height))
+                    layout(constraints.maxWidth, constraints.maxHeight) { child.placeRelative(0, 0) }
+                },
                 captionActivity = Modifier.controlActivity(immersion),
             )
             AnimatedVisibility(
@@ -404,9 +428,10 @@ private fun PlayerLyricsPane(
     modifier: Modifier = Modifier,
     hidden: Boolean = false,
     captionActivity: Modifier = Modifier,
+    rendererModifier: Modifier = Modifier,
 ) {
     Box(modifier) {
-        lyrics(Modifier.fillMaxSize())
+        lyrics(rendererModifier)
         if (captions != null) {
             AnimatedVisibility(
                 visible = !hidden,
