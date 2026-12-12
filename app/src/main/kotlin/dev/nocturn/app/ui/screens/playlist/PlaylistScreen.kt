@@ -5,6 +5,7 @@
 
 package dev.nocturn.app.ui.screens.playlist
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,10 +20,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -51,7 +56,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -77,6 +88,8 @@ import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.components.scrolledPast
+import dev.nocturn.app.ui.components.songListColumns
+import dev.nocturn.app.ui.components.songListItems
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.state.PlaylistUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
@@ -87,6 +100,11 @@ import dev.nocturn.app.ui.util.formatCount
  *
  * 沉浸式头部（大封面 + 渐变环境光 + 名称 / 创建者 / 播放量 / 标签 / 可展开简介）+ 悬浮返回栏，
  * 动作区使用 Expressive SplitButton（播放全部 + 收藏切换），曲目列表触底自动分页。
+ *
+ * 右上角搜索图标打开 **本歌单内搜索**：只在当前歌单已加载的歌曲里筛选，不跳转全局搜索，
+ * 退出搜索（关闭按钮 / 返回手势）后仍停留在本页，并恢复原来的滚动位置。
+ *
+ * [searchBackEnabled] 由宿主在播放器等覆盖层占用返回时置为 false，避免本页抢走那次返回。
  */
 @Composable
 fun PlaylistScreen(
@@ -100,8 +118,8 @@ fun PlaylistScreen(
     onLoadMore: () -> Unit = {},
     onRetry: () -> Unit = {},
     onSubscribeToggle: () -> Unit = {},
-    onSearchClick: () -> Unit = {},
     onHeartbeatMode: () -> Unit = {},
+    searchBackEnabled: Boolean = true,
 ) {
     val detail = state.detail
     if (detail == null) {
@@ -111,20 +129,6 @@ fun PlaylistScreen(
                 GlassTopBar(scrolled = false) {
                     BarBackButton(onBack = onBack, testTag = "playlist-back")
                     Spacer(Modifier.weight(1f))
-                    val haptics = rememberHaptics()
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            onSearchClick()
-                        },
-                        modifier = Modifier.testTag("playlist-search"),
-                    ) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = "搜索",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
                 }
             },
         ) { topPadding ->
@@ -160,8 +164,8 @@ fun PlaylistScreen(
         onLoadMore = onLoadMore,
         onRetry = onRetry,
         onSubscribeToggle = onSubscribeToggle,
-        onSearchClick = onSearchClick,
         onHeartbeatMode = onHeartbeatMode,
+        searchBackEnabled = searchBackEnabled,
     )
 }
 
@@ -178,11 +182,56 @@ private fun PlaylistContent(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onSubscribeToggle: () -> Unit,
-    onSearchClick: () -> Unit,
     onHeartbeatMode: () -> Unit,
+    searchBackEnabled: Boolean,
 ) {
     val listState = rememberLazyListState()
     var descriptionExpanded by rememberSaveable { mutableStateOf(false) }
+
+    // In-page search. It only filters this playlist's own tracks and never hands control to the
+    // global search tab, so leaving it always lands back on this page.
+    var searchActive by rememberSaveable(detail.id) { mutableStateOf(false) }
+    var query by rememberSaveable(detail.id) { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val haptics = rememberHaptics()
+
+    val exitSearch = {
+        searchActive = false
+        query = ""
+    }
+
+    // Back first leaves search, then (once it is closed) the page's normal back applies.
+    BackHandler(enabled = searchActive && searchBackEnabled) {
+        haptics.tap()
+        exitSearch()
+    }
+
+    LaunchedEffect(searchActive) {
+        if (searchActive) {
+            try {
+                searchFocusRequester.requestFocus()
+            } catch (_: Throwable) {
+                // The field can be detached for one frame right after the mode switch.
+            }
+        } else {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+    }
+
+    val normalizedQuery = query.trim()
+    val results = remember(state.songs, normalizedQuery) {
+        if (normalizedQuery.isEmpty()) {
+            emptyList()
+        } else {
+            state.songs.filter { it.matchesQuery(normalizedQuery) }
+        }
+    }
+    val songPositions = remember(state.songs) {
+        state.songs.withIndex().associate { it.value.id to it.index }
+    }
 
     val shouldLoadMore by remember(listState) {
         derivedStateOf {
@@ -191,39 +240,84 @@ private fun PlaylistContent(
             info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
         }
     }
-    LaunchedEffect(shouldLoadMore, state.hasMore, state.loadingMore, state.songs.size, state.error) {
-        if (shouldLoadMore && state.hasMore && !state.loadingMore && state.error == null) onLoadMore()
+    LaunchedEffect(searchActive, shouldLoadMore, state.hasMore, state.loadingMore, state.songs.size, state.error) {
+        if (!searchActive && shouldLoadMore && state.hasMore && !state.loadingMore && state.error == null) {
+            onLoadMore()
+        }
     }
     // Once the hero has scrolled away the playlist name appears in the frosted bar.
     val heroScrolledAway by listState.scrolledPast(160)
 
     val widthClass = LocalWindowWidthClass.current
-    val isExpanded = widthClass.isExpanded
+    // One column count for every track list in the app, so the playlist breaks at the same width
+    // as the daily picks and the recent history.
+    val columns = songListColumns()
     val isWide = widthClass.isAtLeastMedium
 
     GlassScaffold(
         modifier = modifier,
         topBar = {
-            GlassTopBar(scrolled = heroScrolledAway) {
-                BarBackButton(onBack = onBack, testTag = "playlist-back")
-                BarTitle(text = detail.name, visible = heroScrolledAway)
-                val haptics = rememberHaptics()
-                IconButton(
-                    onClick = {
-                        haptics.tap()
-                        onSearchClick()
-                    },
-                    modifier = Modifier.testTag("playlist-search"),
-                ) {
-                    Icon(
-                        Icons.Rounded.Search,
-                        contentDescription = "搜索",
-                        tint = MaterialTheme.colorScheme.onSurface,
+            if (searchActive) {
+                GlassTopBar(scrolled = true) {
+                    IconButton(
+                        onClick = {
+                            haptics.tap()
+                            exitSearch()
+                        },
+                        modifier = Modifier.testTag("playlist-search-close"),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "退出歌单内搜索",
+                        )
+                    }
+                    PlaylistSearchField(
+                        value = query,
+                        onValueChange = { query = it.take(MAX_PLAYLIST_QUERY_LENGTH) },
+                        focusRequester = searchFocusRequester,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
                     )
+                }
+            } else {
+                GlassTopBar(scrolled = heroScrolledAway) {
+                    BarBackButton(onBack = onBack, testTag = "playlist-back")
+                    BarTitle(text = detail.name, visible = heroScrolledAway)
+                    IconButton(
+                        onClick = {
+                            haptics.tap()
+                            query = ""
+                            searchActive = true
+                        },
+                        modifier = Modifier.testTag("playlist-search"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = "搜索歌单",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         },
     ) { topPadding ->
+        if (searchActive) {
+            PlaylistSearchResults(
+                state = state,
+                detail = detail,
+                query = normalizedQuery,
+                results = results,
+                positions = songPositions,
+                topPadding = topPadding,
+                onSongClick = onSongClick,
+                onLikeClick = onLikeClick,
+                onSongMore = onSongMore,
+                onLoadMore = onLoadMore,
+                onRetry = onRetry,
+            )
+            return@GlassScaffold
+        }
         // Immersive: the hero's ambient gradient runs under the frosted bar, its content starts
         // below it.
         LazyColumn(
@@ -271,73 +365,17 @@ private fun PlaylistContent(
                     )
                 }
             }
-            if (isExpanded) {
-                items(
-                    items = state.songs.chunked(2),
-                    key = { pair -> "song-pair-${pair.first().id}" },
-                ) { pair ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 1.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val song0 = pair[0]
-                        val index0 = state.songs.indexOf(song0)
-                        SongRow(
-                            song = song0,
-                            onClick = { onSongClick(song0, state.songs) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("playlist-song-$index0"),
-                            index = index0 + 1,
-                            isPlaying = state.nowPlayingSongId == song0.id,
-                            isLiked = song0.id in state.likedSongIds,
-                            onLikeClick = { onLikeClick(song0) },
-                            onMoreClick = { onSongMore(song0) },
-                            compact = true,
-                        )
-                        if (pair.size > 1) {
-                            val song1 = pair[1]
-                            val index1 = state.songs.indexOf(song1)
-                            SongRow(
-                                song = song1,
-                                onClick = { onSongClick(song1, state.songs) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("playlist-song-$index1"),
-                                index = index1 + 1,
-                                isPlaying = state.nowPlayingSongId == song1.id,
-                                isLiked = song1.id in state.likedSongIds,
-                                onLikeClick = { onLikeClick(song1) },
-                                onMoreClick = { onSongMore(song1) },
-                                compact = true,
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            } else {
-                itemsIndexed(
-                    items = state.songs,
-                    key = { _, song -> song.id },
-                ) { index, song ->
-                    SongRow(
-                        song = song,
-                        onClick = { onSongClick(song, state.songs) },
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .testTag("playlist-song-$index"),
-                        index = index + 1,
-                        isPlaying = state.nowPlayingSongId == song.id,
-                        isLiked = song.id in state.likedSongIds,
-                        onLikeClick = { onLikeClick(song) },
-                        onMoreClick = { onSongMore(song) },
-                        compact = true,
-                    )
-                }
-            }
+            songListItems(
+                songs = state.songs,
+                keyPrefix = "playlist-song",
+                nowPlayingSongId = state.nowPlayingSongId,
+                likedSongIds = state.likedSongIds,
+                onSongClick = onSongClick,
+                onLikeClick = onLikeClick,
+                onSongMore = onSongMore,
+                columns = columns,
+                itemTag = { _, index -> "playlist-song-$index" },
+            )
             if (state.loadingMore) {
                 item(key = "loading-more") { LoadingMoreRow() }
             } else if (!state.hasMore && state.songs.isNotEmpty()) {
@@ -348,6 +386,254 @@ private fun PlaylistContent(
                 item(key = "inline-error") {
                     InlineError(message = inlineError, onRetry = onRetry)
                 }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// In-playlist search
+// ---------------------------------------------------------------------------------------------
+
+/** Long enough for a CJK phrase, short enough to stay one line in the bar. */
+private const val MAX_PLAYLIST_QUERY_LENGTH = 60
+
+/** Filters by song title, alias, artist and album — all local, no request is issued. */
+private fun Song.matchesQuery(query: String): Boolean =
+    name.contains(query, ignoreCase = true) ||
+        alias?.contains(query, ignoreCase = true) == true ||
+        artistText.contains(query, ignoreCase = true) ||
+        album?.name?.contains(query, ignoreCase = true) == true
+
+/** Capsule search field that replaces the bar title while the playlist is being searched. */
+@Composable
+private fun PlaylistSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    focusRequester: FocusRequester,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
+    val keyboard = LocalSoftwareKeyboardController.current
+    Surface(
+        modifier = modifier.height(44.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Rounded.Search,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = "搜索歌单内的歌曲",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .testTag("playlist-search-field"),
+                )
+            }
+            if (value.isNotEmpty()) {
+                IconButton(
+                    onClick = {
+                        haptics.tap()
+                        onValueChange("")
+                    },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("playlist-search-clear"),
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "清空搜索",
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Results surface for the in-playlist search: a focused list of the playlist's own matching
+ * tracks, with an explicit note about how much of a paged playlist has been searched.
+ */
+@Composable
+private fun PlaylistSearchResults(
+    state: PlaylistUiState,
+    detail: PlaylistDetail,
+    query: String,
+    results: List<Song>,
+    positions: Map<Long, Int>,
+    topPadding: Dp,
+    onSongClick: (Song, List<Song>) -> Unit,
+    onLikeClick: (Song) -> Unit,
+    onSongMore: (Song) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(query) {
+        if (results.isNotEmpty()) listState.scrollToItem(0)
+    }
+    val loadedCount = state.songs.size
+    val totalCount = detail.trackCount.coerceAtLeast(loadedCount)
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("playlist-search-results"),
+        contentPadding = PaddingValues(top = topPadding, bottom = bottomContentPadding(32.dp)),
+    ) {
+        item(key = "search-header") {
+            SectionHeader(
+                title = if (query.isEmpty()) "搜索这个歌单" else "搜索结果",
+                subtitle = if (query.isEmpty()) {
+                    "共 $totalCount 首 · 已加载 $loadedCount 首"
+                } else {
+                    buildString {
+                        append("「")
+                        append(query)
+                        append("」· ")
+                        append(results.size)
+                        append(" 首")
+                        if (state.hasMore) append(" · 仅含已加载部分")
+                    }
+                },
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                compact = true,
+            )
+        }
+        when {
+            query.isEmpty() -> item(key = "search-hint") {
+                EmptyState(
+                    title = "在歌单内查找",
+                    message = "输入歌名、歌手或专辑，只会在「${detail.name}」中查找歌曲。",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            results.isEmpty() -> item(key = "search-empty") {
+                Column {
+                    EmptyState(
+                        title = "没有找到相关歌曲",
+                        message = if (state.hasMore) {
+                            "已加载的 $loadedCount 首里没有匹配「$query」的歌曲，可以继续加载更多。"
+                        } else {
+                            "这个歌单里没有匹配「$query」的歌曲。"
+                        },
+                        actionLabel = if (state.hasMore && !state.loadingMore) "加载更多歌曲" else null,
+                        onAction = if (state.hasMore && !state.loadingMore) onLoadMore else null,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    if (state.loadingMore) LoadingMoreRow()
+                }
+            }
+            else -> {
+                itemsIndexed(
+                    items = results,
+                    key = { _, song -> "search-${song.id}" },
+                ) { index, song ->
+                    SongRow(
+                        song = song,
+                        onClick = { onSongClick(song, results) },
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .testTag("playlist-search-result-$index"),
+                        index = (positions[song.id] ?: index) + 1,
+                        isPlaying = state.nowPlayingSongId == song.id,
+                        isLiked = song.id in state.likedSongIds,
+                        onLikeClick = { onLikeClick(song) },
+                        onMoreClick = { onSongMore(song) },
+                    )
+                }
+                if (state.hasMore) {
+                    item(key = "search-scope") {
+                        SearchScopeFooter(
+                            loadedCount = loadedCount,
+                            totalCount = totalCount,
+                            loadingMore = state.loadingMore,
+                            onLoadMore = onLoadMore,
+                        )
+                    }
+                } else {
+                    item(key = "search-end") { ListEnd() }
+                }
+            }
+        }
+        val inlineError = state.error
+        if (inlineError != null) {
+            item(key = "search-error") {
+                InlineError(message = inlineError, onRetry = onRetry)
+            }
+        }
+    }
+}
+
+/** Tells the user the search only covers loaded tracks and lets them widen that scope. */
+@Composable
+private fun SearchScopeFooter(
+    loadedCount: Int,
+    totalCount: Int,
+    loadingMore: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (loadingMore) {
+            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "正在加载更多歌曲",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                text = "搜索范围：已加载 $loadedCount / $totalCount 首",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            TextButton(
+                onClick = {
+                    haptics.tap()
+                    onLoadMore()
+                },
+                modifier = Modifier.testTag("playlist-search-load-more"),
+            ) {
+                Text("加载更多歌曲")
             }
         }
     }

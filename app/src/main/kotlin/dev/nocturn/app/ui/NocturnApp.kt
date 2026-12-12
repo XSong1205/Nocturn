@@ -766,6 +766,9 @@ private fun SettingsAboutRoute(model: NocturnViewModel) {
 private fun PlaylistRoute(id: Long, model: NocturnViewModel) {
     val all = model.playlists.collectAsStateWithLifecycle()
     val entry by remember(id) { derivedStateOf { all.value[id] } }
+    // The expanded player owns back; the page must not swallow that gesture to close its search.
+    val playerState = model.player.collectAsStateWithLifecycle()
+    val playerVisible by remember { derivedStateOf { playerState.value.visible } }
     PlaylistScreen(
         state = rememberLastNonNull(entry) ?: PlaylistUiState(playlistId = id, loading = true),
         onBack = { model.back() },
@@ -776,10 +779,7 @@ private fun PlaylistRoute(id: Long, model: NocturnViewModel) {
         onLoadMore = { model.loadMorePlaylist(id) },
         onRetry = { model.loadPlaylist(id) },
         onSubscribeToggle = { model.togglePlaylistSubscription(id) },
-        onSearchClick = dropUnlessResumed {
-            model.selectTab(AppTab.Search)
-            model.expandSearch()
-        },
+        searchBackEnabled = !playerVisible,
         onHeartbeatMode = {
             val detail = entry?.detail
             if (detail != null) {

@@ -2,7 +2,6 @@
 
 package dev.nocturn.app.ui.screens.library
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -47,9 +44,10 @@ import dev.nocturn.app.ui.components.GlassTopBar
 import dev.nocturn.app.ui.components.LikedCollectionCover
 import dev.nocturn.app.ui.components.ScreenError
 import dev.nocturn.app.ui.components.ScreenLoading
-import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberHaptics
+import dev.nocturn.app.ui.components.songListColumns
+import dev.nocturn.app.ui.components.songListItems
 import dev.nocturn.app.ui.components.scrolledPast
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.state.LikedSongsUiState
@@ -75,7 +73,7 @@ fun LikedSongsScreen(
 ) {
     val listState = rememberLazyListState()
     val collapsed by listState.scrolledPast(200)
-    val isExpanded = LocalWindowWidthClass.current.isExpanded
+    val columns = songListColumns()
     var interactive by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         interactive = true
@@ -126,67 +124,17 @@ fun LikedSongsScreen(
                         onPlayAll = { if (interactive) onPlayAll() },
                     )
                 }
-                if (isExpanded) {
-                    items(
-                        items = state.songs.chunked(2),
-                        key = { pair -> "liked-pair-${pair.first().id}" },
-                    ) { pair ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val song0 = pair[0]
-                            val index0 = state.songs.indexOf(song0)
-                            SongRow(
-                                song = song0,
-                                onClick = { if (interactive) onSongClick(song0, state.songs) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("liked-song-row-${song0.id}"),
-                                index = index0 + 1,
-                                isPlaying = song0.id == state.nowPlayingSongId,
-                                isLiked = state.likedSongIds.contains(song0.id),
-                                onLikeClick = { onLikeClick(song0) },
-                                onMoreClick = { onSongMore(song0) },
-                            )
-                            if (pair.size > 1) {
-                                val song1 = pair[1]
-                                val index1 = state.songs.indexOf(song1)
-                                SongRow(
-                                    song = song1,
-                                    onClick = { if (interactive) onSongClick(song1, state.songs) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("liked-song-row-${song1.id}"),
-                                    index = index1 + 1,
-                                    isPlaying = song1.id == state.nowPlayingSongId,
-                                    isLiked = state.likedSongIds.contains(song1.id),
-                                    onLikeClick = { onLikeClick(song1) },
-                                    onMoreClick = { onSongMore(song1) },
-                                )
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                } else {
-                    itemsIndexed(state.songs, key = { _, song -> song.id }) { index, song ->
-                        SongRow(
-                            song = song,
-                            onClick = { if (interactive) onSongClick(song, state.songs) },
-                            modifier = Modifier
-                                .padding(horizontal = 8.dp)
-                                .testTag("liked-song-row-${song.id}"),
-                            index = index + 1,
-                            isPlaying = song.id == state.nowPlayingSongId,
-                            isLiked = state.likedSongIds.contains(song.id),
-                            onLikeClick = { onLikeClick(song) },
-                            onMoreClick = { onSongMore(song) },
-                        )
-                    }
-                }
+                songListItems(
+                    songs = state.songs,
+                    keyPrefix = "liked-song",
+                    nowPlayingSongId = state.nowPlayingSongId,
+                    likedSongIds = state.likedSongIds,
+                    onSongClick = { song, songs -> if (interactive) onSongClick(song, songs) },
+                    onLikeClick = onLikeClick,
+                    onSongMore = onSongMore,
+                    columns = columns,
+                    itemTag = { song, _ -> "liked-song-row-${song.id}" },
+                )
             }
         }
     }

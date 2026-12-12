@@ -156,6 +156,11 @@ Layouts must design for the **available window width** and **platform form facto
 - **Lists vs Cards**:
   - Ordinary items (e.g. tracks in playlist or search results) must use flat `SongRow` items with dividers/padding.
   - Do NOT wrap every list item inside an elevated `Card`. Cards (`PlaylistCard`, `HeroCard`) are reserved for structured grouping, albums, playlists, and featured daily banners.
+- **Song List Density (`SongListDensity` in `ui/components/SongList.kt`)**:
+  - One rhythm for every full-width track list: playlist, album, artist hot songs, daily picks, recent history, liked songs, downloads and search results. `SongRow` reads its metrics from this object — never re-introduce a per-screen "dense/roomy" flag or inline row dp literals.
+  - Row: `46 dp` cover, `6 dp` vertical padding (`58 dp` row), `12 dp` inner horizontal padding plus the `8 dp` list inset, so every index lines up on the same `20 dp` gutter as heroes and `SectionHeader`.
+  - Leading order: `26 dp` index gutter → `7 dp` gap → cover → `11 dp` gap → text; `2 dp` between title and artist line; `8 dp` on each side of the duration.
+  - Columns: `songListColumns()` is width-driven — one row per line until the list offers `SongListDensity.minColumnWidth` (360 dp) per column (`≥ 744 dp` of list width after the navigation rail), then two, with an `8 dp` gutter between paired rows. A narrow or split window therefore never squeezes two columns in, even if its window class says Expanded. Lists emit rows through `LazyListScope.songListItems` so the rhythm, tags and keys cannot drift per screen.
 - **Sheets & Feedback**:
   - `PlayerSheetDrag`: Modal draggable sheet for full-screen music player.
   - `PlayerQueueSheet`: Modal bottom sheet for queue management.

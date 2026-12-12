@@ -2,7 +2,6 @@
 
 package dev.nocturn.app.ui.screens.home
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -43,10 +40,11 @@ import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
-import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.components.scrolledPast
+import dev.nocturn.app.ui.components.songListColumns
+import dev.nocturn.app.ui.components.songListItems
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.state.HomeUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
@@ -68,7 +66,7 @@ fun DailySongsScreen(
 ) {
     val listState = rememberLazyListState()
     val collapsed by listState.scrolledPast(220)
-    val isExpanded = LocalWindowWidthClass.current.isExpanded
+    val columns = songListColumns()
     val songs = state.dailySongs
     GlassScaffold(
         modifier = modifier,
@@ -104,67 +102,17 @@ fun DailySongsScreen(
             item(key = "hero") {
                 DailyHero(cover = songs.first(), count = songs.size, onPlayAll = onPlayAll)
             }
-            if (isExpanded) {
-                items(
-                    items = songs.chunked(2),
-                    key = { pair -> "daily-pair-${pair.first().id}" },
-                ) { pair ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val song0 = pair[0]
-                        val index0 = songs.indexOf(song0)
-                        SongRow(
-                            song = song0,
-                            onClick = { onSongClick(song0, songs) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("daily-song-$index0"),
-                            index = index0 + 1,
-                            isPlaying = song0.id == state.nowPlayingSongId,
-                            isLiked = song0.id in state.likedSongIds,
-                            onLikeClick = { onLikeClick(song0) },
-                            onMoreClick = { onSongMore(song0) },
-                        )
-                        if (pair.size > 1) {
-                            val song1 = pair[1]
-                            val index1 = songs.indexOf(song1)
-                            SongRow(
-                                song = song1,
-                                onClick = { onSongClick(song1, songs) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("daily-song-$index1"),
-                                index = index1 + 1,
-                                isPlaying = song1.id == state.nowPlayingSongId,
-                                isLiked = song1.id in state.likedSongIds,
-                                onLikeClick = { onLikeClick(song1) },
-                                onMoreClick = { onSongMore(song1) },
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            } else {
-                itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
-                    SongRow(
-                        song = song,
-                        onClick = { onSongClick(song, songs) },
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .testTag("daily-song-$index"),
-                        index = index + 1,
-                        isPlaying = song.id == state.nowPlayingSongId,
-                        isLiked = song.id in state.likedSongIds,
-                        onLikeClick = { onLikeClick(song) },
-                        onMoreClick = { onSongMore(song) },
-                    )
-                }
-            }
+            songListItems(
+                songs = songs,
+                keyPrefix = "daily-song",
+                nowPlayingSongId = state.nowPlayingSongId,
+                likedSongIds = state.likedSongIds,
+                onSongClick = onSongClick,
+                onLikeClick = onLikeClick,
+                onSongMore = onSongMore,
+                columns = columns,
+                itemTag = { _, index -> "daily-song-$index" },
+            )
         }
     }
 }

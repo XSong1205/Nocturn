@@ -45,8 +45,9 @@ import dev.nocturn.app.ui.util.formatDuration
  * action and an overflow slot. Rows are rounded and ripple-clipped to match the expressive
  * shape language.
  *
- * [compact] shaves the vertical rhythm and leading footprint for information-dense surfaces
- * (playlist tracklists, search results) while keeping the 48 dp like target.
+ * Every list surface shares one rhythm: the metrics come from [SongListDensity] rather than from a
+ * per-screen "dense/roomy" switch, so a track looks identical in a playlist, the daily picks and
+ * the recent history. The 48 dp like and overflow targets are untouched by the density.
  */
 @Composable
 fun SongRow(
@@ -60,14 +61,13 @@ fun SongRow(
     onMoreClick: (() -> Unit)? = null,
     showCover: Boolean = true,
     showDuration: Boolean = true,
-    compact: Boolean = false,
     trailing: @Composable (() -> Unit)? = null,
 ) {
-    val verticalPadding = if (compact) 4.dp else 8.dp
-    val indexWidth = if (compact) 24.dp else 28.dp
-    val leadingGap = if (compact) 6.dp else 8.dp
-    val coverSize = if (compact) 44.dp else 48.dp
-    val coverGap = if (compact) 10.dp else 12.dp
+    val verticalPadding = SongListDensity.itemVerticalPadding
+    val indexWidth = SongListDensity.indexWidth
+    val leadingGap = SongListDensity.indexGap
+    val coverSize = SongListDensity.coverSize
+    val coverGap = SongListDensity.coverGap
     // The playing row sits on a soft primary tint that fades in and out as the track changes.
     val highlight by animateColorAsState(
         targetValue = if (isPlaying) {
@@ -88,7 +88,7 @@ fun SongRow(
                 haptics.tap()
                 onClick()
             })
-            .padding(horizontal = 12.dp, vertical = verticalPadding),
+            .padding(horizontal = SongListDensity.itemHorizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (index != null) {
@@ -127,7 +127,7 @@ fun SongRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(if (compact) 1.dp else 2.dp))
+            Spacer(Modifier.height(SongListDensity.textGap))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (song.isVipOnly) {
                     VipTag()
@@ -151,7 +151,7 @@ fun SongRow(
                     text = formatDuration(song.durationMs),
                     style = NocturnText.numeric,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp),
+                    modifier = Modifier.padding(horizontal = SongListDensity.durationGap),
                 )
             }
             if (isLiked != null && onLikeClick != null) {
@@ -172,58 +172,6 @@ fun SongRow(
                     )
                 }
             }
-        }
-    }
-}
-
-/** Compact row for queue sheets and horizontal "recent" strips. */
-@Composable
-fun CompactSongRow(
-    song: Song,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isPlaying: Boolean = false,
-    seasonText: String? = null,
-) {
-    val haptics = rememberHaptics()
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = {
-                haptics.tap()
-                onClick()
-            })
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CoverArt(
-            imageUrl = song.cover,
-            modifier = Modifier.size(44.dp),
-            shape = MaterialTheme.shapes.small,
-            seed = song.id.hashCode(),
-            contentDescription = null,
-            placeholderIcon = Icons.Rounded.MusicNote,
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = song.name,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = seasonText ?: song.artistText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (isPlaying) {
-            PlaybackBars(playing = true, modifier = Modifier.size(width = 18.dp, height = 16.dp))
         }
     }
 }

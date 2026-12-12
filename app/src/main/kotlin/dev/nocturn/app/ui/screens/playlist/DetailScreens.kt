@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -69,10 +68,11 @@ import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.ScreenError
 import dev.nocturn.app.ui.components.ScreenLoading
 import dev.nocturn.app.ui.components.SectionHeader
-import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.pressScale
 import dev.nocturn.app.ui.components.rememberHaptics
+import dev.nocturn.app.ui.components.songListColumns
+import dev.nocturn.app.ui.components.songListItems
 import dev.nocturn.app.ui.components.scrolledPast
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.state.AlbumUiState
@@ -114,8 +114,7 @@ fun AlbumScreen(
 
     val listState = rememberLazyListState()
     val collapsed by listState.scrolledPast(280)
-    val widthClass = LocalWindowWidthClass.current
-    val isExpanded = widthClass.isExpanded
+    val columns = songListColumns()
     GlassScaffold(
         modifier = modifier,
         topBar = {
@@ -154,90 +153,19 @@ fun AlbumScreen(
                     )
                 }
             }
-            if (isExpanded) {
-                items(
-                    items = detail.songs.chunked(2),
-                    key = { pair -> "album-song-pair-${pair.first().id}" },
-                ) { pair ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val song0 = pair[0]
-                        val index0 = detail.songs.indexOf(song0)
-                        AlbumSongRow(
-                            song = song0,
-                            index = index0,
-                            songs = detail.songs,
-                            state = state,
-                            onSongClick = onSongClick,
-                            onLikeClick = onLikeClick,
-                            onSongMore = onSongMore,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (pair.size > 1) {
-                            val song1 = pair[1]
-                            val index1 = detail.songs.indexOf(song1)
-                            AlbumSongRow(
-                                song = song1,
-                                index = index1,
-                                songs = detail.songs,
-                                state = state,
-                                onSongClick = onSongClick,
-                                onLikeClick = onLikeClick,
-                                onSongMore = onSongMore,
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            } else {
-                itemsIndexed(
-                    items = detail.songs,
-                    key = { _, song -> song.id },
-                ) { index, song ->
-                    AlbumSongRow(
-                        song = song,
-                        index = index,
-                        songs = detail.songs,
-                        state = state,
-                        onSongClick = onSongClick,
-                        onLikeClick = onLikeClick,
-                        onSongMore = onSongMore,
-                    )
-                }
-            }
+            songListItems(
+                songs = detail.songs,
+                keyPrefix = "album-song",
+                nowPlayingSongId = state.nowPlayingSongId,
+                likedSongIds = state.likedSongIds,
+                onSongClick = onSongClick,
+                onLikeClick = onLikeClick,
+                onSongMore = onSongMore,
+                columns = columns,
+                itemTag = { _, index -> "album-song-$index" },
+            )
         }
     }
-}
-
-@Composable
-private fun AlbumSongRow(
-    song: Song,
-    index: Int,
-    songs: List<Song>,
-    state: AlbumUiState,
-    onSongClick: (Song, List<Song>) -> Unit,
-    onLikeClick: (Song) -> Unit,
-    onSongMore: (Song) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    SongRow(
-        song = song,
-        onClick = { onSongClick(song, songs) },
-        modifier = modifier
-            .padding(horizontal = 8.dp)
-            .testTag("album-song-$index"),
-        index = index + 1,
-        isPlaying = state.nowPlayingSongId == song.id,
-        isLiked = song.id in state.likedSongIds,
-        onLikeClick = { onLikeClick(song) },
-        onMoreClick = { onSongMore(song) },
-    )
 }
 
 @Composable
@@ -519,8 +447,7 @@ fun ArtistScreen(
     val haptics = rememberHaptics()
     val listState = rememberLazyListState()
     val collapsed by listState.scrolledPast(300)
-    val widthClass = LocalWindowWidthClass.current
-    val isExpanded = widthClass.isExpanded
+    val columns = songListColumns()
     GlassScaffold(
         modifier = modifier,
         topBar = {
@@ -580,72 +507,17 @@ fun ArtistScreen(
                     )
                 }
             }
-            if (isExpanded) {
-                items(
-                    items = detail.hotSongs.chunked(2),
-                    key = { pair -> "artist-song-pair-${pair.first().id}" },
-                ) { pair ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val song0 = pair[0]
-                        val index0 = detail.hotSongs.indexOf(song0)
-                        SongRow(
-                            song = song0,
-                            onClick = { onSongClick(song0, detail.hotSongs) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 8.dp)
-                                .testTag("artist-song-$index0"),
-                            index = index0 + 1,
-                            isPlaying = state.nowPlayingSongId == song0.id,
-                            isLiked = song0.id in state.likedSongIds,
-                            onLikeClick = { onLikeClick(song0) },
-                            onMoreClick = { onSongMore(song0) },
-                        )
-                        if (pair.size > 1) {
-                            val song1 = pair[1]
-                            val index1 = detail.hotSongs.indexOf(song1)
-                            SongRow(
-                                song = song1,
-                                onClick = { onSongClick(song1, detail.hotSongs) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 8.dp)
-                                    .testTag("artist-song-$index1"),
-                                index = index1 + 1,
-                                isPlaying = state.nowPlayingSongId == song1.id,
-                                isLiked = song1.id in state.likedSongIds,
-                                onLikeClick = { onLikeClick(song1) },
-                                onMoreClick = { onSongMore(song1) },
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            } else {
-                itemsIndexed(
-                    items = detail.hotSongs,
-                    key = { _, song -> song.id },
-                ) { index, song ->
-                    SongRow(
-                        song = song,
-                        onClick = { onSongClick(song, detail.hotSongs) },
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .testTag("artist-song-$index"),
-                        index = index + 1,
-                        isPlaying = state.nowPlayingSongId == song.id,
-                        isLiked = song.id in state.likedSongIds,
-                        onLikeClick = { onLikeClick(song) },
-                        onMoreClick = { onSongMore(song) },
-                    )
-                }
-            }
+            songListItems(
+                songs = detail.hotSongs,
+                keyPrefix = "artist-song",
+                nowPlayingSongId = state.nowPlayingSongId,
+                likedSongIds = state.likedSongIds,
+                onSongClick = onSongClick,
+                onLikeClick = onLikeClick,
+                onSongMore = onSongMore,
+                columns = columns,
+                itemTag = { _, index -> "artist-song-$index" },
+            )
             if (detail.albums.isNotEmpty()) {
                 item(key = "albums-header") {
                     SectionHeader(

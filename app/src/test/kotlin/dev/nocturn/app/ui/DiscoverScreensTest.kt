@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import dev.nocturn.app.data.model.FreeListenRights
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
@@ -484,21 +485,54 @@ class DiscoverScreensTest {
 
         compose.onNodeWithText("重试").assertExists()
         compose.onNodeWithTag("playlist-back").assertExists()
-        compose.onNodeWithTag("playlist-search").assertExists()
+        // Nothing is loaded yet, so there is nothing to search inside this playlist.
+        compose.onNodeWithTag("playlist-search").assertDoesNotExist()
     }
 
     @Test
-    fun playlistSearchButtonInvokesCallback() {
-        var searchClicked = false
-        setScreen {
-            PlaylistScreen(
-                state = PreviewData.playlistState,
-                onSearchClick = { searchClicked = true },
-            )
-        }
+    fun playlistSearchOpensInPageSearchAndStaysOnThePlaylist() {
+        setScreen { PlaylistScreen(state = PreviewData.playlistState) }
 
         compose.onNodeWithTag("playlist-search").assertExists().performClick()
-        assertEquals(true, searchClicked)
+
+        // The in-page search replaces the page content; the hero and track list leave the screen.
+        compose.onNodeWithTag("playlist-search-field").assertExists()
+        compose.onNodeWithTag("playlist-search-close").assertExists()
+        compose.onNodeWithTag("playlist-header").assertDoesNotExist()
+        compose.onNodeWithTag("playlist-list").assertDoesNotExist()
+
+        compose.onNodeWithTag("playlist-search-close").performClick()
+
+        // Closing the search lands back on the same playlist page, never the global search tab.
+        compose.onNodeWithTag("playlist-header").assertExists()
+        compose.onNodeWithTag("playlist-list").assertExists()
+        compose.onNodeWithTag("playlist-search-field").assertDoesNotExist()
+    }
+
+    @Test
+    fun playlistSearchOnlyFiltersThisPlaylistsTracks() {
+        setScreen { PlaylistScreen(state = PreviewData.playlistState) }
+
+        compose.onNodeWithTag("playlist-search").performClick()
+        compose.onNodeWithTag("playlist-search-field").performTextInput("周杰伦")
+
+        // 「晴天」is the only track of this playlist by 周杰伦, so exactly one result remains.
+        compose.onNodeWithTag("playlist-search-result-0").assertExists()
+        compose.onNodeWithText("晴天").assertExists()
+        compose.onNodeWithTag("playlist-search-result-1").assertDoesNotExist()
+        compose.onNodeWithText("成都").assertDoesNotExist()
+    }
+
+    @Test
+    fun playlistSearchKeepsScrollPositionOnExit() {
+        setScreen { PlaylistScreen(state = PreviewData.playlistState) }
+
+        compose.onNodeWithTag("playlist-list").performScrollToNode(hasTestTag("playlist-song-9"))
+        compose.onNodeWithTag("playlist-search").performClick()
+        compose.onNodeWithTag("playlist-search-close").performClick()
+
+        // The list was never re-anchored: the song the user scrolled to is still on screen.
+        compose.onNodeWithTag("playlist-song-9").assertExists()
     }
 
     // -----------------------------------------------------------------------------------------

@@ -93,6 +93,19 @@ class LyricsImmersionTest {
     }
 
     @Test
+    fun immersiveLyricsViewportReachesTheBottomEdge() {
+        setLyrics()
+        hideControls()
+        val viewportBottom = compose.onNodeWithTag("player-lyrics-list")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val screenBottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue(
+            "immersive lyrics should reach the bottom edge: viewport=$viewportBottom screen=$screenBottom",
+            screenBottom - viewportBottom <= 2f,
+        )
+    }
+
+    @Test
     fun headerBlankDoesNotRevealAndThumbnailReturnsToCover() {
         setLyrics()
         hideControls()

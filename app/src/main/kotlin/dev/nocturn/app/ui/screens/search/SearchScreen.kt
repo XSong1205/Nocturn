@@ -46,7 +46,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,12 +112,13 @@ import dev.nocturn.app.ui.components.LocalBottomChromePadding
 import dev.nocturn.app.ui.components.PlaylistCard
 import dev.nocturn.app.ui.components.ScreenError
 import dev.nocturn.app.ui.components.ScreenLoading
-import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.components.blurAvailable
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.drawNocturnBackdrop
 import dev.nocturn.app.ui.components.glass
 import dev.nocturn.app.ui.components.rememberHaptics
+import dev.nocturn.app.ui.components.songListColumns
+import dev.nocturn.app.ui.components.songListItems
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.state.SearchTab
 import dev.nocturn.app.ui.state.SearchUiState
@@ -1048,25 +1048,26 @@ private fun SearchSongsTab(
     onSongMore: (Song) -> Unit,
     onLoadMore: () -> Unit,
 ) {
+    // The row inset comes from the shared density, so the column edges here match the playlist
+    // and daily lists instead of stacking an extra 8 dp on top of the row padding.
+    val columns = songListColumns()
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("search-results-songs"),
-        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 0.dp, bottom = bottomContentPadding()),
+        contentPadding = PaddingValues(top = 0.dp, bottom = bottomContentPadding()),
     ) {
-        itemsIndexed(state.songs, key = { _, song -> song.id }) { index, song ->
-            SongRow(
-                song = song,
-                onClick = { onSongClick(song, state.songs) },
-                modifier = Modifier.testTag("search-result-song"),
-                index = index + 1,
-                isPlaying = song.id == state.nowPlayingSongId,
-                isLiked = state.likedSongIds.contains(song.id),
-                onLikeClick = { onLikeClick(song) },
-                onMoreClick = { onSongMore(song) },
-                compact = true,
-            )
-        }
+        songListItems(
+            songs = state.songs,
+            keyPrefix = "search-result",
+            nowPlayingSongId = state.nowPlayingSongId,
+            likedSongIds = state.likedSongIds,
+            onSongClick = onSongClick,
+            onLikeClick = onLikeClick,
+            onSongMore = onSongMore,
+            columns = columns,
+            itemTag = { _, _ -> "search-result-song" },
+        )
         item(key = "paging-songs") {
             SearchPagingFooter(state = state, onLoadMore = onLoadMore)
         }

@@ -153,9 +153,10 @@ internal fun NowPlayingLayout(
                     landscape || lyricsBesidePlayback -> 24.dp
                     else -> (maxHeight * 0.045f).coerceIn(28.dp, 40.dp)
                 }
-                // The 48dp reveal target already provides bottom breathing room in immersion.
+                // The lyrics renderer is authored for an edge-to-edge viewport: its bottom fade
+                // softens the edge instead of a physical margin. Only the cover view keeps an inset.
                 val lowerInset = animateDpAsState(
-                    targetValue = if (hidden) 4.dp else bottomInset,
+                    targetValue = if (showLyrics) 0.dp else bottomInset,
                     animationSpec = tween(if (hidden) 400 else 300, easing = ImmersionEasing),
                     label = "player-bottom-inset",
                 )
@@ -198,7 +199,7 @@ internal fun NowPlayingLayout(
 
                     landscape -> {
                         val panelWidth = (maxWidth - 24.dp) * (1.1f / 2.1f)
-                        val stageHeight = maxHeight - bottomInset
+                        val stageHeight = maxHeight
                         val lyricWidth = if (hidden) maxWidth else maxWidth - panelWidth - 24.dp
                         Row(
                             modifier = Modifier.fillMaxSize().then(bottomPadding),
@@ -253,10 +254,10 @@ internal fun NowPlayingLayout(
                         } + 92.dp * extraTextScale
                         val scroll = maxHeight < minimumHeight
                         val lyricsStageHeight = 296.dp + 64.dp * extraTextScale
-                        val availableStageHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+                        val availableStageHeight = maxHeight
                         val stageHeight = animateDpAsState(
                             targetValue = if (scroll && hidden) {
-                                (maxHeight - 4.dp).coerceAtLeast(0.dp)
+                                maxHeight
                             } else {
                                 if (showLyrics) lyricsStageHeight else 236.dp + 64.dp * extraTextScale
                             },
@@ -352,11 +353,11 @@ private fun SinglePaneLyrics(
             artwork(Modifier.size(if (compact) 48.dp else 64.dp), true) { onShowLyricsChange(false) }
             Box(Modifier.weight(1f)) { details(true) }
         }
-        Column(Modifier.weight(1f).padding(top = 8.dp).onGloballyPositioned { onBodyTopChange(it.positionInRoot().y) }) {
+        Box(Modifier.weight(1f).padding(top = 8.dp).onGloballyPositioned { onBodyTopChange(it.positionInRoot().y) }) {
             PlayerLyricsPane(
                 lyrics = lyrics,
                 captions = captions,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 hidden = hidden,
                 // Reveal more of the same viewport while the dock moves. Only a final
                 // landscape width change needs new line breaks and prepared rasters.
@@ -369,23 +370,27 @@ private fun SinglePaneLyrics(
                 },
                 captionActivity = Modifier.controlActivity(immersion),
             )
-            AnimatedVisibility(
-                visible = hidden,
-                enter = expandVertically(tween(400, easing = ImmersionEasing)),
-                exit = shrinkVertically(tween(300, easing = ImmersionEasing)),
-            ) {
-                // A persistent blank target also exposes recovery to keyboard and screen readers.
-                Spacer(
-                    Modifier.fillMaxWidth().height(48.dp)
-                        .clickable(
-                            interactionSource = null,
-                            indication = null,
-                            role = Role.Button,
-                            onClickLabel = "显示播放控件",
-                        ) { immersion.reveal() }
-                        .semantics { contentDescription = "显示播放控件" }
-                        .testTag("player-reveal-controls"),
-                )
+            // The renderer fades its own bottom edge, so recovery is an overlay instead of a
+            // reserved strip: lyrics render all the way to the viewport bottom. The blank
+            // target still exposes recovery to keyboard and screen readers.
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = hidden,
+                    enter = fadeIn(tween(400, easing = ImmersionEasing)),
+                    exit = fadeOut(tween(300, easing = ImmersionEasing)),
+                ) {
+                    Spacer(
+                        Modifier.fillMaxWidth().height(48.dp)
+                            .clickable(
+                                interactionSource = null,
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = "显示播放控件",
+                            ) { immersion.reveal() }
+                            .semantics { contentDescription = "显示播放控件" }
+                            .testTag("player-reveal-controls"),
+                    )
+                }
             }
         }
     }
