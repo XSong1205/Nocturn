@@ -288,6 +288,12 @@ class LocalApiClientTest {
                     assertEquals("120", body["time"]?.jsonPrimitive?.content)
                     respondJson("""{"code":200,"data":"success"}""")
                 }
+                "/api/play/start" -> {
+                    assertEquals("347230", body["id"]?.jsonPrimitive?.content)
+                    assertEquals("12345", body["sourceid"]?.jsonPrimitive?.content)
+                    assertEquals("song", body["type"]?.jsonPrimitive?.content)
+                    respondJson("""{"code":200,"data":{"code":200}}""")
+                }
                 "/api/relay/play/state/submit" -> {
                     assertEquals("347230", body["id"]?.jsonPrimitive?.content)
                     assertEquals("ABC123XYZ456", body["sessionId"]?.jsonPrimitive?.content)
@@ -325,6 +331,9 @@ class LocalApiClientTest {
 
             val scrobbleResult = client.scrobble(id = 347230L, sourceId = 12345L, time = 120)
             assertEquals("200", scrobbleResult["code"]?.jsonPrimitive?.content)
+
+            val playStartResult = client.playStart(id = 347230L, sourceId = 12345L)
+            assertEquals("200", playStartResult["code"]?.jsonPrimitive?.content)
 
             val relayResult = client.relayPlayStateSubmit(
                 id = 347230L,

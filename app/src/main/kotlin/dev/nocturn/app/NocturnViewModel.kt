@@ -132,6 +132,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             lyriconEnabled = settings.lyriconEnabled,
             qqLyricFallbackEnabled = settings.qqLyricFallbackEnabled,
             scrobbleEnabled = settings.scrobbleEnabled,
+            playInfoUploadEnabled = settings.playInfoUploadEnabled,
             relayPlayStateEnabled = settings.relayPlayStateEnabled,
             searchHistoryCount = settings.searchHistory().size,
             version = appVersionName(),
@@ -233,12 +234,18 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var homeLoaded = false
     private var libraryLoaded = false
 
-    private var currentSessionId: String = generatePlaybackSessionId()
+    // --- Playback reporting: 播放信息上传 / 听歌打卡 / 播放状态 ---------------------------------
+    /** Session id for `relay/play/state/submit`, rotated whenever a new playback session starts. */
+    private var playbackSessionId: String = generatePlaybackSessionId()
     private var trackedSong: Song? = null
+    private var trackedSourceId: Long? = null
     private var trackedPlayedMs: Long = 0L
     private var lastSnapshotNanos: Long = 0L
     private var wasPlaying: Boolean = false
     private var hasScrobbledCurrent: Boolean = false
+    private var scrobbleAttempts: Int = 0
+    private var lastPlayStateSubmitMs: Long = 0L
+    private var reportedDiscontinuity: Long = 0L
 
     init {
         observeFavoriteState()
@@ -1282,6 +1289,11 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         mutableSettings.update { it.copy(scrobbleEnabled = enabled) }
     }
 
+    fun setPlayInfoUploadEnabled(enabled: Boolean) {
+        settings.playInfoUploadEnabled = enabled
+        mutableSettings.update { it.copy(playInfoUploadEnabled = enabled) }
+    }
+
     fun setRelayPlayStateEnabled(enabled: Boolean) {
         settings.relayPlayStateEnabled = enabled
         mutableSettings.update { it.copy(relayPlayStateEnabled = enabled) }
@@ -2232,7 +2244,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         applyNowPlaying(song?.id)
-        updatePlaybackTracking(song, snapshot, songChanged, playingChanged)
+        updatePlaybackTracking(song, snapshot, playingChanged)
         if (song == null && mutableShowPlayerMore.value) {
             // The player-more sheet has nothing to act on once the queue is gone.
             mutableShowPlayerMore.value = false
@@ -2279,88 +2291,150 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         mutableLibrary.update { it.copy(nowPlayingSongId = songId) }
     }
 
+    /**
+     * Drives the three server-side reporting features from the playback snapshot stream:
+     * 播放信息上传 (startplay → 最近播放), 听歌打卡 (30s / 50%) and 播放状态 (session + progress).
+     *
+     * Reporting must not wait for the track to change: a user who pauses or quits after one full
+     * song has to be reported too, and the relay heartbeat keeps 正在播放 in sync while playing.
+     */
     private fun updatePlaybackTracking(
         currentSong: Song?,
         snapshot: PlaybackSnapshot,
-        songChanged: Boolean,
         playingChanged: Boolean,
     ) {
-        val now = System.nanoTime()
-        val currentTracked = trackedSong
+        val nowNanos = System.nanoTime()
+        val nowMs = System.currentTimeMillis()
+        val previousSong = trackedSong
+        // Compare against the reported track, never against the UI state: `playResolvedSongs`
+        // optimistically writes the new song into `player.song` before the media session reports
+        // it, so a UI-derived "song changed" flag stays false for the first track of every queue
+        // and the whole reporting pipeline would never start.
+        val trackChanged = if (currentSong == null) previousSong != null else currentSong.id != previousSong?.id
 
-        if (songChanged || (currentSong == null && currentTracked != null)) {
-            if (currentTracked != null && !hasScrobbledCurrent && settings.scrobbleEnabled) {
-                val playedSec = (trackedPlayedMs / 1000).toInt()
-                val totalSec = ((currentTracked.durationMs) / 1000).toInt()
-                val meets30s = playedSec >= 30
-                val meets50pct = totalSec > 0 && playedSec >= (totalSec / 2)
-                if (meets30s || meets50pct) {
-                    hasScrobbledCurrent = true
-                    triggerScrobble(currentTracked, playedSec, totalSec)
-                }
-            }
+        if (trackChanged) {
+            // Leaving a track re-checks the threshold so a finished listen is never dropped.
+            if (previousSong != null) scrobbleIfEligible(previousSong, allowRetry = true)
             trackedSong = currentSong
             trackedPlayedMs = 0L
             hasScrobbledCurrent = false
-            lastSnapshotNanos = now
+            scrobbleAttempts = 0
+            lastSnapshotNanos = nowNanos
             wasPlaying = snapshot.playing
+            lastPlayStateSubmitMs = 0L
+            reportedDiscontinuity = snapshot.positionDiscontinuity
+            if (currentSong == null) {
+                // Queue drained: the next playback starts a new relay session.
+                playbackSessionId = generatePlaybackSessionId()
+                return
+            }
+            if (previousSong == null) playbackSessionId = generatePlaybackSessionId()
+            trackedSourceId = queuePlaylist?.id
+            reportPlaybackStarted(currentSong)
+            return
+        }
 
-            if (currentSong != null && settings.relayPlayStateEnabled) {
-                triggerPlayStateSubmit(currentSong.id, (snapshot.positionMs / 1000).toInt())
-            }
-        } else if (currentSong != null) {
-            if (wasPlaying && !snapshot.buffering && lastSnapshotNanos > 0L) {
-                val deltaMs = (now - lastSnapshotNanos) / 1_000_000L
-                if (deltaMs in 1..5000) {
-                    // Track content time, not wall-clock time: 2× playback listens twice as fast.
-                    val speed = snapshot.playbackSpeed.takeIf { it.isFinite() && it > 0f } ?: 1f
-                    trackedPlayedMs += (deltaMs * speed).toLong()
-                }
-            }
-            lastSnapshotNanos = now
+        if (currentSong == null) {
+            lastSnapshotNanos = nowNanos
             wasPlaying = snapshot.playing
+            return
+        }
 
-            if (playingChanged && settings.relayPlayStateEnabled) {
-                triggerPlayStateSubmit(currentSong.id, (snapshot.positionMs / 1000).toInt())
+        if (wasPlaying && !snapshot.buffering && lastSnapshotNanos > 0L) {
+            val deltaMs = (nowNanos - lastSnapshotNanos) / 1_000_000L
+            if (deltaMs in 1..MAX_PROGRESS_STEP_MS) {
+                // Track content time, not wall-clock time: 2× playback listens twice as fast.
+                val speed = snapshot.playbackSpeed.takeIf { it.isFinite() && it > 0f } ?: 1f
+                trackedPlayedMs += (deltaMs * speed).toLong()
             }
+        }
+        lastSnapshotNanos = nowNanos
+        wasPlaying = snapshot.playing
+
+        scrobbleIfEligible(currentSong)
+
+        if (!settings.relayPlayStateEnabled) return
+        val seeked = snapshot.positionDiscontinuity != reportedDiscontinuity
+        if (seeked) reportedDiscontinuity = snapshot.positionDiscontinuity
+        val heartbeatDue = snapshot.playing && nowMs - lastPlayStateSubmitMs >= PLAY_STATE_HEARTBEAT_MS
+        if (playingChanged || seeked || heartbeatDue) {
+            lastPlayStateSubmitMs = nowMs
+            submitPlayState(currentSong.id, (snapshot.positionMs / 1000).toInt())
         }
     }
 
-    private fun triggerScrobble(song: Song, playedSec: Int, totalSec: Int) {
+    /**
+     * Reports the listen once it satisfies NetEase's 30s / 50% rule. Failures are retried on later
+     * ticks (bounded) instead of being swallowed, because a rejected NCBL upload would otherwise
+     * leave the track permanently unreported.
+     */
+    private fun scrobbleIfEligible(song: Song, allowRetry: Boolean = false) {
+        if (hasScrobbledCurrent || !settings.scrobbleEnabled) return
+        if (!allowRetry && scrobbleAttempts >= MAX_SCROBBLE_ATTEMPTS) return
+        val playedSec = (trackedPlayedMs / 1000).toInt()
+        val totalSec = (song.durationMs / 1000).toInt()
+        if (playedSec < SCROBBLE_MIN_SECONDS && !(totalSec > 0 && playedSec >= totalSec / 2)) return
+        hasScrobbledCurrent = true
+        scrobbleAttempts += 1
         val quality = container.openedStreams.get(song.id)?.reportedQuality
+        val sourceId = trackedSourceId
         viewModelScope.launch {
-            try {
+            val reported = try {
                 repository.scrobble(
                     songId = song.id,
                     timeSeconds = playedSec,
                     totalSeconds = totalSec.takeIf { it > 0 },
-                    sourceId = null,
+                    sourceId = sourceId,
                     source = "list",
                     songName = song.name,
                     artistName = song.artists.joinToString("/") { it.name },
                     level = quality,
                 )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
-                // Background telemetry; best effort
+                false
+            }
+            if (!reported && trackedSong?.id == song.id && scrobbleAttempts < MAX_SCROBBLE_ATTEMPTS) {
+                hasScrobbledCurrent = false
             }
         }
     }
 
-    private fun triggerPlayStateSubmit(songId: Long, progressSec: Int) {
+    /** Uploads 播放信息 (最近播放) and the first 播放状态 for a track the moment it starts. */
+    private fun reportPlaybackStarted(song: Song) {
+        val sourceId = trackedSourceId
+        if (settings.playInfoUploadEnabled) {
+            viewModelScope.launch {
+                try {
+                    repository.reportPlayStarted(songId = song.id, sourceId = sourceId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Background telemetry; best effort
+                }
+            }
+        }
+        if (settings.relayPlayStateEnabled) submitPlayState(song.id, 0)
+    }
+
+    private fun submitPlayState(songId: Long, progressSec: Int) {
         val mode = when {
             mutablePlayer.value.repeatMode == RepeatMode.One -> "single_cycle"
             mutablePlayer.value.shuffle -> "random"
             else -> "list_loop"
         }
-        val sessionId = currentSessionId
+        val sessionId = playbackSessionId
         viewModelScope.launch {
             try {
                 repository.submitPlayState(
                     songId = songId,
                     sessionId = sessionId,
-                    progressSeconds = progressSec,
+                    progressSeconds = progressSec.coerceAtLeast(0),
                     playMode = mode,
                 )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // Background telemetry; best effort
             }
@@ -2596,3 +2670,15 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         // here would break recreated activities, so ownership stays with NocturnApplication.
     }
 }
+
+/** A snapshot that arrives later than this is treated as a stall, not as listened time. */
+private const val MAX_PROGRESS_STEP_MS = 5000L
+
+/** NetEase counts a listen from 30 seconds, or from half of a track shorter than one minute. */
+private const val SCROBBLE_MIN_SECONDS = 30
+
+/** Bounded retries: a rejected NCBL upload falls back to the classic weblog once more. */
+private const val MAX_SCROBBLE_ATTEMPTS = 3
+
+/** Keeps 正在播放 fresh while a track plays without flooding the relay endpoint. */
+private const val PLAY_STATE_HEARTBEAT_MS = 30_000L

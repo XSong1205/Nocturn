@@ -374,6 +374,25 @@ suspend fun LocalApiClient.scrobble(
     })
 }
 
+/**
+ * Reports a single `startplay` log entry. The official client uploads this the moment playback
+ * starts, which is what makes a track appear in 最近播放 without waiting for the scrobble window.
+ */
+suspend fun LocalApiClient.playStart(
+    id: Long,
+    sourceId: Long? = null,
+    type: String = "song",
+    cookie: String? = null,
+): JsonObject {
+    require(id > 0) { "A positive song ID is required." }
+    return request(LocalApiEndpoint.PlayStart, buildJsonObject {
+        put("id", id.toString())
+        sourceId?.takeIf { it > 0 }?.let { put("sourceid", it.toString()) }
+        put("type", type)
+        cookie?.takeIf { it.isNotBlank() }?.let { put("cookie", it) }
+    })
+}
+
 suspend fun LocalApiClient.relayPlayStateSubmit(
     id: Long,
     sessionId: String? = null,
@@ -383,6 +402,7 @@ suspend fun LocalApiClient.relayPlayStateSubmit(
     cookie: String? = null,
 ): JsonObject {
     require(id > 0) { "A positive song ID is required." }
+    require(progress >= 0) { "Playback progress cannot be negative." }
     return request(LocalApiEndpoint.RelayPlayStateSubmit, buildJsonObject {
         put("id", id.toString())
         sessionId?.takeIf { it.isNotBlank() }?.let { put("sessionId", it) }

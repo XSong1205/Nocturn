@@ -75,6 +75,9 @@ export const endpoints = Object.freeze({
   'register/checktoken/v3': { module: 'register_checktoken_v3', params: ['refresh'] },
   'scrobble/v1': { module: 'scrobble_v1', params: ['id', 'time', 'total', 'sourceid', 'source', 'name', 'artist', 'bitrate', 'level', 'vip'], required: ['id', 'time'] },
   scrobble: { module: 'scrobble', params: ['id', 'sourceid', 'time'], required: ['id'] },
+  // Non-upstream route: single `startplay` weblog entry (handled by ./play-start.cjs) so a track
+  // reaches 最近播放 as soon as playback starts instead of at the scrobble threshold.
+  'play/start': { module: null, params: ['id', 'sourceid', 'type'], required: ['id'] },
   'relay/play/state/submit': { module: 'relay_play_state_submit', params: ['id', 'sessionId', 'progress', 'playMode', 'type'], required: ['id'] },
   'top/song': { module: 'top_song', params: ['type'] },
   // Non-upstream source: QQ Music QRC lyrics (handled by ./qq-qrc.cjs, returns raw ciphertext).
@@ -145,6 +148,7 @@ export function validateParameters(endpoint, body) {
         : endpoint === 'banner' ? ['0', '1', '2', '3'].includes(String(value))
         : endpoint === 'playlist/create' ? ['NORMAL', 'VIDEO', 'SHARED'].includes(value)
         : endpoint === 'relay/play/state/submit' ? ['song', 'video', 'program'].includes(value)
+        : endpoint === 'play/start' ? value === 'song'
         : endpoint === 'top/song' ? ['0', '7', '96', '8', '16'].includes(String(value))
         : searchTypes.has(String(value));
       if (!accepted) return 'Unsupported type.';

@@ -144,6 +144,12 @@ interface MusicRepository {
     /** Claims free listening time via incentive ad reward flow. */
     suspend fun claimFreeListen(): FreeListenClaimResult = FreeListenClaimResult(false, "Not implemented")
 
+    /**
+     * Reports a `startplay` log entry so the track shows up in 最近播放 right away. The official
+     * client sends this at playback start; scrobbling only happens once the listen threshold is met.
+     */
+    suspend fun reportPlayStarted(songId: Long, sourceId: Long? = null): Boolean = false
+
     /** Scrobble playback reporting. NCBL v1 encrypted report with fallback to classic scrobble. */
     suspend fun scrobble(
         songId: Long,

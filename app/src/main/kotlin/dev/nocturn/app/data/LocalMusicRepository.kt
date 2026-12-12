@@ -33,6 +33,7 @@ import dev.nocturn.localapi.client.createLocalApi
 import dev.nocturn.localapi.client.qqLyricQrc
 import dev.nocturn.localapi.client.qqSearch
 import dev.nocturn.localapi.client.relayPlayStateSubmit
+import dev.nocturn.localapi.client.playStart
 import dev.nocturn.localapi.client.scrobble
 import dev.nocturn.localapi.client.scrobbleV1
 import kotlinx.coroutines.CancellationException
@@ -1036,6 +1037,19 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         }
     }
 
+    override suspend fun reportPlayStarted(songId: Long, sourceId: Long?): Boolean =
+        withContext(Dispatchers.IO) {
+            guarded {
+                require(songId > 0) { "A positive song ID is required." }
+                val result = api().playStart(
+                    id = songId,
+                    sourceId = sourceId?.takeIf { it > 0 },
+                    cookie = cookieOrNull(),
+                )
+                result.int("code") == 200
+            }
+        }
+
     override suspend fun scrobble(
         songId: Long,
         timeSeconds: Int,
@@ -1049,8 +1063,13 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         guarded {
             require(songId > 0 && timeSeconds > 0) { "A positive song ID and positive played time are required." }
             val cookie = cookieOrNull()
-            try {
-                val result = api().scrobbleV1(
+            val vip = (session.value?.vipLevel ?: 0) > 0
+            // NCBL v1 is the preferred path, but it fails closed on rate limiting, a missing
+            // MUSIC_U or a rejected payload, and it answers with a business code instead of
+            // throwing. Only treating exceptions as failure left the classic weblog report
+            // unreachable, so nothing was reported at all.
+            val encrypted = try {
+                api().scrobbleV1(
                     id = songId,
                     time = timeSeconds,
                     total = totalSeconds,
@@ -1059,21 +1078,29 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                     name = songName,
                     artist = artistName,
                     level = level,
-                    vip = (session.value?.vipLevel ?: 0) > 0,
+                    vip = vip,
                     cookie = cookie,
                 )
-                result["code"]?.jsonPrimitive?.content == "200"
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                val fallback = api().scrobble(
+                null
+            }
+            if (encrypted?.int("code") == 200) return@guarded true
+            // Classic weblog scrobble: startplay + play logs, which is what feeds 听歌排行.
+            val fallback = try {
+                api().scrobble(
                     id = songId,
-                    sourceId = sourceId,
+                    sourceId = sourceId?.takeIf { it > 0 },
                     time = timeSeconds,
                     cookie = cookie,
                 )
-                fallback["code"]?.jsonPrimitive?.content == "200"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
             }
+            fallback?.int("code") == 200
         }
     }
 
@@ -1089,11 +1116,11 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
             val result = api().relayPlayStateSubmit(
                 id = songId,
                 sessionId = sessionId,
-                progress = progressSeconds,
+                progress = progressSeconds.coerceAtLeast(0),
                 playMode = playMode,
                 cookie = cookie,
             )
-            result["code"]?.jsonPrimitive?.content == "200"
+            result.int("code") == 200
         }
     }
 

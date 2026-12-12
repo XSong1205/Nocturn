@@ -76,6 +76,8 @@ enum class LocalApiEndpoint(val path: String) {
     RegisterCheckToken("register/checktoken/v3"),
     ScrobbleV1("scrobble/v1"),
     Scrobble("scrobble"),
+    /** Non-upstream route: single `startplay` log entry so a track reaches 最近播放 on play. */
+    PlayStart("play/start"),
     RelayPlayStateSubmit("relay/play/state/submit"),
     TopSong("top/song"),
     /** Non-upstream source: QQ Music QRC lyrics. Returns raw ciphertext; decryption and parsing stay on the Kotlin side. */

@@ -190,6 +190,16 @@ class SettingsStore(context: Context) {
             preferences.edit().putBoolean(KEY_LYRICON_ENABLED, value).apply()
         }
 
+    /**
+     * Uploads a `startplay` log entry when playback starts, which is what fills 最近播放 on the
+     * server. Independent from [scrobbleEnabled]: 打卡 updates play counts, this updates the list.
+     */
+    var playInfoUploadEnabled: Boolean
+        get() = preferences.getBoolean(KEY_PLAY_INFO_UPLOAD, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_PLAY_INFO_UPLOAD, value).apply()
+        }
+
     /** Auto-submit listen logs (scrobble) to update play counts/rankings; on by default. */
     var scrobbleEnabled: Boolean
         get() = preferences.getBoolean(KEY_SCROBBLE_ENABLED, true)
@@ -251,6 +261,7 @@ class SettingsStore(context: Context) {
         const val KEY_PLAYBACK_SPEED = "playback-speed"
         const val KEY_LYRICON_ENABLED = "lyricon-enabled"
         const val KEY_SCROBBLE_ENABLED = "scrobble-enabled"
+        const val KEY_PLAY_INFO_UPLOAD = "play-info-upload-enabled"
         const val KEY_RELAY_PLAY_STATE_ENABLED = "relay-play-state-enabled"
         const val KEY_AUTO_CLAIM_FREE_LISTEN = "auto-claim-free-listen"
         const val KEY_QQ_LYRIC_FALLBACK = "qq-lyric-fallback"

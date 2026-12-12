@@ -94,6 +94,24 @@
 
 上游组合 `/playlist/update` 直接将文本插值到 JSON 字符串，本地只开放独立元数据接口，名称或简介含引号、换行时仍按对象值传递。
 
+## 播放上报（最近播放 / 听歌打卡 / 播放状态）
+
+三条上报链路各自独立，互为补充：
+
+| 能力 | 上游接口 | 本地路由 | 触发时机 |
+| --- | --- | --- | --- |
+| 播放信息上传 | `POST /api/feedback/weblog`（`startplay`） | `/api/play/start`（本地适配，非上游路由） | 起播瞬间，用于「最近播放」 |
+| 听歌打卡 | `/scrobble/v1`（NCBL 加密），回退 `/scrobble`（weblog `startplay` + `play`） | `/api/scrobble/v1`、`/api/scrobble` | 达到 30 秒或时长一半时立即上报 |
+| 播放状态 | `/relay/play/state/submit` | `/api/relay/play/state/submit` | 起播、切歌、暂停/继续、跳转、每 30 秒心跳 |
+
+约定与实现要点：
+
+- `/scrobble/v1` 失败时返回的是业务码（限流 `rate`、缺 `MUSIC_U`、`502`），不会抛异常；客户端必须把非 200 当作失败并回退到 `/scrobble`，否则 weblog 日志不会发出，表现为「听了却没有任何记录」。
+- `sourceid` 传入当前队列来源歌单/专辑 id（`queuePlaylist`），未知时省略；上游会用它写 `content: id=<sourceid>`。
+- 上报触发必须以「已上报的歌曲」为基准（`trackedSong`），不能用 UI 状态推导的换歌标记：`playResolvedSongs` 会在媒体会话确认前把新歌写进 `player.song`，导致首首歌的换歌标记恒为 `false`，整条上报链路不会启动。
+- 播放会话 id（12 位大写字母数字）在一次连续播放内保持不变，队列播完或重新起播时轮换。
+- 上报失败按上限重试，不静默丢弃；开关见设置「播放与音质 → 音源与同步」。
+
 ## 歌词
 
 - `/lyric` 获取普通歌词。

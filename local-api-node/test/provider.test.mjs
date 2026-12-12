@@ -42,3 +42,39 @@ test('unblock boolean is normalized to string for song_url_v1', () => {
   assert.equal(parameters({ unblock: false }, {}).unblock, 'false');
   assert.equal(parameters({}, {}).unblock, undefined);
 });
+
+test('play/start uploads exactly one startplay entry to the client-log domain', async () => {
+  const createPlayStart = require('../src/play-start.cjs');
+  let captured;
+  const playStart = createPlayStart(async (url, body, option) => {
+    captured = { url, body, option };
+    return { body: { code: 200 } };
+  });
+  const result = await playStart(parameters({ id: '347230', sourceid: '12345' }, { MUSIC_U: 'token' }));
+  assert.equal(captured.url, '/api/feedback/weblog');
+  assert.equal(captured.option.crypto, 'eapi');
+  assert.equal(captured.option.domain, 'https://clientlog.music.163.com');
+  assert.equal(captured.option.cookie.MUSIC_U, 'token');
+  assert.deepEqual(JSON.parse(captured.body.logs), [{
+    action: 'startplay',
+    json: {
+      id: '347230',
+      type: 'song',
+      mainsite: '1',
+      mainsiteWeb: '1',
+      content: 'id=12345',
+    },
+  }]);
+  assert.equal(result.body.code, 200);
+});
+
+test('play/start leaves content empty when the source list is unknown', async () => {
+  const createPlayStart = require('../src/play-start.cjs');
+  let captured;
+  const playStart = createPlayStart(async (_url, body) => {
+    captured = body;
+    return { body: { code: 200 } };
+  });
+  await playStart(parameters({ id: '347230' }, {}));
+  assert.equal(JSON.parse(captured.logs)[0].json.content, 'id=');
+});

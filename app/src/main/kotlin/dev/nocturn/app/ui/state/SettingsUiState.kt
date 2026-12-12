@@ -29,6 +29,7 @@ data class SettingsUiState(
     val lyriconEnabled: Boolean = true,
     val qqLyricFallbackEnabled: Boolean = false,
     val scrobbleEnabled: Boolean = true,
+    val playInfoUploadEnabled: Boolean = true,
     val relayPlayStateEnabled: Boolean = true,
     val searchHistoryCount: Int = 0,
     val cacheSizeBytes: Long = 0L,

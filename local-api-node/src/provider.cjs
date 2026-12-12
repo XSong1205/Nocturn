@@ -97,8 +97,10 @@ module.exports = function createProvider(dataDirectory) {
   axios.defaults.timeout = 12000;
   const qqQrc = require('./qq-qrc.cjs')(axios);
   const qqSearch = require('./qq-search.cjs')(axios);
+  const playStart = require('./play-start.cjs');
   const { cookieToJson } = require('@neteasecloudmusicapienhanced/api/util/index.js');
   const request = require('@neteasecloudmusicapienhanced/api/util/request.js');
+  const reportPlayStarted = playStart(request);
   const registerXeapi = require('@neteasecloudmusicapienhanced/api/module/register_xeapikey.js');
   let keyPromise;
   let keyDeviceId;
@@ -120,10 +122,12 @@ module.exports = function createProvider(dataDirectory) {
   return async function provider(endpoint, params) {
     if (endpoint === 'qq/lyric/qrc') return qqQrc(params);
     if (endpoint === 'qq/search') return qqSearch(params);
+    const cookie = cookieToJson(params.cookie || '');
+    // Explicitly adapted route: a single `startplay` weblog entry (no upstream module).
+    if (endpoint === 'play/start') return reportPlayStarted(providerParameters(params, cookie));
     const handler = modules[endpoint];
     if (!handler) throw new Error('Unsupported endpoint.');
     if (endpoint === 'song/url/v1' || endpoint === 'register/anonimous' || endpoint === 'ad/get' || endpoint === 'ad/listening/rights' || endpoint === 'ad/listening/rights/gain') await ensureXeapiKey();
-    const cookie = cookieToJson(params.cookie || '');
     if (endpoint === 'song/url/v1' && params.level === 'dolby' && !cookie.os) {
       cookie.os = 'pc';
     }
