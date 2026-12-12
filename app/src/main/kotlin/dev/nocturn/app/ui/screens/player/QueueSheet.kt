@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SheetValue
@@ -34,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.ui.components.EmptyState
+import dev.nocturn.app.ui.components.GlassModalBottomSheet
 import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.state.PlayerUiState
 import kotlinx.coroutines.launch
@@ -60,12 +60,10 @@ internal fun PlayerQueueSheet(
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = (state.currentIndex - 1).coerceAtLeast(0),
     )
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier

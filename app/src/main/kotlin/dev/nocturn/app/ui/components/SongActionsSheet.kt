@@ -37,11 +37,12 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,6 +62,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.nocturn.app.data.download.DownloadEntry
+import dev.nocturn.app.data.download.DownloadState
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.displayName
@@ -107,12 +110,10 @@ fun SongActionsSheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -121,7 +122,7 @@ fun SongActionsSheet(
                 .padding(bottom = 20.dp)
                 .testTag("song-actions-sheet"),
         ) {
-            SongActionsHeader(song = song)
+            SongActionsHeader(song = song, download = state.download)
             SongActionList(
                 state = state,
                 onToggleLike = onToggleLike,
@@ -220,15 +221,21 @@ fun SongActionList(
                 download?.isPlayable == true -> Icons.Rounded.DownloadDone
                 else -> Icons.Rounded.Download
             },
-            title = "下载",
+            title = when {
+                download?.isPlayable == true -> "已下载"
+                download?.state == DownloadState.Failed -> "重新下载"
+                else -> "下载"
+            },
             subtitle = when {
-                download?.isActive == true -> "下载中 · 点击取消"
-                download?.isPlayable == true -> "已下载 · 点击删除"
+                download?.isActive == true -> "${download.statusLabel} · 点击取消"
+                download?.isPlayable == true -> downloadSubtitle(download)
+                download?.state == DownloadState.Failed -> download.statusLabel
                 else -> "下载后可离线播放"
             },
             testTag = "song-action-download",
             iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
             iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            progress = download?.takeIf { it.isActive }?.progress,
             onClick = {
                 when {
                     download?.isActive == true -> onCancelDownload(song)
@@ -237,6 +244,8 @@ fun SongActionList(
                 }
             },
         )
+
+        SheetGroupDivider()
 
         // 4. Song metadata.
         SongActionRow(
@@ -313,8 +322,12 @@ fun SongActionList(
     if (confirmRemoveDownload) {
         AlertDialog(
             onDismissRequest = { confirmRemoveDownload = false },
+            containerColor = glassDialogContainerColor(),
             title = { Text("删除本地下载") },
-            text = { Text("将删除《${song.name}》已下载的音频文件，之后需要重新下载才能离线播放。") },
+            text = {
+                BlurBehindWindow()
+                Text("将删除《${song.name}》已下载的音频文件，之后需要重新下载才能离线播放。")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemoveDownload = false
@@ -330,30 +343,37 @@ fun SongActionList(
 
 /** Cover, title and "artist · album" identity line above the action rows. */
 @Composable
-private fun SongActionsHeader(song: Song) {
+private fun SongActionsHeader(song: Song, download: DownloadEntry?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverArt(
             imageUrl = song.cover,
-            modifier = Modifier.size(56.dp),
-            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.size(64.dp),
+            shape = MaterialTheme.shapes.medium,
             seed = song.id.hashCode(),
             contentDescription = null,
             placeholderIcon = Icons.Rounded.MusicNote,
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = song.name,
-                style = MaterialTheme.typography.titleMediumEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = song.name,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (song.isVipOnly) {
+                    Spacer(Modifier.width(6.dp))
+                    VipTag()
+                }
+            }
             Spacer(Modifier.height(2.dp))
             Text(
                 text = song.album?.name
@@ -365,9 +385,43 @@ private fun SongActionsHeader(song: Song) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetaChip(text = formatDuration(song.durationMs))
+                download?.takeIf { it.isPlayable }?.let { entry ->
+                    MetaChip(
+                        text = entry.quality?.displayName() ?: "已下载",
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                }
+                if (song.isUnplayable) {
+                    MetaChip(
+                        text = "版权受限",
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
         }
     }
-    Spacer(Modifier.height(8.dp))
+}
+
+/** Hairline between the primary action group and the browse group. */
+@Composable
+private fun SheetGroupDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+}
+
+/** "已下载 · 音质 · 大小 · 点击删除" for a finished local copy. */
+private fun downloadSubtitle(entry: DownloadEntry): String = buildString {
+    append("已下载")
+    entry.quality?.let { quality -> append(" · ").append(quality.displayName()) }
+    if (entry.sizeBytes > 0L) append(" · ").append(formatFileSize(entry.sizeBytes))
+    append(" · 点击删除")
 }
 
 /** Inline feedback line shown instead of the shell snackbar, which a modal sheet would cover. */
@@ -407,6 +461,7 @@ private fun SongActionRow(
     showChevron: Boolean = false,
     iconContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     iconContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    progress: Float? = null,
     hapticEffect: (NocturnHaptics) -> Unit = { haptics -> haptics.tap() },
 ) {
     val haptics = rememberHaptics()
@@ -417,6 +472,7 @@ private fun SongActionRow(
         },
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 64.dp)
             .testTag(testTag),
         enabled = enabled,
         leadingContent = {
@@ -424,13 +480,13 @@ private fun SongActionRow(
                 shape = CircleShape,
                 color = iconContainerColor,
                 contentColor = iconContentColor,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(44.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -440,25 +496,41 @@ private fun SongActionRow(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         } else {
             null
         },
         supportingContent = {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        color = MaterialTheme.colorScheme.tertiary,
+                        trackColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f),
+                    )
+                }
+            }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
@@ -476,11 +548,9 @@ internal fun PlaylistPickerSheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -488,14 +558,18 @@ internal fun PlaylistPickerSheet(
                 .padding(bottom = 20.dp)
                 .testTag("playlist-picker-sheet"),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
                 Text(
                     text = "添加到歌单",
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "选择要添加到的歌单",
+                    text = if (state.playlists.isEmpty()) {
+                        "选择要添加到的歌单"
+                    } else {
+                        "选择要添加到的歌单 · 共 ${state.playlists.size} 个"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -593,6 +667,7 @@ internal fun SongInfoDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("song-info-dialog"),
+        containerColor = glassDialogContainerColor(),
         title = {
             Text(
                 text = "歌曲信息",
@@ -600,6 +675,7 @@ internal fun SongInfoDialog(
             )
         },
         text = {
+            BlurBehindWindow()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -756,6 +832,7 @@ internal fun ArtistChoiceDialog(
     val haptics = rememberHaptics()
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = glassDialogContainerColor(),
         title = {
             Text(
                 text = "选择歌手",
@@ -763,6 +840,7 @@ internal fun ArtistChoiceDialog(
             )
         },
         text = {
+            BlurBehindWindow()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

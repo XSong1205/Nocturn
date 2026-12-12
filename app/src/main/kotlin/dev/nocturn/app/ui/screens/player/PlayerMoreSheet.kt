@@ -51,7 +51,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
@@ -77,10 +76,13 @@ import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.displayName
 import dev.nocturn.app.data.model.selectableQualities
 import dev.nocturn.app.ui.components.ArtistChoiceDialog
+import dev.nocturn.app.ui.components.BlurBehindWindow
 import dev.nocturn.app.ui.components.CoverArt
+import dev.nocturn.app.ui.components.GlassModalBottomSheet
 import dev.nocturn.app.ui.components.PlaylistPickerSheet
 import dev.nocturn.app.ui.components.SongInfoDialog
 import dev.nocturn.app.ui.components.VipTag
+import dev.nocturn.app.ui.components.glassDialogContainerColor
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.state.SongActionsUiState
@@ -146,12 +148,10 @@ fun PlayerMoreSheet(
     var confirmRemoveDownload by rememberSaveable(song.id) { mutableStateOf(false) }
     val download = songActions.download
 
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -332,8 +332,12 @@ fun PlayerMoreSheet(
     if (confirmRemoveDownload) {
         AlertDialog(
             onDismissRequest = { confirmRemoveDownload = false },
+            containerColor = glassDialogContainerColor(),
             title = { Text("删除本地下载") },
-            text = { Text("将删除《${song.name}》已下载的音频文件，之后需要重新下载才能离线播放。") },
+            text = {
+                BlurBehindWindow()
+                Text("将删除《${song.name}》已下载的音频文件，之后需要重新下载才能离线播放。")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemoveDownload = false

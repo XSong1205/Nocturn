@@ -168,7 +168,7 @@ class SongMoreSheetsTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("song-action-download").performScrollTo()
-        compose.onNodeWithText("已下载 · 点击删除").assertExists()
+        compose.onNodeWithText("点击删除", substring = true).assertExists()
         compose.onNodeWithTag("song-action-download").performClick()
         // Deleting a local payload is confirmed before the file disappears.
         compose.onNodeWithText("删除本地下载").assertExists()
