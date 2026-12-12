@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -152,6 +153,17 @@ internal fun NowPlayingLayout(
                     landscape || lyricsBesidePlayback -> 24.dp
                     else -> (maxHeight * 0.045f).coerceIn(28.dp, 40.dp)
                 }
+                // The 48dp reveal target already provides bottom breathing room in immersion.
+                val lowerInset = animateDpAsState(
+                    targetValue = if (hidden) 4.dp else bottomInset,
+                    animationSpec = tween(if (hidden) 400 else 300, easing = ImmersionEasing),
+                    label = "player-bottom-inset",
+                )
+                val bottomPadding = Modifier.layout { measurable, constraints ->
+                    val inset = lowerInset.value.roundToPx().coerceAtMost(constraints.maxHeight)
+                    val child = measurable.measure(constraints.offset(vertical = -inset))
+                    layout(child.width, child.height + inset) { child.placeRelative(0, 0) }
+                }
                 when {
                     lyricsBesidePlayback -> Row(
                         modifier = Modifier.fillMaxSize().padding(top = 8.dp, bottom = bottomInset),
@@ -189,7 +201,7 @@ internal fun NowPlayingLayout(
                         val stageHeight = maxHeight - bottomInset
                         val lyricWidth = if (hidden) maxWidth else maxWidth - panelWidth - 24.dp
                         Row(
-                            modifier = Modifier.fillMaxSize().padding(bottom = bottomInset),
+                            modifier = Modifier.fillMaxSize().then(bottomPadding),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             PlayerStage(
@@ -244,7 +256,7 @@ internal fun NowPlayingLayout(
                         val availableStageHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
                         val stageHeight = animateDpAsState(
                             targetValue = if (scroll && hidden) {
-                                availableStageHeight
+                                (maxHeight - 4.dp).coerceAtLeast(0.dp)
                             } else {
                                 if (showLyrics) lyricsStageHeight else 236.dp + 64.dp * extraTextScale
                             },
@@ -257,7 +269,7 @@ internal fun NowPlayingLayout(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                                .padding(bottom = bottomInset),
+                                .then(bottomPadding),
                         ) {
                             PlayerStage(
                                 showLyrics = showLyrics,
@@ -365,7 +377,12 @@ private fun SinglePaneLyrics(
                 // A persistent blank target also exposes recovery to keyboard and screen readers.
                 Spacer(
                     Modifier.fillMaxWidth().height(48.dp)
-                        .clickable(role = Role.Button, onClickLabel = "显示播放控件") { immersion.reveal() }
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = "显示播放控件",
+                        ) { immersion.reveal() }
                         .semantics { contentDescription = "显示播放控件" }
                         .testTag("player-reveal-controls"),
                 )
