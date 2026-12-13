@@ -54,7 +54,7 @@ internal fun PlayerQueueSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     // Open with the current song in view, one row of context above it.
     val listState = rememberLazyListState(

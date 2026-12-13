@@ -153,10 +153,9 @@ internal fun NowPlayingLayout(
                     landscape || lyricsBesidePlayback -> 24.dp
                     else -> (maxHeight * 0.045f).coerceIn(28.dp, 40.dp)
                 }
-                // The lyrics renderer is authored for an edge-to-edge viewport: its bottom fade
-                // softens the edge instead of a physical margin. Only the cover view keeps an inset.
+                // Keep portrait transport anchored until immersion actually hides it.
                 val lowerInset = animateDpAsState(
-                    targetValue = if (showLyrics) 0.dp else bottomInset,
+                    targetValue = if (hidden || (landscape && showLyrics)) 0.dp else bottomInset,
                     animationSpec = tween(if (hidden) 400 else 300, easing = ImmersionEasing),
                     label = "player-bottom-inset",
                 )
@@ -253,13 +252,13 @@ internal fun NowPlayingLayout(
                             else -> 334.dp
                         } + 92.dp * extraTextScale
                         val scroll = maxHeight < minimumHeight
-                        val lyricsStageHeight = 296.dp + 64.dp * extraTextScale
+                        val scrollStageHeight = 236.dp + 64.dp * extraTextScale
                         val availableStageHeight = maxHeight
                         val stageHeight = animateDpAsState(
                             targetValue = if (scroll && hidden) {
                                 maxHeight
                             } else {
-                                if (showLyrics) lyricsStageHeight else 236.dp + 64.dp * extraTextScale
+                                scrollStageHeight
                             },
                             animationSpec = tween(if (hidden) 400 else 300, easing = ImmersionEasing),
                             label = "immersive-scroll-stage-height",
@@ -295,7 +294,8 @@ internal fun NowPlayingLayout(
                                     SinglePaneLyrics(
                                         artwork, details, lyrics, captions, compact, dismissDrag,
                                         onShowLyricsChange, immersion, hidden,
-                                        renderHeight = if (scroll) maxOf(availableStageHeight, lyricsStageHeight) else availableStageHeight,
+                                        renderHeight = if (scroll) maxOf(availableStageHeight, scrollStageHeight) else availableStageHeight,
+                                        featherHeight = if (compact) 20.dp else 32.dp,
                                     ) { lyricsBodyTop = it }
                                 },
                             )
@@ -342,6 +342,7 @@ private fun SinglePaneLyrics(
     hidden: Boolean,
     renderHeight: Dp,
     renderWidth: Dp? = null,
+    featherHeight: Dp = 0.dp,
     onBodyTopChange: (Float) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(top = if (compact) 4.dp else 12.dp)) {
@@ -361,13 +362,14 @@ private fun SinglePaneLyrics(
                 hidden = hidden,
                 // Reveal more of the same viewport while the dock moves. Only a final
                 // landscape width change needs new line breaks and prepared rasters.
-                rendererModifier = Modifier.clipToBounds().layout { measurable, constraints ->
-                    val width = renderWidth?.roundToPx() ?: constraints.maxWidth
-                    val header = if (compact) 60.dp else 84.dp
-                    val height = (renderHeight - header).roundToPx().coerceAtLeast(1)
-                    val child = measurable.measure(Constraints.fixed(width, height))
-                    layout(constraints.maxWidth, constraints.maxHeight) { child.placeRelative(0, 0) }
-                },
+                rendererModifier = Modifier.lyricEdgeFeather(if (hidden) 0.dp else featherHeight)
+                    .clipToBounds().layout { measurable, constraints ->
+                        val width = renderWidth?.roundToPx() ?: constraints.maxWidth
+                        val header = if (compact) 60.dp else 84.dp
+                        val height = (renderHeight - header).roundToPx().coerceAtLeast(1)
+                        val child = measurable.measure(Constraints.fixed(width, height))
+                        layout(constraints.maxWidth, constraints.maxHeight) { child.placeRelative(0, 0) }
+                    },
                 captionActivity = Modifier.controlActivity(immersion),
             )
             // The renderer fades its own bottom edge, so recovery is an overlay instead of a

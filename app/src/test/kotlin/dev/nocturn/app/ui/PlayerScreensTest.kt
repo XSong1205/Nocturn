@@ -1,6 +1,8 @@
 package dev.nocturn.app.ui
 
 import android.graphics.Bitmap
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -56,6 +58,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * Robolectric + Compose semantics tests for the player surfaces.
@@ -137,6 +140,36 @@ class PlayerScreensTest {
         assertEquals(1, nextCount)
         assertEquals(1, previousCount)
         assertEquals(1, likeCount)
+    }
+
+    @Test
+    fun coverAndLyricsKeepTheSamePlayButtonHeightAndReturnFromQueueOnce() {
+        val player = PreviewData.bilingualPlayerState
+        val longQueue = List(60) { player.queue.first().copy(id = it.toLong() + 1) }
+        setPlayer(state = player.copy(queue = longQueue))
+        val play = compose.onNodeWithTag("player-toggle-play")
+        val coverY = play.fetchSemanticsNode().boundsInRoot.center.y
+        val screenHeight = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
+        fun openAndDismissQueue() {
+            compose.onNodeWithTag("player-queue").performClick()
+            val sheet = compose.onNodeWithTag("player-queue-sheet").assertIsDisplayed()
+            val top = sheet.fetchSemanticsNode().boundsInRoot.top
+            assertTrue(top < screenHeight / 3)
+            val dispatcher = compose.runOnIdle { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher }
+            compose.runOnIdle { dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 200f, 0f, BackEventCompat.EDGE_LEFT)) }
+            compose.runOnIdle { dispatcher.dispatchOnBackProgressed(BackEventCompat(80f, 200f, 0.4f, BackEventCompat.EDGE_LEFT)) }
+            compose.runOnIdle { dispatcher.dispatchOnBackCancelled() }
+            assertTrue(sheet.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top < screenHeight / 3)
+            compose.runOnIdle { dispatcher.onBackPressed() }
+            compose.onNodeWithTag("player-queue-sheet").assertDoesNotExist()
+            play.assertIsDisplayed()
+        }
+        openAndDismissQueue()
+        compose.onNodeWithTag("player-toggle-lyrics").performClick()
+        compose.onNodeWithTag("player-lyrics-list").assertIsDisplayed()
+        assertEquals(coverY, play.fetchSemanticsNode().boundsInRoot.center.y, 1f)
+        openAndDismissQueue()
+        compose.onNodeWithTag("player-lyrics-list").assertIsDisplayed()
     }
 
     @Test
