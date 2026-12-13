@@ -76,13 +76,14 @@ import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.displayName
 import dev.nocturn.app.data.model.selectableQualities
 import dev.nocturn.app.ui.components.ArtistChoiceDialog
-import dev.nocturn.app.ui.components.BlurBehindWindow
 import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.GlassModalBottomSheet
+import dev.nocturn.app.ui.components.GlassSheetHost
 import dev.nocturn.app.ui.components.PlaylistPickerSheet
 import dev.nocturn.app.ui.components.SongInfoDialog
 import dev.nocturn.app.ui.components.VipTag
 import dev.nocturn.app.ui.components.glassDialogContainerColor
+import dev.nocturn.app.ui.components.rememberDialogBlur
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.state.SongActionsUiState
@@ -296,7 +297,7 @@ fun PlayerMoreSheet(
         }
     }
 
-    if (playlistPickerOpen) {
+    GlassSheetHost(Unit.takeIf { playlistPickerOpen }) {
         PlaylistPickerSheet(
             state = songActions.copy(visible = true),
             onDismiss = { playlistPickerOpen = false },
@@ -330,22 +331,25 @@ fun PlayerMoreSheet(
         )
     }
     if (confirmRemoveDownload) {
+        val dialogBlur = rememberDialogBlur()
         AlertDialog(
-            onDismissRequest = { confirmRemoveDownload = false },
+            onDismissRequest = { dialogBlur.close { confirmRemoveDownload = false } },
             containerColor = glassDialogContainerColor(),
             title = { Text("删除本地下载") },
             text = {
-                BlurBehindWindow()
+                dialogBlur.Apply()
                 Text("将删除《${song.name}》已下载的音频文件，之后需要重新下载才能离线播放。")
             },
             confirmButton = {
                 TextButton(onClick = {
-                    confirmRemoveDownload = false
-                    onRemoveDownload(song)
+                    dialogBlur.close {
+                        confirmRemoveDownload = false
+                        onRemoveDownload(song)
+                    }
                 }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmRemoveDownload = false }) { Text("取消") }
+                TextButton(onClick = { dialogBlur.close { confirmRemoveDownload = false } }) { Text("取消") }
             },
         )
     }

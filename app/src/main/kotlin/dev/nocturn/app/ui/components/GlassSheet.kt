@@ -7,6 +7,7 @@ package dev.nocturn.app.ui.components
 
 import android.os.Build
 import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
@@ -14,13 +15,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -43,7 +51,7 @@ private val windowBlurSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSIO
  * callers fall back to the opaque container when this is false.
  */
 @Composable
-private fun windowBlurEnabled(): Boolean {
+internal fun windowBlurEnabled(): Boolean {
     if (!windowBlurSupported) return false
     val context = LocalContext.current
     val windowManager = remember(context) { context.getSystemService(WindowManager::class.java) }
@@ -90,6 +98,82 @@ fun glassDialogContainerColor(blur: Boolean = windowBlurEnabled()): Color {
     }
 }
 
+/** Keep the last visible content until its Material sheet finishes hiding. */
+@Composable
+internal fun <T : Any> GlassSheetHost(value: T?, content: @Composable (T) -> Unit) {
+    var retained by remember { mutableStateOf(value) }
+    val displayed = value ?: retained ?: return
+    SideEffect { if (value != null) retained = value }
+    val exit = remember(value == null) {
+        if (value == null) ({ retained = null }) else null
+    }
+    CompositionLocalProvider(LocalSheetExit provides exit) { content(displayed) }
+}
+
+private val LocalSheetExit = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Shares the measured sheet travel between the window blur and Material's drag animation. */
+internal class SheetBlurGeometry {
+    private var windowHeight by mutableIntStateOf(0)
+    private var sheetHeight by mutableIntStateOf(0)
+    val modifier = Modifier.onGloballyPositioned {
+        windowHeight = it.findRootCoordinates().size.height
+        sheetHeight = it.size.height
+    }
+
+    fun fraction(state: SheetState): Float {
+        val travel = minOf(windowHeight, sheetHeight)
+        if (travel == 0 || !state.hasExpandedState) return 0f
+        return ((windowHeight - state.requireOffset()) / travel).coerceIn(0f, 1f)
+    }
+}
+
+@Composable
+internal fun SheetWindowBlur(state: SheetState, geometry: SheetBlurGeometry, radius: Dp) {
+    val exit = LocalSheetExit.current
+    var wasClosing by remember { mutableStateOf(false) }
+    LaunchedEffect(state, exit) {
+        if (exit != null) {
+            wasClosing = true
+            state.hide()
+            exit()
+        } else if (wasClosing) {
+            wasClosing = false
+            state.show()
+        }
+    }
+    BlurBehindWindow(radius) { geometry.fraction(state) }
+}
+
+/** Defers a single dismissal or navigation action until this dialog's blur has faded. */
+@Composable
+internal fun rememberDialogBlur(enabled: Boolean = windowBlurEnabled()): DialogBlur {
+    val blur = remember { DialogBlur() }
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val action = blur.exitAction
+    LaunchedEffect(blur, action, enabled) {
+        val target = if (action == null) 1f else 0f
+        if (enabled) blur.progress.animateTo(target, spec) else blur.progress.snapTo(target)
+        action?.invoke()
+    }
+    return blur
+}
+
+internal class DialogBlur {
+    val progress = Animatable(0f)
+    var exitAction by mutableStateOf<(() -> Unit)?>(null)
+        private set
+
+    fun close(action: () -> Unit) {
+        if (exitAction == null) exitAction = action
+    }
+
+    @Composable
+    fun Apply() {
+        BlurBehindWindow(28.dp) { progress.value }
+    }
+}
+
 /**
  * A [ModalBottomSheet] that behaves like the mini player capsule: the page behind the sheet window
  * is frosted and the sheet itself is a translucent tinted surface over it, so the two read as the
@@ -108,9 +192,10 @@ fun GlassModalBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val blur = windowBlurEnabled()
+    val geometry = remember { SheetBlurGeometry() }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
+        modifier = modifier.then(geometry.modifier),
         sheetState = sheetState,
         shape = GlassSheetShape,
         containerColor = glassSheetContainerColor(blur),
@@ -122,7 +207,7 @@ fun GlassModalBottomSheet(
             BottomSheetDefaults.ScrimColor
         },
     ) {
-        BlurBehindWindow(radius = blurRadius)
+        SheetWindowBlur(sheetState, geometry, blurRadius)
         content()
     }
 }

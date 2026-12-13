@@ -9,7 +9,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,9 +21,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import dev.nocturn.app.ui.theme.LocalIsDarkTheme
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -163,17 +166,33 @@ fun Modifier.glassEdge(
  * device supports cross-window blur). Elsewhere it is a no-op and the window's normal dim applies.
  */
 @Composable
-fun BlurBehindWindow(radius: Dp = 28.dp) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+internal fun BlurBehindWindow(radius: Dp, progress: () -> Float) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !windowBlurEnabled()) return
     val view = LocalView.current
-    val radiusPx = with(LocalDensity.current) { radius.roundToPx() }
-    DisposableEffect(view, radiusPx) {
-        val window = view.findDialogWindow()
-        if (window != null) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            window.attributes = window.attributes.also { it.blurBehindRadius = radiusPx }
+    val window = remember(view) { view.findDialogWindow() } ?: return
+    val maxRadiusPx = with(LocalDensity.current) { radius.toPx() }
+    val latestProgress = rememberUpdatedState(progress)
+    DisposableEffect(window) {
+        val previousRadius = window.attributes.blurBehindRadius
+        val hadBlur = window.attributes.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND != 0
+        window.attributes = window.attributes.apply {
+            blurBehindRadius = 0
+            flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
         }
-        onDispose { }
+        onDispose {
+            window.attributes = window.attributes.apply {
+                blurBehindRadius = previousRadius
+                if (!hadBlur) flags = flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            }
+        }
+    }
+    LaunchedEffect(window, maxRadiusPx) {
+        snapshotFlow { (maxRadiusPx * latestProgress.value().coerceIn(0f, 1f)).roundToInt() }
+            .collect { pixels ->
+                if (window.attributes.blurBehindRadius != pixels) {
+                    window.attributes = window.attributes.apply { blurBehindRadius = pixels }
+                }
+            }
     }
 }
 

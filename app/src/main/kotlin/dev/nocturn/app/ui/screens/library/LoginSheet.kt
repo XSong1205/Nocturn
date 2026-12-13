@@ -58,7 +58,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.QrLoginState
 import dev.nocturn.app.data.model.ThemeMode
-import dev.nocturn.app.ui.components.BlurBehindWindow
+import dev.nocturn.app.ui.components.GlassSheetHost
+import dev.nocturn.app.ui.components.SheetBlurGeometry
+import dev.nocturn.app.ui.components.SheetWindowBlur
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.LoginUiState
 import dev.nocturn.app.ui.state.LoginMode
@@ -80,30 +82,32 @@ fun LoginSheet(
     onSubmitPhone: (String, String, String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    if (!state.visible) return
-    // The sheet only needs two states: hidden and fully expanded. QR content is always worth the
-    // full canvas, and skipping the partially-expanded stop keeps the primary action reachable.
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        onDismissRequest = {
-            if (state.mode == LoginMode.Qr || (!state.loading && !state.sendingCode)) onClose()
-        },
-        modifier = modifier,
-        sheetState = sheetState,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-    ) {
-        BlurBehindWindow()
-        LoginSheetContent(
-            state = state,
-            onClose = onClose,
-            onRefresh = onRefresh,
-            onModeChange = onModeChange,
-            onSendCode = onSendCode,
-            onSubmitPhone = onSubmitPhone,
+    GlassSheetHost(state.takeIf { it.visible }) { login ->
+        // The sheet only needs two states: hidden and fully expanded. QR content is always worth the
+        // full canvas, and skipping the partially-expanded stop keeps the primary action reachable.
+        val sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
+        val geometry = remember { SheetBlurGeometry() }
+        ModalBottomSheet(
+            onDismissRequest = {
+                if (login.mode == LoginMode.Qr || (!login.loading && !login.sendingCode)) onClose()
+            },
+            modifier = modifier.then(geometry.modifier),
+            sheetState = sheetState,
+            dragHandle = { BottomSheetDefaults.DragHandle() },
+        ) {
+            SheetWindowBlur(sheetState, geometry, 28.dp)
+            LoginSheetContent(
+                state = login,
+                onClose = onClose,
+                onRefresh = onRefresh,
+                onModeChange = onModeChange,
+                onSendCode = onSendCode,
+                onSubmitPhone = onSubmitPhone,
+            )
+        }
     }
 }
 

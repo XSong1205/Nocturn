@@ -83,6 +83,7 @@ import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.GlassMaterials
+import dev.nocturn.app.ui.components.GlassSheetHost
 import dev.nocturn.app.ui.components.LocalShellBackdrop
 import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.PlayerMonetBackdrop
@@ -293,9 +294,9 @@ fun PlayerScreen(
         }
     }
 
-    if (queueVisible && song != null) {
+    GlassSheetHost(state.takeIf { queueVisible && song != null }) { queueState ->
         PlayerQueueSheet(
-            state = state,
+            state = queueState,
             onDismiss = { queueVisible = false },
             onSongClick = { index ->
                 queueVisible = false

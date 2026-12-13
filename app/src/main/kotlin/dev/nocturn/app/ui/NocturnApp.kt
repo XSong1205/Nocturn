@@ -46,6 +46,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
+import dev.nocturn.app.ui.components.GlassSheetHost
 import dev.nocturn.app.ui.components.glassHairlineColor
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -248,9 +249,9 @@ fun NocturnApp(model: NocturnViewModel) {
                                             content = routedContent,
                                         )
                                     }
-                                    if (desktopQueueOpen) {
+                                    GlassSheetHost(if (desktopQueueOpen) playerState.value else null) { queueState ->
                                         PlayerQueueSheet(
-                                            state = playerState.value,
+                                            state = queueState,
                                             onDismiss = { desktopQueueOpen = false },
                                             onSongClick = model::playQueueIndex,
                                             onSongMore = model::openSongActions,
@@ -439,9 +440,9 @@ fun NocturnApp(model: NocturnViewModel) {
                     model.collapsePlayer()
                     model.openAlbum(albumId)
                 }
-                if (songActionsState.visible) {
+                GlassSheetHost(songActionsState.takeIf { it.visible }) { actions ->
                     SongActionsSheet(
-                        state = songActionsState,
+                        state = actions,
                         onDismiss = model::closeSongActions,
                         onToggleLike = model::toggleLike,
                         onRetryPlaylists = model::retrySongActionPlaylists,
@@ -454,9 +455,9 @@ fun NocturnApp(model: NocturnViewModel) {
                         onLoginRequested = model::requestLoginFromSheet,
                     )
                 }
-                if (showPlayerMore && playerState.value.song != null) {
+                GlassSheetHost(if (showPlayerMore) playerState.value.takeIf { it.song != null } else null) { player ->
                     PlayerMoreSheet(
-                        state = playerState.value,
+                        state = player,
                         songActions = songActionsState,
                         message = playerMoreMessage,
                         onDismiss = model::closePlayerMore,

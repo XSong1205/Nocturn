@@ -270,6 +270,7 @@ class SettingsScreensTest {
         compose.onNodeWithTag("settings-clear-history-button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("settings-clear-history-confirm").performClick()
+        compose.waitForIdle()
         assertEquals(1, historyCleared)
 
         // Clear cache

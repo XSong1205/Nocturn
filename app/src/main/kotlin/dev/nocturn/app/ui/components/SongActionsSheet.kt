@@ -286,7 +286,7 @@ fun SongActionList(
         )
     }
 
-    if (playlistPickerOpen) {
+    GlassSheetHost(Unit.takeIf { playlistPickerOpen }) {
         PlaylistPickerSheet(
             state = state,
             onDismiss = { playlistPickerOpen = false },
@@ -320,22 +320,25 @@ fun SongActionList(
         )
     }
     if (confirmRemoveDownload) {
+        val dialogBlur = rememberDialogBlur()
         AlertDialog(
-            onDismissRequest = { confirmRemoveDownload = false },
+            onDismissRequest = { dialogBlur.close { confirmRemoveDownload = false } },
             containerColor = glassDialogContainerColor(),
             title = { Text("删除本地下载") },
             text = {
-                BlurBehindWindow()
+                dialogBlur.Apply()
                 Text("将删除《${song.name}》已下载的音频文件，之后需要重新下载才能离线播放。")
             },
             confirmButton = {
                 TextButton(onClick = {
-                    confirmRemoveDownload = false
-                    onRemoveDownload(song)
+                    dialogBlur.close {
+                        confirmRemoveDownload = false
+                        onRemoveDownload(song)
+                    }
                 }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmRemoveDownload = false }) { Text("取消") }
+                TextButton(onClick = { dialogBlur.close { confirmRemoveDownload = false } }) { Text("取消") }
             },
         )
     }
@@ -664,8 +667,9 @@ internal fun SongInfoDialog(
     val song = state.song ?: return
     val album = song.album
     val downloaded = state.download
+    val dialogBlur = rememberDialogBlur()
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { dialogBlur.close(onDismiss) },
         modifier = Modifier.testTag("song-info-dialog"),
         containerColor = glassDialogContainerColor(),
         title = {
@@ -675,7 +679,7 @@ internal fun SongInfoDialog(
             )
         },
         text = {
-            BlurBehindWindow()
+            dialogBlur.Apply()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -689,7 +693,7 @@ internal fun SongInfoDialog(
                         InfoRow(
                             label = if (index == 0) "歌手" else "",
                             value = artist.name,
-                            onClick = { onOpenArtist(artist.id) },
+                            onClick = { dialogBlur.close { onOpenArtist(artist.id) } },
                         )
                     }
                 }
@@ -697,7 +701,7 @@ internal fun SongInfoDialog(
                     InfoRow(
                         label = "专辑",
                         value = album.name,
-                        onClick = { onOpenAlbum(album.id) },
+                        onClick = { dialogBlur.close { onOpenAlbum(album.id) } },
                     )
                 } else {
                     InfoRow(label = "专辑", value = "暂无专辑信息")
@@ -738,7 +742,7 @@ internal fun SongInfoDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("完成") }
+            TextButton(onClick = { dialogBlur.close(onDismiss) }) { Text("完成") }
         },
     )
 }
@@ -830,8 +834,9 @@ internal fun ArtistChoiceDialog(
     onSelectArtist: (Long) -> Unit,
 ) {
     val haptics = rememberHaptics()
+    val dialogBlur = rememberDialogBlur()
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { dialogBlur.close(onDismiss) },
         containerColor = glassDialogContainerColor(),
         title = {
             Text(
@@ -840,7 +845,7 @@ internal fun ArtistChoiceDialog(
             )
         },
         text = {
-            BlurBehindWindow()
+            dialogBlur.Apply()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -853,7 +858,7 @@ internal fun ArtistChoiceDialog(
                             .testTag("artist-choice-${artist.id}")
                             .clickable(role = Role.Button) {
                                 haptics.tap()
-                                onSelectArtist(artist.id)
+                                dialogBlur.close { onSelectArtist(artist.id) }
                             }
                             .heightIn(min = 48.dp)
                             .padding(horizontal = 4.dp),
@@ -884,7 +889,7 @@ internal fun ArtistChoiceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = { dialogBlur.close(onDismiss) }) { Text("取消") }
         },
     )
 }

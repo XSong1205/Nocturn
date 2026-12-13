@@ -42,11 +42,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.ui.components.BarBackButton
 import dev.nocturn.app.ui.components.BarTitle
-import dev.nocturn.app.ui.components.BlurBehindWindow
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
 import dev.nocturn.app.ui.components.SectionHeader
 import dev.nocturn.app.ui.components.bottomContentPadding
+import dev.nocturn.app.ui.components.rememberDialogBlur
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.components.scrolledPast
 import dev.nocturn.app.ui.preview.PreviewData
@@ -282,20 +282,23 @@ fun SettingsStorageScreen(
 }
 
     if (showClearHistoryDialog) {
+        val dialogBlur = rememberDialogBlur()
         AlertDialog(
-            onDismissRequest = { showClearHistoryDialog = false },
+            onDismissRequest = { dialogBlur.close { showClearHistoryDialog = false } },
             icon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
             title = { Text("清除搜索历史？") },
             text = {
-                BlurBehindWindow()
+                dialogBlur.Apply()
                 Text("此操作将清空本地记录的所有搜索词历史，该操作无法撤销。")
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        haptics.confirm()
-                        showClearHistoryDialog = false
-                        onClearSearchHistory()
+                        dialogBlur.close {
+                            haptics.confirm()
+                            showClearHistoryDialog = false
+                            onClearSearchHistory()
+                        }
                     },
                     modifier = Modifier.testTag("settings-clear-history-confirm"),
                 ) {
@@ -304,8 +307,10 @@ fun SettingsStorageScreen(
             },
             dismissButton = {
                 TextButton(onClick = {
-                    haptics.tap()
-                    showClearHistoryDialog = false
+                    dialogBlur.close {
+                        haptics.tap()
+                        showClearHistoryDialog = false
+                    }
                 }) { Text("取消") }
             },
         )

@@ -1,6 +1,16 @@
 package dev.nocturn.app.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,13 +29,19 @@ import dev.nocturn.app.data.model.ArtistRef
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
+import dev.nocturn.app.ui.components.DialogBlur
+import dev.nocturn.app.ui.components.GlassModalBottomSheet
+import dev.nocturn.app.ui.components.GlassSheetHost
+import dev.nocturn.app.ui.components.SheetBlurGeometry
 import dev.nocturn.app.ui.components.SongActionsSheet
+import dev.nocturn.app.ui.components.rememberDialogBlur
 import dev.nocturn.app.ui.screens.player.PlayerMoreSheet
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.state.SongActionsUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
 import dev.nocturn.localapi.client.AudioQuality
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,6 +117,74 @@ class SongMoreSheetsTest {
     }
 
     @Test
+    @OptIn(ExperimentalMaterial3Api::class)
+    fun sheetBlurTracksTravelAndReversesWhenReopenedDuringDismissal() {
+        compose.mainClock.autoAdvance = false
+        val visible = mutableStateOf(true)
+        lateinit var geometry: SheetBlurGeometry
+        lateinit var state: SheetState
+        setScreen {
+            GlassSheetHost(Unit.takeIf { visible.value }) {
+                geometry = remember { SheetBlurGeometry() }
+                state = rememberBottomSheetState(
+                    initialValue = SheetValue.Hidden,
+                    enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+                )
+                GlassModalBottomSheet({ visible.value = false }, state, geometry.modifier) {
+                    Spacer(Modifier.height(300.dp))
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.runOnIdle {
+            assertEquals(1f, geometry.fraction(state), 0.01f)
+            visible.value = false
+        }
+        advanceUntilMoving { geometry.fraction(state) }
+        compose.runOnIdle {
+            assertTrue(geometry.fraction(state) in 0.001f..0.999f)
+            visible.value = true
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.runOnIdle { assertEquals(1f, geometry.fraction(state), 0.01f) }
+    }
+
+    @Test
+    fun dialogBlurFadesInAndOutAndCompletesOnlyTheFirstClose() {
+        compose.mainClock.autoAdvance = false
+        lateinit var blur: DialogBlur
+        var closes = 0
+        setScreen { blur = rememberDialogBlur(enabled = true) }
+        advanceUntilMoving { blur.progress.value }
+        compose.runOnIdle { assertTrue(blur.progress.value in 0.001f..0.999f) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.runOnIdle {
+            assertEquals(1f, blur.progress.value, 0f)
+            blur.close { closes++ }
+            blur.close { closes += 10 }
+        }
+        advanceUntilMoving { blur.progress.value }
+        compose.runOnIdle {
+            assertTrue(blur.progress.value in 0.001f..0.999f)
+            assertEquals(0, closes)
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.runOnIdle {
+            assertEquals(0f, blur.progress.value, 0f)
+            assertEquals(1, closes)
+        }
+    }
+
+    private fun advanceUntilMoving(progress: () -> Float) {
+        repeat(60) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+            if (compose.runOnIdle(progress) in 0.001f..0.999f) return
+        }
+        throw AssertionError("No intermediate frame observed, progress=${compose.runOnIdle(progress)}")
+    }
+
+    @Test
     fun songActionsSheetRendersEveryActionAndReportsLikeAndDownload() {
         var liked: Song? = null
         var downloaded: Song? = null
@@ -173,6 +257,7 @@ class SongMoreSheetsTest {
         // Deleting a local payload is confirmed before the file disappears.
         compose.onNodeWithText("删除本地下载").assertExists()
         compose.onNodeWithText("删除").performClick()
+        compose.waitForIdle()
         assertEquals(song.id, removed?.id)
     }
 
@@ -200,6 +285,7 @@ class SongMoreSheetsTest {
 
         compose.onNodeWithTag("song-action-artist").performScrollTo().performClick()
         compose.onNodeWithTag("artist-choice-102").performClick()
+        compose.waitForIdle()
         assertEquals(102L, openedArtist)
     }
 
