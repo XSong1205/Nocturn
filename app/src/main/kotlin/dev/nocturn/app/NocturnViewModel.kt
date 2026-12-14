@@ -3,6 +3,7 @@ package dev.nocturn.app
 import android.app.Application
 import android.net.Uri
 import android.os.SystemClock
+import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.nocturn.app.data.MusicRepository
@@ -33,6 +34,7 @@ import dev.nocturn.app.data.model.SearchPlaylistsPage
 import dev.nocturn.app.data.model.SearchSongsPage
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
+import dev.nocturn.app.data.model.Toplist
 import dev.nocturn.app.data.model.displayName
 import dev.nocturn.app.data.model.isDynamic
 import dev.nocturn.app.playback.MiPlayController
@@ -42,6 +44,7 @@ import dev.nocturn.app.playback.PlaybackQueueItem
 import dev.nocturn.app.playback.PlaybackSnapshot
 import dev.nocturn.app.playback.RepeatMode
 import dev.nocturn.app.playback.StreamRequest
+import dev.nocturn.app.ui.components.SnackbarMessage
 import dev.nocturn.app.ui.state.AlbumUiState
 import dev.nocturn.app.ui.state.AppTab
 import dev.nocturn.app.ui.state.ArtistUiState
@@ -184,8 +187,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     /** Offline download entries (in-flight first is computed by the downloads screen). */
     val downloads: StateFlow<List<DownloadEntry>> = container.downloads.entries
 
-    private val mutableMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val messages: SharedFlow<String> = mutableMessages.asSharedFlow()
+    private val mutableMessages = MutableSharedFlow<SnackbarMessage>(extraBufferCapacity = 8)
+    val messages: SharedFlow<SnackbarMessage> = mutableMessages.asSharedFlow()
 
     private val mutableReselectEvents = MutableSharedFlow<AppTab>(extraBufferCapacity = 1)
     val tabReselectEvents: SharedFlow<AppTab> = mutableReselectEvents.asSharedFlow()
@@ -239,6 +242,30 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var homeRequest: Job? = null
     private var homeLoaded = false
     private var libraryLoaded = false
+    private var undoHomeFeedSnapshot: HomeFeedSnapshot? = null
+    private var redoHomeFeedSnapshot: HomeFeedSnapshot? = null
+
+    private data class HomeFeedSnapshot(
+        val recommendedPlaylists: List<PlaylistSummary>,
+        val charts: List<Toplist>,
+        val dailySongs: List<Song>,
+        val personalizedSongs: List<Song>,
+        val radarPlaylist: PlaylistSummary?,
+    ) {
+        val hasContent: Boolean
+            get() = recommendedPlaylists.isNotEmpty() ||
+                charts.isNotEmpty() ||
+                dailySongs.isNotEmpty() ||
+                personalizedSongs.isNotEmpty() ||
+                radarPlaylist != null
+
+        fun contentDiffersFrom(other: HomeFeedSnapshot): Boolean =
+            recommendedPlaylists.map { it.id } != other.recommendedPlaylists.map { it.id } ||
+                dailySongs.map { it.id } != other.dailySongs.map { it.id } ||
+                personalizedSongs.map { it.id } != other.personalizedSongs.map { it.id } ||
+                radarPlaylist?.id != other.radarPlaylist?.id ||
+                charts.map { it.id } != other.charts.map { it.id }
+    }
 
     // --- Playback reporting: 播放信息上传 / 听歌打卡 / 播放状态 ---------------------------------
     /** Session id for `relay/play/state/submit`, rotated whenever a new playback session starts. */
@@ -301,7 +328,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     }
                     mutableHome.update { it.copy(isLoggedIn = false, isVip = false, dailySongs = emptyList()) }
                     applyLikedState()
-                    loadHome(refresh = true)
+                    clearHomeUndoSnapshots()
+                    loadHome(refresh = true, allowUndo = false)
                     loadSearchLanding()
                 }
             }
@@ -494,7 +522,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     // Home
     // ---------------------------------------------------------------------------------------
 
-    fun loadHome(refresh: Boolean = false) {
+    fun loadHome(refresh: Boolean = false, allowUndo: Boolean = refresh) {
         val existing = homeRequest
         if (existing != null && existing.isActive) {
             if (!refresh && !mutableHome.value.hasContent) {
@@ -515,7 +543,24 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             }
             try {
                 val feed = repository.homeFeed()
+                val previousSnapshot = mutableHome.value.toFeedSnapshot()
+                val nextSnapshot = feed.toSnapshot()
                 applyHomeFeed(feed)
+                if (allowUndo && previousSnapshot.hasContent && nextSnapshot.hasContent &&
+                    previousSnapshot.contentDiffersFrom(nextSnapshot)
+                ) {
+                    undoHomeFeedSnapshot = previousSnapshot
+                    redoHomeFeedSnapshot = nextSnapshot
+                    if (mutableNavigation.value.tab == AppTab.Home && !mutablePlayer.value.visible) {
+                        notify(
+                            message = "主页推荐已更新",
+                            actionLabel = "撤销",
+                            duration = SnackbarDuration.Long,
+                        ) {
+                            undoHomeRefresh()
+                        }
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -527,7 +572,87 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         homeRequest = job
     }
 
-    fun refreshHome() = loadHome(refresh = true)
+    fun refreshHome() = loadHome(refresh = true, allowUndo = true)
+
+    /** Restores the previous home feed snapshot captured before the most recent refresh. */
+    fun undoHomeRefresh() {
+        val snapshot = undoHomeFeedSnapshot ?: return
+        val current = mutableHome.value.toFeedSnapshot()
+        if (current.hasContent) {
+            redoHomeFeedSnapshot = current
+        }
+        undoHomeFeedSnapshot = null
+        restoreHomeSnapshot(snapshot)
+        if (redoHomeFeedSnapshot != null) {
+            notify(
+                message = "已恢复之前的推荐",
+                actionLabel = "恢复新内容",
+                duration = SnackbarDuration.Long,
+            ) {
+                redoHomeRefresh()
+            }
+        } else {
+            notify("已恢复之前的推荐")
+        }
+    }
+
+    /** Re-applies the refreshed home feed after an undo. */
+    fun redoHomeRefresh() {
+        val snapshot = redoHomeFeedSnapshot ?: return
+        val current = mutableHome.value.toFeedSnapshot()
+        if (current.hasContent) {
+            undoHomeFeedSnapshot = current
+        }
+        redoHomeFeedSnapshot = null
+        restoreHomeSnapshot(snapshot)
+        notify(
+            message = "主页推荐已更新",
+            actionLabel = "撤销",
+            duration = SnackbarDuration.Long,
+        ) {
+            undoHomeRefresh()
+        }
+    }
+
+    private fun clearHomeUndoSnapshots() {
+        undoHomeFeedSnapshot = null
+        redoHomeFeedSnapshot = null
+    }
+
+    private fun HomeUiState.toFeedSnapshot() = HomeFeedSnapshot(
+        recommendedPlaylists = recommendedPlaylists,
+        charts = charts,
+        dailySongs = dailySongs,
+        personalizedSongs = personalizedSongs,
+        radarPlaylist = radarPlaylist,
+    )
+
+    private fun HomeFeed.toSnapshot() = HomeFeedSnapshot(
+        recommendedPlaylists = playlists,
+        charts = charts,
+        dailySongs = dailySongs,
+        personalizedSongs = personalizedSongs,
+        radarPlaylist = radarPlaylist,
+    )
+
+    private fun restoreHomeSnapshot(snapshot: HomeFeedSnapshot) {
+        val profile = repository.session.value
+        mutableHome.update {
+            it.copy(
+                loading = false,
+                refreshing = false,
+                error = null,
+                recommendedPlaylists = snapshot.recommendedPlaylists,
+                charts = snapshot.charts,
+                dailySongs = snapshot.dailySongs,
+                personalizedSongs = snapshot.personalizedSongs,
+                radarPlaylist = snapshot.radarPlaylist,
+                isLoggedIn = profile != null || it.isLoggedIn,
+                isVip = (profile?.vipLevel ?: 0) > 0,
+                likedSongIds = likedSongIds.toSet(),
+            )
+        }
+    }
 
     private fun applyHomeFeed(feed: HomeFeed) {
         mutableHome.update {
@@ -1190,7 +1315,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             mutableSongActions.update {
                 if (it.visible) it.copy(loggedIn = false, playlists = emptyList(), playlistsError = null) else it
             }
-            loadHome(refresh = true)
+            clearHomeUndoSnapshots()
+            loadHome(refresh = true, allowUndo = false)
             loadSearchLanding()
             notify("已退出登录")
         }
@@ -2733,8 +2859,20 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun notify(message: String) {
-        mutableMessages.tryEmit(message)
+    private fun notify(
+        message: String,
+        actionLabel: String? = null,
+        duration: SnackbarDuration = SnackbarDuration.Short,
+        onAction: (() -> Unit)? = null,
+    ) {
+        mutableMessages.tryEmit(
+            SnackbarMessage(
+                message = message,
+                actionLabel = actionLabel,
+                onAction = onAction,
+                duration = duration,
+            ),
+        )
         // ModalBottomSheet lives in its own dialog window above the shell snackbar host, so a sheet
         // that triggers a mutation must surface the result inside itself or the action looks silent.
         if (mutableSongActions.value.visible) {
