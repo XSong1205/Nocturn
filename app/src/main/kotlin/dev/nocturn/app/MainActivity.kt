@@ -33,4 +33,10 @@ class MainActivity : ComponentActivity() {
             NocturnApp(model)
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        // Re-bind to any active MediaSession (e.g. playback resumed externally while backgrounded).
+        model.connectPlayback()
+    }
 }

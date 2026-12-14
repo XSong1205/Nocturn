@@ -29,11 +29,23 @@ data class PlayableSong(
     }
 }
 
+/** Minimal metadata mirrored from a Media3 queue item so UI can recover after process restart. */
+data class PlaybackQueueItem(
+    val id: Long,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val coverUrl: String? = null,
+    val durationMs: Long = 0L,
+)
+
 /** The complete observable state of the media session, mirrored from Media3 callbacks. */
 data class PlaybackSnapshot(
     val currentSongId: Long? = null,
     val title: String? = null,
     val artist: String? = null,
+    val album: String? = null,
+    val coverUrl: String? = null,
     val playing: Boolean = false,
     val buffering: Boolean = false,
     val positionMs: Long = 0,
@@ -41,6 +53,7 @@ data class PlaybackSnapshot(
     val repeatMode: RepeatMode = RepeatMode.Off,
     val shuffle: Boolean = false,
     val queueIds: List<Long> = emptyList(),
+    val queueItems: List<PlaybackQueueItem> = emptyList(),
     val currentIndex: Int = -1,
     val error: String? = null,
     /** Same elapsed-realtime clock used by the lyric renderer; zero means no source timestamp. */

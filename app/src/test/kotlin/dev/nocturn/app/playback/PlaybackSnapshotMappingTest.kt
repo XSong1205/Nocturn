@@ -169,6 +169,74 @@ class PlaybackSnapshotMappingTest {
     }
 
     @Test
+    fun mirrorsAlbumCoverAndQueueItemsAndPreservesSameSongMetadata() {
+        val items = listOf(
+            PlaybackQueueItem(
+                id = 42L,
+                title = "夜曲",
+                artist = "周杰伦",
+                album = "十一月的萧邦",
+                coverUrl = "https://example.com/42.jpg",
+                durationMs = 226_000L,
+            ),
+            PlaybackQueueItem(
+                id = 43L,
+                title = "枫",
+                artist = "周杰伦",
+                album = "十一月的萧邦",
+                coverUrl = "https://example.com/43.jpg",
+                durationMs = 275_000L,
+            ),
+        )
+        val initial = PlaybackSnapshotMapping.fromPlayer(
+            currentIndex = 0,
+            mediaIds = listOf("42", "43"),
+            isPlaying = true,
+            playbackState = Player.STATE_READY,
+            positionMs = 15_000L,
+            durationMs = 226_000L,
+            playerRepeatMode = Player.REPEAT_MODE_OFF,
+            shuffleEnabled = false,
+            title = "夜曲",
+            artist = "周杰伦",
+            album = "十一月的萧邦",
+            coverUrl = "https://example.com/42.jpg",
+            queueItems = items,
+        )
+        assertEquals("十一月的萧邦", initial.album)
+        assertEquals("https://example.com/42.jpg", initial.coverUrl)
+        assertEquals(items, initial.queueItems)
+
+        val sameSongNullMeta = PlaybackSnapshotMapping.fromPlayer(
+            currentIndex = 0,
+            mediaIds = listOf("42", "43"),
+            isPlaying = true,
+            playbackState = Player.STATE_READY,
+            positionMs = 20_000L,
+            durationMs = 226_000L,
+            playerRepeatMode = Player.REPEAT_MODE_OFF,
+            shuffleEnabled = false,
+            previous = initial,
+        )
+        assertEquals("十一月的萧邦", sameSongNullMeta.album)
+        assertEquals("https://example.com/42.jpg", sameSongNullMeta.coverUrl)
+
+        val nextSongNullMeta = PlaybackSnapshotMapping.fromPlayer(
+            currentIndex = 1,
+            mediaIds = listOf("42", "43"),
+            isPlaying = true,
+            playbackState = Player.STATE_READY,
+            positionMs = 0L,
+            durationMs = 275_000L,
+            playerRepeatMode = Player.REPEAT_MODE_OFF,
+            shuffleEnabled = false,
+            previous = initial,
+        )
+        assertNull(nextSongNullMeta.album)
+        assertNull(nextSongNullMeta.coverUrl)
+    }
+
+    @Test
     fun progressUpdatesOnlyTouchPositionAndDuration() {
         val previous = PlaybackSnapshot(
             currentSongId = 8L,

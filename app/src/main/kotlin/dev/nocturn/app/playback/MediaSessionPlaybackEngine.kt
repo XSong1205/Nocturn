@@ -5,9 +5,11 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.CancellationException
@@ -84,18 +86,44 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         }
     }
 
+    private val controllerListener = object : MediaController.Listener {
+        override fun onDisconnected(disconnected: MediaController) {
+            if (controller === disconnected) {
+                progressJob?.cancel()
+                progressJob = null
+                controller = null
+                disconnected.removeListener(playerListener)
+            }
+        }
+    }
+
     override suspend fun connect() {
         connectionMutex.withLock {
-            if (released || controller != null) return
+            if (released) return
+            val existing = controller
+            if (existing != null) {
+                val stillConnected = withContext(Dispatchers.Main.immediate) {
+                    if (existing.isConnected) {
+                        publishSnapshot(existing)
+                        true
+                    } else {
+                        releaseController(existing)
+                        false
+                    }
+                }
+                if (stillConnected) return
+            }
             val connected = withContext(Dispatchers.Main.immediate) { awaitController() }
             if (released) {
-                connected.release()
+                withContext(Dispatchers.Main.immediate) { connected.release() }
                 return
             }
-            controller = connected
-            connected.addListener(playerListener)
-            publishSnapshot(connected)
-            startProgressUpdates()
+            withContext(Dispatchers.Main.immediate) {
+                controller = connected
+                connected.addListener(playerListener)
+                publishSnapshot(connected)
+                startProgressUpdates()
+            }
         }
     }
 
@@ -104,7 +132,9 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
             appContext,
             ComponentName(appContext, PlaybackService::class.java),
         )
-        val future = MediaController.Builder(appContext, sessionToken).buildAsync()
+        val future = MediaController.Builder(appContext, sessionToken)
+            .setListener(controllerListener)
+            .buildAsync()
         return suspendCancellableCoroutine { continuation ->
             future.addListener(
                 {
@@ -148,17 +178,32 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun publishSnapshot(player: Player) {
         val positionMs = player.currentPosition
         val sampledAtNanos = SystemClock.elapsedRealtimeNanos()
         val mediaIds = ArrayList<String>(player.mediaItemCount)
+        val queueItems = ArrayList<PlaybackQueueItem>(player.mediaItemCount)
         for (index in 0 until player.mediaItemCount) {
-            mediaIds += player.getMediaItemAt(index).mediaId
+            val item = player.getMediaItemAt(index)
+            mediaIds += item.mediaId
+            val songId = MediaItemMapping.songIdOf(item.mediaId) ?: continue
+            val itemMeta = item.mediaMetadata
+            queueItems += PlaybackQueueItem(
+                id = songId,
+                title = itemMeta.title?.toString()?.takeIf { it.isNotBlank() },
+                artist = itemMeta.artist?.toString()?.takeIf { it.isNotBlank() },
+                album = itemMeta.albumTitle?.toString()?.takeIf { it.isNotBlank() },
+                coverUrl = itemMeta.artworkUri?.toString()?.takeIf { it.isNotBlank() },
+                durationMs = PlaybackSnapshotMapping.normalizeDurationMs(itemMeta.durationMs ?: 0L),
+            )
         }
         val currentMediaItem = player.currentMediaItem
         val metadata = currentMediaItem?.mediaMetadata ?: player.mediaMetadata
         val title = metadata.title?.toString()?.takeIf { it.isNotBlank() }
         val artist = metadata.artist?.toString()?.takeIf { it.isNotBlank() }
+        val album = metadata.albumTitle?.toString()?.takeIf { it.isNotBlank() }
+        val coverUrl = metadata.artworkUri?.toString()?.takeIf { it.isNotBlank() }
         mutableSnapshot.update { previous ->
             PlaybackSnapshotMapping.fromPlayer(
                 currentIndex = player.currentMediaItemIndex,
@@ -175,6 +220,9 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
                 playbackSpeed = player.playbackParameters.speed,
                 title = title,
                 artist = artist,
+                album = album,
+                coverUrl = coverUrl,
+                queueItems = queueItems,
             )
         }
     }
@@ -303,11 +351,10 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         scope.cancel()
     }
 
-    private fun releaseController() {
-        val current = controller
-        controller = null
-        current?.removeListener(playerListener)
-        current?.release()
+    private fun releaseController(target: MediaController? = controller) {
+        if (controller === target) controller = null
+        target?.removeListener(playerListener)
+        target?.release()
     }
 
     private companion object {

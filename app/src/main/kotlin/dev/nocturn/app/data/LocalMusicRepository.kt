@@ -331,6 +331,26 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         }
     }
 
+    override suspend fun songDetails(ids: List<Long>): List<Song> = withContext(Dispatchers.IO) {
+        val uniqueIds = ids.asSequence().filter { it > 0L }.distinct().toList()
+        if (uniqueIds.isEmpty()) return@withContext emptyList()
+        guarded {
+            val cookie = cookieOrNull()
+            val songs = mutableListOf<Song>()
+            for (batch in uniqueIds.chunked(MAX_BATCH)) {
+                val body = requestOk(
+                    LocalApiEndpoint.SongDetail,
+                    buildJsonObject {
+                        put("ids", batch.joinToString(","))
+                        cookie?.let { put("cookie", it) }
+                    },
+                )
+                songs += NeteaseJson.parseSongs(body.array("songs"))
+            }
+            songs
+        }
+    }
+
     // ---------------------------------------------------------------------------------------
     // Search
     // ---------------------------------------------------------------------------------------

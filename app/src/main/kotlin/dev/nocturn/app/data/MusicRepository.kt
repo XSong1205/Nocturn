@@ -63,6 +63,9 @@ interface MusicRepository {
 
     suspend fun artistDetail(id: Long): ArtistDetail
 
+    /** Fetches full song metadata for a batch of song IDs (e.g. enriching a recovered session queue). */
+    suspend fun songDetails(ids: List<Long>): List<Song> = emptyList()
+
     /** Parsed, time-stamped lyrics (YRC/LRC with translation when available). */
     suspend fun lyrics(songId: Long): Lyrics
 
