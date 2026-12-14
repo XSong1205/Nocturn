@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { configureNetworkDefaults } from './network.mjs';
 
 export async function main() {
+  configureNetworkDefaults();
   const token = process.env.NOCTURN_API_TOKEN;
   const rawPort = process.env.NOCTURN_API_PORT || '0';
   if (!/^\d{1,5}$/.test(rawPort)) throw new Error('Invalid LocalAPI port.');

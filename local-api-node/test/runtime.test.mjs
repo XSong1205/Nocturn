@@ -3,9 +3,24 @@ import test from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AUTO_SELECT_FAMILY_ATTEMPT_TIMEOUT_MS, configureNetworkDefaults } from '../src/network.mjs';
 import { startRuntime } from '../scripts/runtime-helper.mjs';
 
 const bundleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+
+test('configureNetworkDefaults enables Happy Eyeballs with a bounded attempt timeout', () => {
+  const calls = [];
+  configureNetworkDefaults({
+    setDefaultAutoSelectFamily(value) { calls.push(['autoSelectFamily', value]); },
+    setDefaultAutoSelectFamilyAttemptTimeout(value) { calls.push(['attemptTimeout', value]); },
+  });
+  assert.deepEqual(calls, [
+    ['autoSelectFamily', true],
+    ['attemptTimeout', AUTO_SELECT_FAMILY_ATTEMPT_TIMEOUT_MS],
+  ]);
+  // Safely no-ops on older runtimes without Happy Eyeballs setters.
+  assert.doesNotThrow(() => configureNetworkDefaults({}));
+});
 
 test('Android bundle resolves upstream temp state through NOCTURN_DATA_DIR instead of /tmp', async () => {
   const bundle = await fs.readFile(path.join(bundleRoot, 'main.cjs'), 'utf8');
@@ -15,6 +30,8 @@ test('Android bundle resolves upstream temp state through NOCTURN_DATA_DIR inste
   assert.doesNotMatch(bundle, /const tmpPath = require\("os"\)\.tmpdir\(\)/);
   // Startup diagnostics remain app-private instead of being written to logcat.
   assert.match(bundle, /startup-error\.log/);
+  // Embedded Node 18 enables Happy Eyeballs so broken IPv6 routes fall back to IPv4.
+  assert.match(bundle, /setDefaultAutoSelectFamily/);
 });
 
 test('actual bundled provider starts offline, writes readiness and handles a local QR create request', async (t) => {
