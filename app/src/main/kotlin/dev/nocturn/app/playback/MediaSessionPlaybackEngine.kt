@@ -56,6 +56,7 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
     private var released = false
 
     private var progressJob: Job? = null
+    private var reconnectJob: Job? = null
     private var positionDiscontinuity = 0L
 
     private val playerListener = object : Player.Listener {
@@ -89,10 +90,41 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
     private val controllerListener = object : MediaController.Listener {
         override fun onDisconnected(disconnected: MediaController) {
             if (controller === disconnected) {
-                progressJob?.cancel()
-                progressJob = null
-                controller = null
-                disconnected.removeListener(playerListener)
+                handleControllerDisconnected()
+            }
+        }
+    }
+
+    /**
+     * Drops a controller the service tore down and schedules a rebind, so the UI stops claiming
+     * healthy playback immediately and reconnects on its own when the session comes back.
+     */
+    private fun handleControllerDisconnected() {
+        progressJob?.cancel()
+        progressJob = null
+        val disconnected = controller
+        controller = null
+        disconnected?.removeListener(playerListener)
+        mutableSnapshot.value = PlaybackSnapshotMapping.disconnected(mutableSnapshot.value)
+        scheduleReconnect()
+    }
+
+    private fun scheduleReconnect() {
+        if (released || reconnectJob?.isActive == true) return
+        reconnectJob = scope.launch {
+            var waitMs = RECONNECT_INITIAL_DELAY_MS
+            repeat(MAX_RECONNECT_ATTEMPTS) {
+                delay(waitMs)
+                if (released || controller != null) return@launch
+                try {
+                    connect()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The service is still restarting; retry with a longer delay.
+                }
+                if (controller != null) return@launch
+                waitMs = (waitMs * 2).coerceAtMost(RECONNECT_MAX_DELAY_MS)
             }
         }
     }
@@ -121,6 +153,14 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
             withContext(Dispatchers.Main.immediate) {
                 controller = connected
                 connected.addListener(playerListener)
+                mutableSnapshot.update { previous ->
+                    // A stale disconnect error must not outlive the rebind it asked for.
+                    if (previous.error == PlaybackSnapshotMapping.NOT_CONNECTED_MESSAGE) {
+                        previous.copy(error = null)
+                    } else {
+                        previous
+                    }
+                }
                 publishSnapshot(connected)
                 startProgressUpdates()
             }
@@ -343,6 +383,8 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         released = true
         progressJob?.cancel()
         progressJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         if (Looper.myLooper() == Looper.getMainLooper()) {
             releaseController()
         } else {
@@ -359,6 +401,9 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
 
     private companion object {
         const val PROGRESS_UPDATE_INTERVAL_MS = 500L
+        const val RECONNECT_INITIAL_DELAY_MS = 500L
+        const val RECONNECT_MAX_DELAY_MS = 10_000L
+        const val MAX_RECONNECT_ATTEMPTS = 6
         const val MIN_SPEED = 0.25f
         const val MAX_SPEED = 4f
     }

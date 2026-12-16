@@ -2412,7 +2412,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             prepareSongActionsFor(song)
         }
         if (song != null && (songChanged || currentLyricsSongId != song.id)) {
-            rememberPlayed(song)
+            // Recovered placeholders only carry whatever the MediaSession exposed; wait for
+            // `songDetails` before recording the track as recently played.
+            if (song.id !in recoveredPlaceholderIds) rememberPlayed(song)
             loadLyrics(song)
         } else if (song == null) {
             currentLyricsSongId = null
@@ -2427,62 +2429,73 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private fun recoverQueueFromSnapshotIfNeeded(snapshot: PlaybackSnapshot) {
         val currentId = snapshot.currentSongId
         val hasCurrentInQueue = currentId != null && queue.any { it.id == currentId }
+        val snapshotQueueIds = snapshot.queueIds
+        // The session queue can be reordered or swapped while it still contains the current track
+        // (external controller, shuffle, parallel recovery), so compare identities, not just presence.
+        val queueDiffers = snapshotQueueIds.isNotEmpty() && (
+            snapshotQueueIds.size != queue.size ||
+                snapshotQueueIds.indices.any { index -> queue[index].id != snapshotQueueIds[index] }
+            )
         val needsRebuild = (currentId != null && !hasCurrentInQueue) ||
-            (queue.isEmpty() && snapshot.queueIds.isNotEmpty())
-        val itemsById = snapshot.queueItems.associateBy { it.id }
+            (queue.isEmpty() && snapshotQueueIds.isNotEmpty()) ||
+            queueDiffers
 
-        if (needsRebuild) {
-            val existingById = buildMap<Long, Song> {
-                queue.forEach { put(it.id, it) }
-                mutablePlayer.value.song?.let { putIfAbsent(it.id, it) }
-            }
-            val orderedIds = buildList {
-                if (snapshot.queueIds.isNotEmpty()) {
-                    addAll(snapshot.queueIds)
-                    if (currentId != null && currentId !in this) add(currentId)
-                } else if (currentId != null) {
-                    add(currentId)
-                }
-            }
-            if (orderedIds.isEmpty()) return
-
-            val toEnrich = mutableListOf<Long>()
-            queue = orderedIds.map { id ->
-                val existing = existingById[id]
-                val snapshotItem = itemsById[id]
-                if (existing != null && id !in recoveredPlaceholderIds) {
-                    existing
-                } else {
-                    recoveredPlaceholderIds += id
-                    toEnrich += id
-                    buildRecoveredSong(
-                        songId = id,
-                        snapshot = snapshot,
-                        item = snapshotItem,
-                        existing = existing,
-                    )
-                }
-            }
-            if (toEnrich.isNotEmpty()) {
-                enrichRecoveredSongs(toEnrich.distinct())
-            }
-            return
-        }
-
-        // If the current track is still a placeholder, fold in any metadata that arrived later.
-        if (currentId != null && currentId in recoveredPlaceholderIds) {
+        if (!needsRebuild) {
+            // Progress polls publish a snapshot twice a second; skip queue work once it is in sync.
+            if (currentId == null || currentId !in recoveredPlaceholderIds) return
+            // If the current track is still a placeholder, fold in any metadata that arrived later.
             val index = queue.indexOfFirst { it.id == currentId }
             if (index >= 0) {
                 val updated = buildRecoveredSong(
                     songId = currentId,
                     snapshot = snapshot,
-                    item = itemsById[currentId],
+                    item = snapshot.queueItems.firstOrNull { it.id == currentId },
                     existing = queue[index],
                 )
                 if (updated != queue[index]) {
                     queue = queue.toMutableList().apply { set(index, updated) }
                 }
             }
+            return
+        }
+
+        val itemsById = snapshot.queueItems.associateBy { it.id }
+        val existingById = buildMap<Long, Song> {
+            queue.forEach { put(it.id, it) }
+            mutablePlayer.value.song?.let { putIfAbsent(it.id, it) }
+        }
+        val orderedIds = buildList {
+            if (snapshotQueueIds.isNotEmpty()) {
+                addAll(snapshotQueueIds)
+                if (currentId != null && currentId !in this) add(currentId)
+            } else if (currentId != null) {
+                add(currentId)
+            }
+        }
+        if (orderedIds.isEmpty()) return
+        // The rebuilt queue mirrors the live session, so stale playlist paging must not extend it.
+        queuePlaylist = null
+        recoveredPlaceholderIds.retainAll(orderedIds.toSet())
+
+        val toEnrich = mutableListOf<Long>()
+        queue = orderedIds.map { id ->
+            val existing = existingById[id]
+            val snapshotItem = itemsById[id]
+            if (existing != null && id !in recoveredPlaceholderIds) {
+                existing
+            } else {
+                recoveredPlaceholderIds += id
+                toEnrich += id
+                buildRecoveredSong(
+                    songId = id,
+                    snapshot = snapshot,
+                    item = snapshotItem,
+                    existing = existing,
+                )
+            }
+        }
+        if (toEnrich.isNotEmpty()) {
+            enrichRecoveredSongs(toEnrich.distinct())
         }
     }
 
@@ -2540,10 +2553,12 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 if (details.isEmpty()) return@launch
                 val byId = details.associateBy { it.id }
                 var changed = false
+                val enrichedIds = mutableSetOf<Long>()
                 val enrichedQueue = queue.map { current ->
                     val rich = byId[current.id]
                     if (rich != null && current.id in recoveredPlaceholderIds) {
                         recoveredPlaceholderIds -= current.id
+                        enrichedIds += current.id
                         changed = true
                         rich
                     } else {
@@ -2567,6 +2582,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 if (enrichedCurrent != null) {
                     mutableMiniPlayer.update { state ->
                         if (state.song?.id == enrichedCurrent.id) state.copy(song = enrichedCurrent) else state
+                    }
+                    if (enrichedCurrent.id in enrichedIds) {
+                        // Placeholders are never recorded as recently played; record the real track now.
+                        rememberPlayed(enrichedCurrent)
                     }
                     if (mutableShowPlayerMore.value) {
                         prepareSongActionsFor(enrichedCurrent)

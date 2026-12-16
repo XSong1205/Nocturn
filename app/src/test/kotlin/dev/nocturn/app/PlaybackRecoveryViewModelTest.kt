@@ -215,6 +215,129 @@ class PlaybackRecoveryViewModelTest {
         }
     }
 
+    @Test
+    fun placeholderIsNotRecordedAsRecentlyPlayedUntilSongDetailsArrive() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val profile = AccountProfile(id = 88L, nickname = "Tester", avatarUrl = null, vipLevel = 0)
+            val detailsGate = CompletableDeferred<List<Song>>()
+            val richSong = Song(
+                id = 301L,
+                name = "晴天",
+                artists = listOf(ArtistRef(id = 6452L, name = "周杰伦")),
+                album = AlbumRef(id = 18918L, name = "叶惠美", coverUrl = "https://example.com/yhm.jpg"),
+                durationMs = 269_000L,
+                coverUrl = "https://example.com/yhm.jpg",
+            )
+            val repo = object : StubMusicRepository(profile) {
+                override suspend fun songDetails(ids: List<Long>): List<Song> = detailsGate.await()
+            }
+            val snapshot = PlaybackSnapshot(
+                currentSongId = 301L,
+                title = "晴天",
+                artist = "周杰伦",
+                playing = true,
+                positionMs = 5_000L,
+                durationMs = 269_000L,
+                queueIds = listOf(301L),
+                queueItems = listOf(
+                    PlaybackQueueItem(
+                        id = 301L,
+                        title = "晴天",
+                        artist = "周杰伦",
+                        album = "叶惠美",
+                        coverUrl = "https://example.com/thumb.jpg",
+                        durationMs = 269_000L,
+                    ),
+                ),
+                currentIndex = 0,
+            )
+            val engine = ExternalSessionPlaybackEngine(snapshotOnConnect = snapshot)
+            val model = createViewModel(repository = repo, playback = engine)
+            runCurrent()
+
+            assertTrue(model.library.value.loggedIn)
+            assertEquals("晴天", model.player.value.song?.name)
+            assertTrue(
+                "Placeholder metadata must not reach recently played",
+                model.library.value.recentSongs.none { it.id == 301L },
+            )
+
+            detailsGate.complete(listOf(richSong))
+            runCurrent()
+
+            assertEquals(listOf(301L), model.library.value.recentSongs.map { it.id })
+            assertEquals(6452L, model.library.value.recentSongs.first().artists.firstOrNull()?.id)
+            assertEquals(301L, model.player.value.song?.id)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun externalQueueReorderIsMirroredEvenWhenCurrentTrackIsAlreadyInQueue() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val first = Song(
+                id = 401L,
+                name = "夜曲",
+                artists = listOf(ArtistRef(id = 6452L, name = "周杰伦")),
+                album = AlbumRef(id = 18918L, name = "十一月的萧邦", coverUrl = "https://example.com/a.jpg"),
+                durationMs = 226_000L,
+                coverUrl = "https://example.com/a.jpg",
+            )
+            val second = Song(
+                id = 402L,
+                name = "枫",
+                artists = listOf(ArtistRef(id = 6452L, name = "周杰伦")),
+                album = AlbumRef(id = 18918L, name = "十一月的萧邦", coverUrl = "https://example.com/b.jpg"),
+                durationMs = 275_000L,
+                coverUrl = "https://example.com/b.jpg",
+            )
+            val repo = object : StubMusicRepository() {
+                override suspend fun songDetails(ids: List<Long>): List<Song> =
+                    listOf(first, second).filter { it.id in ids }
+            }
+            val item401 = PlaybackQueueItem(id = 401L, title = "夜曲", artist = "周杰伦", durationMs = 226_000L)
+            val item402 = PlaybackQueueItem(id = 402L, title = "枫", artist = "周杰伦", durationMs = 275_000L)
+            val snapshot = PlaybackSnapshot(
+                currentSongId = 401L,
+                title = "夜曲",
+                artist = "周杰伦",
+                playing = true,
+                positionMs = 10_000L,
+                durationMs = 226_000L,
+                queueIds = listOf(401L, 402L),
+                queueItems = listOf(item401, item402),
+                currentIndex = 0,
+            )
+            val engine = ExternalSessionPlaybackEngine(snapshotOnConnect = snapshot)
+            val model = createViewModel(repository = repo, playback = engine)
+            runCurrent()
+            assertEquals(listOf(401L, 402L), model.player.value.queue.map { it.id })
+
+            // Another controller reorders the session queue while the same track keeps playing.
+            engine.emit(
+                snapshot.copy(
+                    queueIds = listOf(402L, 401L),
+                    queueItems = listOf(item402, item401),
+                    currentIndex = 1,
+                    positionMs = 12_000L,
+                ),
+            )
+            runCurrent()
+
+            assertEquals(listOf(402L, 401L), model.player.value.queue.map { it.id })
+            assertEquals(1, model.player.value.currentIndex)
+            assertEquals(401L, model.player.value.song?.id)
+            assertEquals("夜曲", model.player.value.song?.name)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private class ExternalSessionPlaybackEngine(
         private val snapshotOnConnect: PlaybackSnapshot,
     ) : PlaybackEngine {
@@ -264,8 +387,10 @@ class PlaybackRecoveryViewModelTest {
         override fun release() {}
     }
 
-    private open class StubMusicRepository : MusicRepository {
-        override val session: StateFlow<AccountProfile?> = MutableStateFlow(null)
+    private open class StubMusicRepository(
+        private val profile: AccountProfile? = null,
+    ) : MusicRepository {
+        override val session: StateFlow<AccountProfile?> = MutableStateFlow(profile)
         override suspend fun homeFeed(): HomeFeed = HomeFeed()
         override suspend fun playlistDetail(id: Long): PlaylistDetail = error("Not needed")
         override suspend fun playlistSongs(id: Long, offset: Int, limit: Int): PlaylistSongsPage = error("Not needed")
@@ -290,9 +415,9 @@ class PlaybackRecoveryViewModelTest {
         override suspend fun sendLoginCode(phone: String, countryCode: String) {}
         override suspend fun loginWithCode(phone: String, captcha: String, countryCode: String): AccountProfile = error("Not needed")
         override suspend fun loginWithPassword(phone: String, password: String, countryCode: String): AccountProfile = error("Not needed")
-        override suspend fun restoreSession(): AccountProfile? = null
+        override suspend fun restoreSession(): AccountProfile? = profile
         override suspend fun logout() {}
-        override suspend fun accountStats(): AccountStats = error("Not needed")
+        override suspend fun accountStats(): AccountStats = AccountStats(0, 0, 0)
         override suspend fun userPlaylists(): List<PlaylistSummary> = emptyList()
         override suspend fun likedSongIds(): Set<Long> = emptySet()
         override suspend fun setLiked(songId: Long, liked: Boolean, accountId: Long): Boolean = false

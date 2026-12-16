@@ -237,6 +237,31 @@ class PlaybackSnapshotMappingTest {
     }
 
     @Test
+    fun disconnectedStopsClaimingHealthyPlaybackWhileKeepingTrackIdentity() {
+        val previous = PlaybackSnapshot(
+            currentSongId = 42L,
+            title = "夜曲",
+            artist = "周杰伦",
+            playing = true,
+            buffering = true,
+            positionMs = 45_000L,
+            durationMs = 226_000L,
+            queueIds = listOf(42L, 43L),
+            currentIndex = 0,
+        )
+
+        val disconnected = PlaybackSnapshotMapping.disconnected(previous)
+
+        assertFalse(disconnected.playing)
+        assertFalse(disconnected.buffering)
+        assertEquals(PlaybackSnapshotMapping.NOT_CONNECTED_MESSAGE, disconnected.error)
+        assertEquals(42L, disconnected.currentSongId)
+        assertEquals("夜曲", disconnected.title)
+        assertEquals(45_000L, disconnected.positionMs)
+        assertEquals(listOf(42L, 43L), disconnected.queueIds)
+    }
+
+    @Test
     fun progressUpdatesOnlyTouchPositionAndDuration() {
         val previous = PlaybackSnapshot(
             currentSongId = 8L,

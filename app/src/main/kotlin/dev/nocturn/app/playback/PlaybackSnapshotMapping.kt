@@ -91,6 +91,17 @@ internal object PlaybackSnapshotMapping {
         )
     }
 
+    /**
+     * Snapshot published when the controller loses its session while the process keeps running
+     * (e.g. the playback service was restarted by a system media control). Playing state must stop
+     * claiming audio is healthy until a rebind publishes the real session state again.
+     */
+    fun disconnected(previous: PlaybackSnapshot): PlaybackSnapshot = previous.copy(
+        playing = false,
+        buffering = false,
+        error = NOT_CONNECTED_MESSAGE,
+    )
+
     /** Applies a periodic position poll without touching the identity/error parts of the snapshot. */
     fun withProgress(
         previous: PlaybackSnapshot,
