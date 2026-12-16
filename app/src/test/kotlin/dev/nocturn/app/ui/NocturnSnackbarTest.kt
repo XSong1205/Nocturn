@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.components.NocturnSnackbarHost
+import dev.nocturn.app.ui.components.SnackbarMessage
 import dev.nocturn.app.ui.theme.NocturnTheme
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -160,6 +161,68 @@ class NocturnSnackbarTest {
 
         compose.runOnIdle { theme.value = ThemeMode.Dark }
         capture("snackbar-dark-large-text.png")
+    }
+
+    @Test
+    fun actionButtonHasMinimumTouchTargetAndTriggersCallbackOnce() {
+        val richMessages = MutableSharedFlow<SnackbarMessage>(extraBufferCapacity = 8)
+        var undoClicks = 0
+        compose.setContent {
+            NocturnTheme {
+                Box(Modifier.fillMaxSize()) {
+                    NocturnSnackbarHost(richMessages, modifier = Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertTrue(
+                richMessages.tryEmit(
+                    SnackbarMessage(
+                        message = "主页推荐已更新",
+                        actionLabel = "撤销",
+                        onAction = { undoClicks++ },
+                    ),
+                ),
+            )
+        }
+        compose.onNodeWithText("主页推荐已更新").assertIsDisplayed()
+        compose.onNodeWithTag("nocturn-snackbar-action")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performTouchInput { click() }
+
+        compose.runOnIdle { assertEquals(1, undoClicks) }
+        compose.onNodeWithText("主页推荐已更新").assertDoesNotExist()
+    }
+
+    @Test
+    fun dismissingActionSnackbarDoesNotTriggerActionCallback() {
+        val richMessages = MutableSharedFlow<SnackbarMessage>(extraBufferCapacity = 8)
+        var undoClicks = 0
+        compose.setContent {
+            NocturnTheme {
+                Box(Modifier.fillMaxSize()) {
+                    NocturnSnackbarHost(richMessages, modifier = Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertTrue(
+                richMessages.tryEmit(
+                    SnackbarMessage(
+                        message = "主页推荐已更新",
+                        actionLabel = "撤销",
+                        onAction = { undoClicks++ },
+                    ),
+                ),
+            )
+        }
+        compose.onNodeWithText("主页推荐已更新").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Dismiss message").performTouchInput { click() }
+
+        compose.runOnIdle { assertEquals(0, undoClicks) }
+        compose.onNodeWithText("主页推荐已更新").assertDoesNotExist()
     }
 
     private fun capture(name: String) {

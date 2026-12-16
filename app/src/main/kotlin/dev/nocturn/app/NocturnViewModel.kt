@@ -3,6 +3,7 @@ package dev.nocturn.app
 import android.app.Application
 import android.net.Uri
 import android.os.SystemClock
+import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.nocturn.app.data.MusicRepository
@@ -13,7 +14,9 @@ import dev.nocturn.app.data.rankedStreams
 import dev.nocturn.app.data.model.DecoderPreference
 import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.model.AlbumDetail
+import dev.nocturn.app.data.model.AlbumRef
 import dev.nocturn.app.data.model.ArtistDetail
+import dev.nocturn.app.data.model.ArtistRef
 import dev.nocturn.app.data.model.FreeListenClaimResult
 import dev.nocturn.app.data.model.FreeListenRights
 import dev.nocturn.app.data.model.HomeFeed
@@ -31,14 +34,17 @@ import dev.nocturn.app.data.model.SearchPlaylistsPage
 import dev.nocturn.app.data.model.SearchSongsPage
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
+import dev.nocturn.app.data.model.Toplist
 import dev.nocturn.app.data.model.displayName
 import dev.nocturn.app.data.model.isDynamic
 import dev.nocturn.app.playback.MiPlayController
 import dev.nocturn.app.playback.PlayableSong
 import dev.nocturn.app.playback.PlaybackEngine
+import dev.nocturn.app.playback.PlaybackQueueItem
 import dev.nocturn.app.playback.PlaybackSnapshot
 import dev.nocturn.app.playback.RepeatMode
 import dev.nocturn.app.playback.StreamRequest
+import dev.nocturn.app.ui.components.SnackbarMessage
 import dev.nocturn.app.ui.state.AlbumUiState
 import dev.nocturn.app.ui.state.AppTab
 import dev.nocturn.app.ui.state.ArtistUiState
@@ -181,8 +187,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     /** Offline download entries (in-flight first is computed by the downloads screen). */
     val downloads: StateFlow<List<DownloadEntry>> = container.downloads.entries
 
-    private val mutableMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val messages: SharedFlow<String> = mutableMessages.asSharedFlow()
+    private val mutableMessages = MutableSharedFlow<SnackbarMessage>(extraBufferCapacity = 8)
+    val messages: SharedFlow<SnackbarMessage> = mutableMessages.asSharedFlow()
 
     private val mutableReselectEvents = MutableSharedFlow<AppTab>(extraBufferCapacity = 1)
     val tabReselectEvents: SharedFlow<AppTab> = mutableReselectEvents.asSharedFlow()
@@ -205,6 +211,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var cachedPlaylists: List<PlaylistSummary>? = null
 
     private var queue: List<Song> = emptyList()
+    private val recoveredPlaceholderIds = mutableSetOf<Long>()
+    private var playbackConnectJob: Job? = null
+    private var queueEnrichJob: Job? = null
     private data class QueuePlaylist(val id: Long, val nextOffset: Int?)
     private data class SavedQueue(val songs: List<Song>, val playlist: QueuePlaylist?)
 
@@ -233,6 +242,30 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var homeRequest: Job? = null
     private var homeLoaded = false
     private var libraryLoaded = false
+    private var undoHomeFeedSnapshot: HomeFeedSnapshot? = null
+    private var redoHomeFeedSnapshot: HomeFeedSnapshot? = null
+
+    private data class HomeFeedSnapshot(
+        val recommendedPlaylists: List<PlaylistSummary>,
+        val charts: List<Toplist>,
+        val dailySongs: List<Song>,
+        val personalizedSongs: List<Song>,
+        val radarPlaylist: PlaylistSummary?,
+    ) {
+        val hasContent: Boolean
+            get() = recommendedPlaylists.isNotEmpty() ||
+                charts.isNotEmpty() ||
+                dailySongs.isNotEmpty() ||
+                personalizedSongs.isNotEmpty() ||
+                radarPlaylist != null
+
+        fun contentDiffersFrom(other: HomeFeedSnapshot): Boolean =
+            recommendedPlaylists.map { it.id } != other.recommendedPlaylists.map { it.id } ||
+                dailySongs.map { it.id } != other.dailySongs.map { it.id } ||
+                personalizedSongs.map { it.id } != other.personalizedSongs.map { it.id } ||
+                radarPlaylist?.id != other.radarPlaylist?.id ||
+                charts.map { it.id } != other.charts.map { it.id }
+    }
 
     // --- Playback reporting: 播放信息上传 / 听歌打卡 / 播放状态 ---------------------------------
     /** Session id for `relay/play/state/submit`, rotated whenever a new playback session starts. */
@@ -250,6 +283,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     init {
         observeFavoriteState()
         observePlayback()
+        connectPlayback()
         observeMiPlay()
         observeDownloads()
         observeSleepTimer()
@@ -294,7 +328,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     }
                     mutableHome.update { it.copy(isLoggedIn = false, isVip = false, dailySongs = emptyList()) }
                     applyLikedState()
-                    loadHome(refresh = true)
+                    clearHomeUndoSnapshots()
+                    loadHome(refresh = true, allowUndo = false)
                     loadSearchLanding()
                 }
             }
@@ -487,7 +522,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     // Home
     // ---------------------------------------------------------------------------------------
 
-    fun loadHome(refresh: Boolean = false) {
+    fun loadHome(refresh: Boolean = false, allowUndo: Boolean = refresh) {
         val existing = homeRequest
         if (existing != null && existing.isActive) {
             if (!refresh && !mutableHome.value.hasContent) {
@@ -508,7 +543,24 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             }
             try {
                 val feed = repository.homeFeed()
+                val previousSnapshot = mutableHome.value.toFeedSnapshot()
+                val nextSnapshot = feed.toSnapshot()
                 applyHomeFeed(feed)
+                if (allowUndo && previousSnapshot.hasContent && nextSnapshot.hasContent &&
+                    previousSnapshot.contentDiffersFrom(nextSnapshot)
+                ) {
+                    undoHomeFeedSnapshot = previousSnapshot
+                    redoHomeFeedSnapshot = nextSnapshot
+                    if (mutableNavigation.value.tab == AppTab.Home && !mutablePlayer.value.visible) {
+                        notify(
+                            message = "主页推荐已更新",
+                            actionLabel = "撤销",
+                            duration = SnackbarDuration.Long,
+                        ) {
+                            undoHomeRefresh()
+                        }
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -520,7 +572,87 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         homeRequest = job
     }
 
-    fun refreshHome() = loadHome(refresh = true)
+    fun refreshHome() = loadHome(refresh = true, allowUndo = true)
+
+    /** Restores the previous home feed snapshot captured before the most recent refresh. */
+    fun undoHomeRefresh() {
+        val snapshot = undoHomeFeedSnapshot ?: return
+        val current = mutableHome.value.toFeedSnapshot()
+        if (current.hasContent) {
+            redoHomeFeedSnapshot = current
+        }
+        undoHomeFeedSnapshot = null
+        restoreHomeSnapshot(snapshot)
+        if (redoHomeFeedSnapshot != null) {
+            notify(
+                message = "已恢复之前的推荐",
+                actionLabel = "恢复新内容",
+                duration = SnackbarDuration.Long,
+            ) {
+                redoHomeRefresh()
+            }
+        } else {
+            notify("已恢复之前的推荐")
+        }
+    }
+
+    /** Re-applies the refreshed home feed after an undo. */
+    fun redoHomeRefresh() {
+        val snapshot = redoHomeFeedSnapshot ?: return
+        val current = mutableHome.value.toFeedSnapshot()
+        if (current.hasContent) {
+            undoHomeFeedSnapshot = current
+        }
+        redoHomeFeedSnapshot = null
+        restoreHomeSnapshot(snapshot)
+        notify(
+            message = "主页推荐已更新",
+            actionLabel = "撤销",
+            duration = SnackbarDuration.Long,
+        ) {
+            undoHomeRefresh()
+        }
+    }
+
+    private fun clearHomeUndoSnapshots() {
+        undoHomeFeedSnapshot = null
+        redoHomeFeedSnapshot = null
+    }
+
+    private fun HomeUiState.toFeedSnapshot() = HomeFeedSnapshot(
+        recommendedPlaylists = recommendedPlaylists,
+        charts = charts,
+        dailySongs = dailySongs,
+        personalizedSongs = personalizedSongs,
+        radarPlaylist = radarPlaylist,
+    )
+
+    private fun HomeFeed.toSnapshot() = HomeFeedSnapshot(
+        recommendedPlaylists = playlists,
+        charts = charts,
+        dailySongs = dailySongs,
+        personalizedSongs = personalizedSongs,
+        radarPlaylist = radarPlaylist,
+    )
+
+    private fun restoreHomeSnapshot(snapshot: HomeFeedSnapshot) {
+        val profile = repository.session.value
+        mutableHome.update {
+            it.copy(
+                loading = false,
+                refreshing = false,
+                error = null,
+                recommendedPlaylists = snapshot.recommendedPlaylists,
+                charts = snapshot.charts,
+                dailySongs = snapshot.dailySongs,
+                personalizedSongs = snapshot.personalizedSongs,
+                radarPlaylist = snapshot.radarPlaylist,
+                isLoggedIn = profile != null || it.isLoggedIn,
+                isVip = (profile?.vipLevel ?: 0) > 0,
+                likedSongIds = likedSongIds.toSet(),
+            )
+        }
+    }
 
     private fun applyHomeFeed(feed: HomeFeed) {
         mutableHome.update {
@@ -1183,7 +1315,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             mutableSongActions.update {
                 if (it.visible) it.copy(loggedIn = false, playlists = emptyList(), playlistsError = null) else it
             }
-            loadHome(refresh = true)
+            clearHomeUndoSnapshots()
+            loadHome(refresh = true, allowUndo = false)
             loadSearchLanding()
             notify("已退出登录")
         }
@@ -1330,6 +1463,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 check(offset == null || offset > currentOffset) { "Invalid playlist page offset" }
                 songs = songs + page.songs
                 if (started) {
+                    recoveredPlaceholderIds.clear()
+                    queueEnrichJob?.cancel()
                     queue = songs
                     queuePlaylist = QueuePlaylist(playlistId, offset)
                     mutablePlayer.update { it.copy(queue = songs) }
@@ -1564,6 +1699,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 else -> PlaybackMode.Sequence
             }
         }
+        recoveredPlaceholderIds.clear()
+        queueEnrichJob?.cancel()
         queue = songs
         engine.setQueue(playable, 0)
         engine.play()
@@ -1608,13 +1745,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun togglePlayback() {
         viewModelScope.launch {
+            if (!connectEngine()) {
+                notify("播放服务未就绪")
+                return@launch
+            }
             val snapshot = engine.snapshot.value
             if (snapshot.currentSongId == null) {
                 if (queue.isNotEmpty()) startPlayback(queue, 0) else notify("先选一首歌吧")
-                return@launch
-            }
-            if (!connectEngine()) {
-                notify("播放服务未就绪")
                 return@launch
             }
             if (snapshot.playing) engine.pause() else engine.play()
@@ -1688,6 +1825,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         clearPreparingPlaylist()
         if (!heartbeatQueueApplied) savedQueueBeforeHeartbeat = SavedQueue(queue, queuePlaylist)
         queuePlaylist = null
+        recoveredPlaceholderIds.clear()
+        queueEnrichJob?.cancel()
         queue = songs
         engine.setQueue(playable, engineIndex)
         if (playable[engineIndex].id == snapshot.currentSongId) engine.seekTo(snapshot.positionMs)
@@ -1786,6 +1925,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                             val snapshot = engine.snapshot.value
                             val index = playable.indexOfFirst { it.id == snapshot.currentSongId }
                             if (index >= 0) {
+                                recoveredPlaceholderIds.clear()
+                                queueEnrichJob?.cancel()
                                 queue = restored
                                 queuePlaylist = playlist?.copy(nextOffset = null)
                                 engine.setQueue(playable, index)
@@ -2188,6 +2329,23 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Proactively binds to the background [dev.nocturn.app.playback.PlaybackService] so externally
+     * started or resumed playback immediately mirrors into the UI. Safe to call repeatedly.
+     */
+    fun connectPlayback() {
+        if (playbackConnectJob?.isActive == true) return
+        playbackConnectJob = viewModelScope.launch {
+            try {
+                engine.connect()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Retry on the next foreground resume or user playback action.
+            }
+        }
+    }
+
     private fun observePlayback() {
         viewModelScope.launch {
             engine.snapshot.collect { snapshot -> applyPlaybackSnapshot(snapshot) }
@@ -2195,6 +2353,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun applyPlaybackSnapshot(snapshot: PlaybackSnapshot) {
+        recoverQueueFromSnapshotIfNeeded(snapshot)
         val song = snapshot.currentSongId?.let { id -> queue.firstOrNull { it.id == id } }
             ?: queue.getOrNull(snapshot.currentIndex)
         val duration = snapshot.durationMs.takeIf { it > 0 } ?: song?.durationMs ?: 0
@@ -2248,15 +2407,195 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         if (song == null && mutableShowPlayerMore.value) {
             // The player-more sheet has nothing to act on once the queue is gone.
             mutableShowPlayerMore.value = false
-        } else if (songChanged && mutableShowPlayerMore.value) {
+        } else if (song != null && songChanged && mutableShowPlayerMore.value) {
             // Keep the sheet's song actions pinned to the track that is actually playing.
-            prepareSongActionsFor(song!!)
+            prepareSongActionsFor(song)
         }
         if (song != null && (songChanged || currentLyricsSongId != song.id)) {
-            rememberPlayed(song)
+            // Recovered placeholders only carry whatever the MediaSession exposed; wait for
+            // `songDetails` before recording the track as recently played.
+            if (song.id !in recoveredPlaceholderIds) rememberPlayed(song)
             loadLyrics(song)
         } else if (song == null) {
             currentLyricsSongId = null
+        }
+    }
+
+    /**
+     * Rebuilds a usable in-memory queue when a live MediaSession snapshot arrives while the
+     * ViewModel has no matching track (e.g. after process recreation or external media resume),
+     * then asynchronously enriches placeholder entries via `song/detail`.
+     */
+    private fun recoverQueueFromSnapshotIfNeeded(snapshot: PlaybackSnapshot) {
+        val currentId = snapshot.currentSongId
+        val hasCurrentInQueue = currentId != null && queue.any { it.id == currentId }
+        val snapshotQueueIds = snapshot.queueIds
+        // The session queue can be reordered or swapped while it still contains the current track
+        // (external controller, shuffle, parallel recovery), so compare identities, not just presence.
+        val queueDiffers = snapshotQueueIds.isNotEmpty() && (
+            snapshotQueueIds.size != queue.size ||
+                snapshotQueueIds.indices.any { index -> queue[index].id != snapshotQueueIds[index] }
+            )
+        val needsRebuild = (currentId != null && !hasCurrentInQueue) ||
+            (queue.isEmpty() && snapshotQueueIds.isNotEmpty()) ||
+            queueDiffers
+
+        if (!needsRebuild) {
+            // Progress polls publish a snapshot twice a second; skip queue work once it is in sync.
+            if (currentId == null || currentId !in recoveredPlaceholderIds) return
+            // If the current track is still a placeholder, fold in any metadata that arrived later.
+            val index = queue.indexOfFirst { it.id == currentId }
+            if (index >= 0) {
+                val updated = buildRecoveredSong(
+                    songId = currentId,
+                    snapshot = snapshot,
+                    item = snapshot.queueItems.firstOrNull { it.id == currentId },
+                    existing = queue[index],
+                )
+                if (updated != queue[index]) {
+                    queue = queue.toMutableList().apply { set(index, updated) }
+                }
+            }
+            return
+        }
+
+        val itemsById = snapshot.queueItems.associateBy { it.id }
+        val existingById = buildMap<Long, Song> {
+            queue.forEach { put(it.id, it) }
+            mutablePlayer.value.song?.let { putIfAbsent(it.id, it) }
+        }
+        val orderedIds = buildList {
+            if (snapshotQueueIds.isNotEmpty()) {
+                addAll(snapshotQueueIds)
+                if (currentId != null && currentId !in this) add(currentId)
+            } else if (currentId != null) {
+                add(currentId)
+            }
+        }
+        if (orderedIds.isEmpty()) return
+        // The rebuilt queue mirrors the live session, so stale playlist paging must not extend it.
+        queuePlaylist = null
+        recoveredPlaceholderIds.retainAll(orderedIds.toSet())
+
+        val toEnrich = mutableListOf<Long>()
+        queue = orderedIds.map { id ->
+            val existing = existingById[id]
+            val snapshotItem = itemsById[id]
+            if (existing != null && id !in recoveredPlaceholderIds) {
+                existing
+            } else {
+                recoveredPlaceholderIds += id
+                toEnrich += id
+                buildRecoveredSong(
+                    songId = id,
+                    snapshot = snapshot,
+                    item = snapshotItem,
+                    existing = existing,
+                )
+            }
+        }
+        if (toEnrich.isNotEmpty()) {
+            enrichRecoveredSongs(toEnrich.distinct())
+        }
+    }
+
+    private fun buildRecoveredSong(
+        songId: Long,
+        snapshot: PlaybackSnapshot,
+        item: PlaybackQueueItem?,
+        existing: Song?,
+    ): Song {
+        val isCurrent = songId == snapshot.currentSongId
+        val title = item?.title?.takeIf { it.isNotBlank() }
+            ?: (if (isCurrent) snapshot.title?.takeIf { it.isNotBlank() } else null)
+            ?: existing?.name?.takeIf { it.isNotBlank() && it != UNKNOWN_RECOVERED_TITLE }
+            ?: UNKNOWN_RECOVERED_TITLE
+        val artistText = item?.artist?.takeIf { it.isNotBlank() }
+            ?: (if (isCurrent) snapshot.artist?.takeIf { it.isNotBlank() } else null)
+        val artists = when {
+            artistText != null -> artistText.split(" / ")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { ArtistRef(id = 0L, name = it) }
+            existing != null && existing.artists.isNotEmpty() -> existing.artists
+            else -> emptyList()
+        }
+        val coverUrl = item?.coverUrl?.takeIf { it.isNotBlank() }
+            ?: (if (isCurrent) snapshot.coverUrl?.takeIf { it.isNotBlank() } else null)
+            ?: existing?.cover
+        val albumName = item?.album?.takeIf { it.isNotBlank() }
+            ?: (if (isCurrent) snapshot.album?.takeIf { it.isNotBlank() } else null)
+            ?: existing?.album?.name
+        val album = albumName?.let { AlbumRef(id = existing?.album?.id ?: 0L, name = it, coverUrl = coverUrl) }
+        val durationMs = item?.durationMs?.takeIf { it > 0L }
+            ?: (if (isCurrent) snapshot.durationMs.takeIf { it > 0L } else null)
+            ?: existing?.durationMs
+            ?: 0L
+        return Song(
+            id = songId,
+            name = title,
+            artists = artists,
+            album = album,
+            durationMs = durationMs,
+            fee = existing?.fee,
+            coverUrl = coverUrl,
+            alias = existing?.alias,
+        )
+    }
+
+    private fun enrichRecoveredSongs(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        queueEnrichJob?.cancel()
+        queueEnrichJob = viewModelScope.launch {
+            try {
+                val details = repository.songDetails(ids)
+                ensureActive()
+                if (details.isEmpty()) return@launch
+                val byId = details.associateBy { it.id }
+                var changed = false
+                val enrichedIds = mutableSetOf<Long>()
+                val enrichedQueue = queue.map { current ->
+                    val rich = byId[current.id]
+                    if (rich != null && current.id in recoveredPlaceholderIds) {
+                        recoveredPlaceholderIds -= current.id
+                        enrichedIds += current.id
+                        changed = true
+                        rich
+                    } else {
+                        current
+                    }
+                }
+                if (!changed) return@launch
+                queue = enrichedQueue
+                val currentSongId = mutablePlayer.value.song?.id
+                val enrichedCurrent = currentSongId?.let { id -> enrichedQueue.firstOrNull { it.id == id } }
+                mutablePlayer.update { state ->
+                    val updatedDuration = state.durationMs.takeIf { it > 0L }
+                        ?: enrichedCurrent?.durationMs
+                        ?: 0L
+                    state.copy(
+                        song = enrichedCurrent ?: state.song,
+                        durationMs = updatedDuration,
+                        queue = enrichedQueue,
+                    )
+                }
+                if (enrichedCurrent != null) {
+                    mutableMiniPlayer.update { state ->
+                        if (state.song?.id == enrichedCurrent.id) state.copy(song = enrichedCurrent) else state
+                    }
+                    if (enrichedCurrent.id in enrichedIds) {
+                        // Placeholders are never recorded as recently played; record the real track now.
+                        rememberPlayed(enrichedCurrent)
+                    }
+                    if (mutableShowPlayerMore.value) {
+                        prepareSongActionsFor(enrichedCurrent)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep placeholder metadata recovered from the MediaSession snapshot.
+            }
         }
     }
 
@@ -2447,10 +2786,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun connectEngine(): Boolean {
-        val connected = if (engine.snapshot.value.currentSongId != null) {
+        val connected = try {
+            engine.connect()
             true
-        } else {
-            runCatching { engine.connect() }.isSuccess
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
         }
         if (connected) engine.setPlaybackSpeed(settings.playbackSpeed)
         return connected
@@ -2536,8 +2878,20 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun notify(message: String) {
-        mutableMessages.tryEmit(message)
+    private fun notify(
+        message: String,
+        actionLabel: String? = null,
+        duration: SnackbarDuration = SnackbarDuration.Short,
+        onAction: (() -> Unit)? = null,
+    ) {
+        mutableMessages.tryEmit(
+            SnackbarMessage(
+                message = message,
+                actionLabel = actionLabel,
+                onAction = onAction,
+                duration = duration,
+            ),
+        )
         // ModalBottomSheet lives in its own dialog window above the shell snackbar host, so a sheet
         // that triggers a mutation must surface the result inside itself or the action looks silent.
         if (mutableSongActions.value.visible) {
@@ -2682,3 +3036,6 @@ private const val MAX_SCROBBLE_ATTEMPTS = 3
 
 /** Keeps 正在播放 fresh while a track plays without flooding the relay endpoint. */
 private const val PLAY_STATE_HEARTBEAT_MS = 30_000L
+
+/** Fallback title used while recovering an active session track whose metadata is not yet loaded. */
+private const val UNKNOWN_RECOVERED_TITLE = "未知歌曲"

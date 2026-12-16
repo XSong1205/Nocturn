@@ -56,17 +56,25 @@ internal object PlaybackSnapshotMapping {
         playbackSpeed: Float = 1f,
         title: String? = null,
         artist: String? = null,
+        album: String? = null,
+        coverUrl: String? = null,
+        queueItems: List<PlaybackQueueItem> = emptyList(),
     ): PlaybackSnapshot {
         val queueIds = mediaIds.mapNotNull { mediaId -> MediaItemMapping.songIdOf(mediaId) }
         val currentSongId = mediaIds.getOrNull(currentIndex)?.let { mediaId ->
             MediaItemMapping.songIdOf(mediaId)
         }
-        val effectiveTitle = title ?: if (currentSongId != null && currentSongId == previous.currentSongId) previous.title else null
-        val effectiveArtist = artist ?: if (currentSongId != null && currentSongId == previous.currentSongId) previous.artist else null
+        val sameSong = currentSongId != null && currentSongId == previous.currentSongId
+        val effectiveTitle = title ?: if (sameSong) previous.title else null
+        val effectiveArtist = artist ?: if (sameSong) previous.artist else null
+        val effectiveAlbum = album ?: if (sameSong) previous.album else null
+        val effectiveCoverUrl = coverUrl ?: if (sameSong) previous.coverUrl else null
         return PlaybackSnapshot(
             currentSongId = currentSongId,
             title = effectiveTitle,
             artist = effectiveArtist,
+            album = effectiveAlbum,
+            coverUrl = effectiveCoverUrl,
             playing = isPlaying,
             buffering = isBuffering(playbackState),
             positionMs = normalizePositionMs(positionMs),
@@ -74,6 +82,7 @@ internal object PlaybackSnapshotMapping {
             repeatMode = repeatModeFromPlayer(playerRepeatMode),
             shuffle = shuffleEnabled,
             queueIds = queueIds,
+            queueItems = queueItems,
             currentIndex = if (currentIndex in mediaIds.indices) currentIndex else -1,
             error = if (isPlaying) null else previous.error,
             positionSampledAtNanos = positionSampledAtNanos,
@@ -81,6 +90,17 @@ internal object PlaybackSnapshotMapping {
             playbackSpeed = playbackSpeed,
         )
     }
+
+    /**
+     * Snapshot published when the controller loses its session while the process keeps running
+     * (e.g. the playback service was restarted by a system media control). Playing state must stop
+     * claiming audio is healthy until a rebind publishes the real session state again.
+     */
+    fun disconnected(previous: PlaybackSnapshot): PlaybackSnapshot = previous.copy(
+        playing = false,
+        buffering = false,
+        error = NOT_CONNECTED_MESSAGE,
+    )
 
     /** Applies a periodic position poll without touching the identity/error parts of the snapshot. */
     fun withProgress(

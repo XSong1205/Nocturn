@@ -5,9 +5,11 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.CancellationException
@@ -54,6 +56,7 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
     private var released = false
 
     private var progressJob: Job? = null
+    private var reconnectJob: Job? = null
     private var positionDiscontinuity = 0L
 
     private val playerListener = object : Player.Listener {
@@ -84,18 +87,83 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         }
     }
 
+    private val controllerListener = object : MediaController.Listener {
+        override fun onDisconnected(disconnected: MediaController) {
+            if (controller === disconnected) {
+                handleControllerDisconnected()
+            }
+        }
+    }
+
+    /**
+     * Drops a controller the service tore down and schedules a rebind, so the UI stops claiming
+     * healthy playback immediately and reconnects on its own when the session comes back.
+     */
+    private fun handleControllerDisconnected() {
+        progressJob?.cancel()
+        progressJob = null
+        val disconnected = controller
+        controller = null
+        disconnected?.removeListener(playerListener)
+        mutableSnapshot.value = PlaybackSnapshotMapping.disconnected(mutableSnapshot.value)
+        scheduleReconnect()
+    }
+
+    private fun scheduleReconnect() {
+        if (released || reconnectJob?.isActive == true) return
+        reconnectJob = scope.launch {
+            var waitMs = RECONNECT_INITIAL_DELAY_MS
+            repeat(MAX_RECONNECT_ATTEMPTS) {
+                delay(waitMs)
+                if (released || controller != null) return@launch
+                try {
+                    connect()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The service is still restarting; retry with a longer delay.
+                }
+                if (controller != null) return@launch
+                waitMs = (waitMs * 2).coerceAtMost(RECONNECT_MAX_DELAY_MS)
+            }
+        }
+    }
+
     override suspend fun connect() {
         connectionMutex.withLock {
-            if (released || controller != null) return
+            if (released) return
+            val existing = controller
+            if (existing != null) {
+                val stillConnected = withContext(Dispatchers.Main.immediate) {
+                    if (existing.isConnected) {
+                        publishSnapshot(existing)
+                        true
+                    } else {
+                        releaseController(existing)
+                        false
+                    }
+                }
+                if (stillConnected) return
+            }
             val connected = withContext(Dispatchers.Main.immediate) { awaitController() }
             if (released) {
-                connected.release()
+                withContext(Dispatchers.Main.immediate) { connected.release() }
                 return
             }
-            controller = connected
-            connected.addListener(playerListener)
-            publishSnapshot(connected)
-            startProgressUpdates()
+            withContext(Dispatchers.Main.immediate) {
+                controller = connected
+                connected.addListener(playerListener)
+                mutableSnapshot.update { previous ->
+                    // A stale disconnect error must not outlive the rebind it asked for.
+                    if (previous.error == PlaybackSnapshotMapping.NOT_CONNECTED_MESSAGE) {
+                        previous.copy(error = null)
+                    } else {
+                        previous
+                    }
+                }
+                publishSnapshot(connected)
+                startProgressUpdates()
+            }
         }
     }
 
@@ -104,7 +172,9 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
             appContext,
             ComponentName(appContext, PlaybackService::class.java),
         )
-        val future = MediaController.Builder(appContext, sessionToken).buildAsync()
+        val future = MediaController.Builder(appContext, sessionToken)
+            .setListener(controllerListener)
+            .buildAsync()
         return suspendCancellableCoroutine { continuation ->
             future.addListener(
                 {
@@ -148,17 +218,32 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun publishSnapshot(player: Player) {
         val positionMs = player.currentPosition
         val sampledAtNanos = SystemClock.elapsedRealtimeNanos()
         val mediaIds = ArrayList<String>(player.mediaItemCount)
+        val queueItems = ArrayList<PlaybackQueueItem>(player.mediaItemCount)
         for (index in 0 until player.mediaItemCount) {
-            mediaIds += player.getMediaItemAt(index).mediaId
+            val item = player.getMediaItemAt(index)
+            mediaIds += item.mediaId
+            val songId = MediaItemMapping.songIdOf(item.mediaId) ?: continue
+            val itemMeta = item.mediaMetadata
+            queueItems += PlaybackQueueItem(
+                id = songId,
+                title = itemMeta.title?.toString()?.takeIf { it.isNotBlank() },
+                artist = itemMeta.artist?.toString()?.takeIf { it.isNotBlank() },
+                album = itemMeta.albumTitle?.toString()?.takeIf { it.isNotBlank() },
+                coverUrl = itemMeta.artworkUri?.toString()?.takeIf { it.isNotBlank() },
+                durationMs = PlaybackSnapshotMapping.normalizeDurationMs(itemMeta.durationMs ?: 0L),
+            )
         }
         val currentMediaItem = player.currentMediaItem
         val metadata = currentMediaItem?.mediaMetadata ?: player.mediaMetadata
         val title = metadata.title?.toString()?.takeIf { it.isNotBlank() }
         val artist = metadata.artist?.toString()?.takeIf { it.isNotBlank() }
+        val album = metadata.albumTitle?.toString()?.takeIf { it.isNotBlank() }
+        val coverUrl = metadata.artworkUri?.toString()?.takeIf { it.isNotBlank() }
         mutableSnapshot.update { previous ->
             PlaybackSnapshotMapping.fromPlayer(
                 currentIndex = player.currentMediaItemIndex,
@@ -175,6 +260,9 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
                 playbackSpeed = player.playbackParameters.speed,
                 title = title,
                 artist = artist,
+                album = album,
+                coverUrl = coverUrl,
+                queueItems = queueItems,
             )
         }
     }
@@ -295,6 +383,8 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         released = true
         progressJob?.cancel()
         progressJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         if (Looper.myLooper() == Looper.getMainLooper()) {
             releaseController()
         } else {
@@ -303,15 +393,17 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         scope.cancel()
     }
 
-    private fun releaseController() {
-        val current = controller
-        controller = null
-        current?.removeListener(playerListener)
-        current?.release()
+    private fun releaseController(target: MediaController? = controller) {
+        if (controller === target) controller = null
+        target?.removeListener(playerListener)
+        target?.release()
     }
 
     private companion object {
         const val PROGRESS_UPDATE_INTERVAL_MS = 500L
+        const val RECONNECT_INITIAL_DELAY_MS = 500L
+        const val RECONNECT_MAX_DELAY_MS = 10_000L
+        const val MAX_RECONNECT_ATTEMPTS = 6
         const val MIN_SPEED = 0.25f
         const val MAX_SPEED = 4f
     }
