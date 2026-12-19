@@ -733,10 +733,12 @@ private fun PlaylistActions(
         // Play, subscribe and heartbeat are one ButtonGroup: they sit together at the leading
         // edge, share the expressive press animation, and overflow into the group's menu on narrow
         // windows or at large font scales instead of overlapping or wrapping as stray pills.
+        // Let the group wrap its content: forcing fillMaxWidth keeps the parent's full-width
+        // minWidth when Material3 shrinks the overflow indicator's maxWidth, which throws as soon
+        // as the wider "正在准备队列…" label no longer fits.
         ButtonGroup(
             overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState) },
             modifier = Modifier
-                .fillMaxWidth()
                 .testTag("playlist-actions"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

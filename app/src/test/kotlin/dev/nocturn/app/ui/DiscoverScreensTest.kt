@@ -1,6 +1,8 @@
 package dev.nocturn.app.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
 import dev.nocturn.app.data.model.FreeListenRights
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
@@ -528,6 +531,21 @@ class DiscoverScreensTest {
                 subscribe.left >= group.left && subscribe.right <= group.right &&
                 heartbeat.left >= group.left && heartbeat.right <= group.right,
         )
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h800dp")
+    fun playlistPreparingPlaybackLabelOverflowsWithoutCrashing() {
+        setScreen {
+            CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 1.5f)) {
+                PlaylistScreen(state = PreviewData.playlistState.copy(preparingPlayback = true))
+            }
+        }
+
+        compose.onNodeWithTag("playlist-list")
+            .performScrollToNode(hasTestTag("playlist-actions"))
+        compose.waitForIdle()
+        compose.onNodeWithTag("playlist-actions").assertExists()
     }
 
     @Test
