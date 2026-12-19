@@ -167,8 +167,14 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private val mutableLikedSongs = MutableStateFlow(LikedSongsUiState())
     val likedSongs: StateFlow<LikedSongsUiState> = mutableLikedSongs.asStateFlow()
 
+    private var currentPlaybackMode: PlaybackMode = settings.playbackMode
+    private var playbackModeSyncedToEngine: Boolean = false
+
     private val mutablePlayer = MutableStateFlow(
         PlayerUiState(
+            shuffle = currentPlaybackMode.toEngineShuffle(),
+            repeatMode = currentPlaybackMode.toEngineRepeatMode(),
+            playbackMode = currentPlaybackMode,
             playbackSpeed = settings.playbackSpeed,
             qualityOverride = container.qualityProfile.override,
             miPlaySupported = container.miPlay.supported,
@@ -225,7 +231,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private data class SavedQueue(val songs: List<Song>, val playlist: QueuePlaylist?)
 
     private var savedQueueBeforeHeartbeat: SavedQueue? = null
-    private var currentPlaybackMode: PlaybackMode = PlaybackMode.Sequence
     private var activePlaylistId: Long? = null
     private val likedSongIds = linkedSetOf<Long>()
     private val favorites = container.favorites
@@ -1719,11 +1724,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         installedQueueRequest = coroutineContext[Job]
         queuePlaylist = playlist
         if (currentPlaybackMode != PlaybackMode.Heartbeat) {
-            currentPlaybackMode = when {
-                engine.snapshot.value.shuffle -> PlaybackMode.Shuffle
-                engine.snapshot.value.repeatMode == RepeatMode.One -> PlaybackMode.SingleCycle
-                else -> PlaybackMode.Sequence
-            }
+            applyPlaybackModeToEngine(currentPlaybackMode)
+            playbackModeSyncedToEngine = true
         }
         recoveredPlaceholderIds.clear()
         queueEnrichJob?.cancel()
@@ -1740,6 +1742,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 liked = song.id in likedSongIds,
                 qualityLabel = playable.first().streamRequest?.reportedQuality?.displayName()
                     ?: container.streamLabels.get(song.id) ?: "音质未知",
+                shuffle = currentPlaybackMode.toEngineShuffle(),
+                repeatMode = currentPlaybackMode.toEngineRepeatMode(),
                 playbackMode = currentPlaybackMode,
             )
         }
@@ -1802,16 +1806,21 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleShuffle() {
         cancelHeartbeatPreparation()
-        val enabled = !engine.snapshot.value.shuffle
+        val enabled = !mutablePlayer.value.shuffle
         engine.setShuffle(enabled)
-        currentPlaybackMode = if (enabled) PlaybackMode.Shuffle else PlaybackMode.Sequence
+        currentPlaybackMode = when {
+            enabled -> PlaybackMode.Shuffle
+            mutablePlayer.value.repeatMode == RepeatMode.One -> PlaybackMode.SingleCycle
+            else -> PlaybackMode.Sequence
+        }
+        persistPlaybackMode(currentPlaybackMode)
         mutablePlayer.update { it.copy(shuffle = enabled, playbackMode = currentPlaybackMode) }
         notify(if (enabled) "随机播放已开启" else "随机播放已关闭")
     }
 
     fun cycleRepeatMode() {
         cancelHeartbeatPreparation()
-        val next = when (engine.snapshot.value.repeatMode) {
+        val next = when (mutablePlayer.value.repeatMode) {
             RepeatMode.Off -> RepeatMode.All
             RepeatMode.All -> RepeatMode.One
             RepeatMode.One -> RepeatMode.Off
@@ -1819,8 +1828,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         engine.setRepeatMode(next)
         currentPlaybackMode = when (next) {
             RepeatMode.One -> PlaybackMode.SingleCycle
-            else -> if (engine.snapshot.value.shuffle) PlaybackMode.Shuffle else PlaybackMode.Sequence
+            else -> if (mutablePlayer.value.shuffle) PlaybackMode.Shuffle else PlaybackMode.Sequence
         }
+        persistPlaybackMode(currentPlaybackMode)
         mutablePlayer.update { it.copy(repeatMode = next, playbackMode = currentPlaybackMode) }
     }
 
@@ -1877,8 +1887,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 val current = mutablePlayer.value.song
                 if (current == null) {
                     currentPlaybackMode = PlaybackMode.Shuffle
-                    engine.setShuffle(true)
-                    engine.setRepeatMode(RepeatMode.All)
+                    persistPlaybackMode(currentPlaybackMode)
+                    applyPlaybackModeToEngine(currentPlaybackMode)
                     mutablePlayer.update {
                         it.copy(playbackMode = PlaybackMode.Shuffle, shuffle = true, repeatMode = RepeatMode.All)
                     }
@@ -1930,8 +1940,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 savedQueueBeforeHeartbeat = null
                 heartbeatQueueApplied = false
                 currentPlaybackMode = PlaybackMode.Shuffle
-                engine.setShuffle(true)
-                engine.setRepeatMode(RepeatMode.All)
+                persistPlaybackMode(currentPlaybackMode)
+                applyPlaybackModeToEngine(currentPlaybackMode)
                 mutablePlayer.update {
                     it.copy(playbackMode = PlaybackMode.Shuffle, heartbeatLoading = false, shuffle = true, repeatMode = RepeatMode.All)
                 }
@@ -1970,14 +1980,14 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             }
             PlaybackMode.Shuffle -> {
                 currentPlaybackMode = PlaybackMode.SingleCycle
-                engine.setShuffle(false)
-                engine.setRepeatMode(RepeatMode.One)
+                persistPlaybackMode(currentPlaybackMode)
+                applyPlaybackModeToEngine(currentPlaybackMode)
                 mutablePlayer.update { it.copy(playbackMode = PlaybackMode.SingleCycle, shuffle = false, repeatMode = RepeatMode.One) }
             }
             PlaybackMode.SingleCycle -> {
                 currentPlaybackMode = PlaybackMode.Sequence
-                engine.setShuffle(false)
-                engine.setRepeatMode(RepeatMode.All)
+                persistPlaybackMode(currentPlaybackMode)
+                applyPlaybackModeToEngine(currentPlaybackMode)
                 mutablePlayer.update { it.copy(playbackMode = PlaybackMode.Sequence, shuffle = false, repeatMode = RepeatMode.All) }
             }
         }
@@ -2364,11 +2374,43 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         playbackConnectJob = viewModelScope.launch {
             try {
                 engine.connect()
+                syncPersistedPlaybackModeIfIdle()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // Retry on the next foreground resume or user playback action.
             }
+        }
+    }
+
+    private fun PlaybackMode.toEngineShuffle(): Boolean = this == PlaybackMode.Shuffle
+
+    private fun PlaybackMode.toEngineRepeatMode(): RepeatMode = when (this) {
+        PlaybackMode.SingleCycle -> RepeatMode.One
+        PlaybackMode.Sequence, PlaybackMode.Shuffle, PlaybackMode.Heartbeat -> RepeatMode.All
+    }
+
+    private fun persistPlaybackMode(mode: PlaybackMode) {
+        if (mode != PlaybackMode.Heartbeat) {
+            settings.playbackMode = mode
+        }
+    }
+
+    private fun applyPlaybackModeToEngine(mode: PlaybackMode) {
+        engine.setShuffle(mode.toEngineShuffle())
+        engine.setRepeatMode(mode.toEngineRepeatMode())
+    }
+
+    private fun syncPersistedPlaybackModeIfIdle() {
+        val snapshot = engine.snapshot.value
+        val hasActiveSession = snapshot.currentSongId != null || snapshot.queueIds.isNotEmpty()
+        if (hasActiveSession) {
+            playbackModeSyncedToEngine = true
+            return
+        }
+        if (!playbackModeSyncedToEngine) {
+            playbackModeSyncedToEngine = true
+            applyPlaybackModeToEngine(currentPlaybackMode)
         }
     }
 
@@ -2387,6 +2429,17 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         val previousPlaying = mutablePlayer.value.playing
         val songChanged = song != null && song.id != previousSong?.id
         val playingChanged = snapshot.playing != previousPlaying
+        val hasActiveSession = snapshot.currentSongId != null || snapshot.queueIds.isNotEmpty()
+        val resolvedMode = when {
+            currentPlaybackMode == PlaybackMode.Heartbeat -> PlaybackMode.Heartbeat
+            !hasActiveSession -> currentPlaybackMode
+            snapshot.shuffle -> PlaybackMode.Shuffle
+            snapshot.repeatMode == RepeatMode.One -> PlaybackMode.SingleCycle
+            else -> PlaybackMode.Sequence
+        }
+        if (hasActiveSession && currentPlaybackMode != PlaybackMode.Heartbeat) {
+            currentPlaybackMode = resolvedMode
+        }
         mutablePlayer.update {
             it.copy(
                 song = song ?: it.song,
@@ -2397,14 +2450,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 positionDiscontinuity = snapshot.positionDiscontinuity,
                 playbackSpeed = snapshot.playbackSpeed,
                 durationMs = duration,
-                shuffle = snapshot.shuffle,
-                repeatMode = snapshot.repeatMode,
-                playbackMode = when {
-                    currentPlaybackMode == PlaybackMode.Heartbeat -> PlaybackMode.Heartbeat
-                    snapshot.shuffle -> PlaybackMode.Shuffle
-                    snapshot.repeatMode == RepeatMode.One -> PlaybackMode.SingleCycle
-                    else -> PlaybackMode.Sequence
-                },
+                shuffle = if (hasActiveSession) snapshot.shuffle else currentPlaybackMode.toEngineShuffle(),
+                repeatMode = if (hasActiveSession) snapshot.repeatMode else currentPlaybackMode.toEngineRepeatMode(),
+                playbackMode = resolvedMode,
                 queue = queue,
                 currentIndex = queue.indexOfFirst { item -> item.id == song?.id }
                     .takeIf { index -> index >= 0 } ?: it.currentIndex,
@@ -2820,7 +2868,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         } catch (_: Exception) {
             false
         }
-        if (connected) engine.setPlaybackSpeed(settings.playbackSpeed)
+        if (connected) {
+            engine.setPlaybackSpeed(settings.playbackSpeed)
+            syncPersistedPlaybackModeIfIdle()
+        }
         return connected
     }
 

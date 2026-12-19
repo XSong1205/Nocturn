@@ -5,12 +5,7 @@ import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.playback.RepeatMode
 import dev.nocturn.localapi.client.AudioQuality
 
-enum class PlaybackMode {
-    Sequence,
-    Heartbeat,
-    Shuffle,
-    SingleCycle,
-}
+typealias PlaybackMode = dev.nocturn.app.data.model.PlaybackMode
 
 data class MiniPlayerUiState(
     val song: Song? = null,

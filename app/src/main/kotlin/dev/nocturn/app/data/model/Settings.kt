@@ -5,6 +5,13 @@ import dev.nocturn.localapi.client.ImmerseType
 
 enum class ThemeMode { System, Light, Dark }
 
+enum class PlaybackMode {
+    Sequence,
+    Heartbeat,
+    Shuffle,
+    SingleCycle,
+}
+
 fun ThemeMode.displayName(): String = when (this) {
     ThemeMode.System -> "跟随系统"
     ThemeMode.Light -> "浅色"
