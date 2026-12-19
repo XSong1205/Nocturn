@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -514,8 +515,8 @@ class DiscoverScreensTest {
                 kotlin.math.abs(subscribe.center.y - heartbeat.center.y) <= 4f * density,
         )
         assertEquals(
-            "心动模式 sits directly beside 播放全部 inside the group",
-            8f,
+            "播放全部 and 心动模式 form one connected capsule",
+            2f,
             (heartbeat.left - playAll.right) / density,
             1.5f,
         )
@@ -535,7 +536,7 @@ class DiscoverScreensTest {
 
     @Test
     @Config(qualifiers = "w200dp-h800dp")
-    fun playlistPreparingPlaybackLabelOverflowsWithoutCrashing() {
+    fun playlistActionGroupOverflowsWithoutCrashing() {
         setScreen {
             CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 1.5f)) {
                 PlaylistScreen(state = PreviewData.playlistState.copy(preparingPlayback = true))
@@ -546,6 +547,21 @@ class DiscoverScreensTest {
             .performScrollToNode(hasTestTag("playlist-actions"))
         compose.waitForIdle()
         compose.onNodeWithTag("playlist-actions").assertExists()
+    }
+
+    @Test
+    fun playlistPreparingPlaybackKeepsActionLabelsAndControlsStable() {
+        setScreen {
+            PlaylistScreen(state = PreviewData.playlistState.copy(preparingPlayback = true))
+        }
+
+        compose.onNodeWithTag("playlist-list").performScrollToNode(hasText("播放全部"))
+        compose.waitForIdle()
+        compose.onNodeWithText("播放全部").assertExists().assertIsNotEnabled()
+        compose.onNodeWithText("正在准备队列…").assertDoesNotExist()
+        compose.onNodeWithContentDescription("正在准备队列").assertExists()
+        compose.onNodeWithText("心动模式").assertExists()
+        compose.onNodeWithTag("playlist-subscribe").assertExists()
     }
 
     @Test

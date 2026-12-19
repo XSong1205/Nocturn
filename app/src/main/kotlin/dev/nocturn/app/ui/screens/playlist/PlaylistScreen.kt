@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,11 +38,14 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,6 +67,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -735,44 +741,126 @@ private fun PlaylistActions(
         // windows or at large font scales instead of overlapping or wrapping as stray pills.
         // Let the group wrap its content: forcing fillMaxWidth keeps the parent's full-width
         // minWidth when Material3 shrinks the overflow indicator's maxWidth, which throws as soon
-        // as the wider "正在准备队列…" label no longer fits.
+        // as the actions overflow on a narrow window or at a large font scale.
         ButtonGroup(
             overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState) },
             modifier = Modifier
                 .testTag("playlist-actions"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            clickableItem(
-                onClick = {
-                    haptics.confirm()
-                    onPlayAll(state.songs)
-                },
-                label = if (state.preparingPlayback) "正在准备队列…" else "播放全部",
-                icon = {
-                    Icon(
-                        Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                enabled = state.songs.isNotEmpty() && !state.preparingPlayback,
-            )
+            val playEnabled = state.songs.isNotEmpty() && !state.preparingPlayback
+            val heartbeatEnabled = state.songs.isNotEmpty()
+            val playNow = {
+                haptics.confirm()
+                onPlayAll(state.songs)
+            }
+            val openHeartbeat = {
+                haptics.confirm()
+                onHeartbeatMode()
+            }
 
-            // 心动模式 is the second primary action, directly beside 播放全部, with the new
-            // exclusive sparkle-heart glyph from [HeartbeatModeIcon].
-            clickableItem(
-                onClick = {
-                    haptics.confirm()
-                    onHeartbeatMode()
+            // Keep both primary actions inside one connected capsule. The label stays fixed while
+            // the queue is being prepared and the play icon becomes a spinner, so the buttons do
+            // not resize, jump or collapse into overflow during a short loading state.
+            customItem(
+                buttonGroupContent = {
+                    Row(
+                        modifier = Modifier.testTag("playlist-primary-pair"),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilledTonalButton(
+                            onClick = playNow,
+                            enabled = playEnabled,
+                            shape = RoundedCornerShape(
+                                topStart = 24.dp,
+                                bottomStart = 24.dp,
+                                topEnd = 8.dp,
+                                bottomEnd = 8.dp,
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("playlist-play-all"),
+                        ) {
+                            if (state.preparingPlayback) {
+                                CircularProgressIndicator(
+                                    color = LocalContentColor.current,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .semantics { contentDescription = "正在准备队列" },
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text("播放全部", maxLines = 1, softWrap = false)
+                        }
+
+                        FilledTonalButton(
+                            onClick = openHeartbeat,
+                            enabled = heartbeatEnabled,
+                            shape = RoundedCornerShape(
+                                topStart = 8.dp,
+                                bottomStart = 8.dp,
+                                topEnd = 24.dp,
+                                bottomEnd = 24.dp,
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("playlist-heartbeat"),
+                        ) {
+                            HeartbeatModeIcon(
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("心动模式", maxLines = 1, softWrap = false)
+                        }
+                    }
                 },
-                label = "心动模式",
-                icon = {
-                    HeartbeatModeIcon(
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                menuContent = { menuState ->
+                    DropdownMenuItem(
+                        text = { Text("播放全部") },
+                        onClick = {
+                            menuState.dismiss()
+                            playNow()
+                        },
+                        enabled = playEnabled,
+                        leadingIcon = {
+                            if (state.preparingPlayback) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("心动模式") },
+                        onClick = {
+                            menuState.dismiss()
+                            openHeartbeat()
+                        },
+                        enabled = heartbeatEnabled,
+                        leadingIcon = {
+                            HeartbeatModeIcon(
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                     )
                 },
-                enabled = state.songs.isNotEmpty(),
             )
 
             val toggleSubscribe = {
