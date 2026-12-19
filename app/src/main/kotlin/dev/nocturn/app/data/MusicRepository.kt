@@ -148,22 +148,16 @@ interface MusicRepository {
     suspend fun claimFreeListen(): FreeListenClaimResult = FreeListenClaimResult(false, "Not implemented")
 
     /**
-     * Reports a `startplay` log entry so the track shows up in 最近播放 right away. The official
-     * client sends this at playback start; scrobbling only happens once the listen threshold is met.
+     * Reports the web-player `startPlay` log entry on the first real playback of a track, which
+     * is what puts it in 最近播放 right away and opens a listen round for scrobbling.
      */
-    suspend fun reportPlayStarted(songId: Long, sourceId: Long? = null): Boolean = false
+    suspend fun reportPlayStarted(songId: Long): Boolean = false
 
-    /** Scrobble playback reporting. NCBL v1 encrypted report with fallback to classic scrobble. */
-    suspend fun scrobble(
-        songId: Long,
-        timeSeconds: Int,
-        totalSeconds: Int? = null,
-        sourceId: Long? = null,
-        source: String = "list",
-        songName: String? = null,
-        artistName: String? = null,
-        level: AudioQuality? = null,
-    ): Boolean = false
+    /**
+     * Settles one listen round with the web-player `play` log and the actual played seconds.
+     * This is what updates 听歌排行 / 听歌打卡.
+     */
+    suspend fun scrobble(songId: Long, timeSeconds: Int): Boolean = false
 
     /** Submits real-time play state and maintains playback session tracking. */
     suspend fun submitPlayState(

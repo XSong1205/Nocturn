@@ -112,7 +112,7 @@ fun SettingsPlaybackScreen(
                         ToggleSetting("播放信息上传", "播放时同步到网易云「最近播放」",
                             state.playInfoUploadEnabled, onPlayInfoUploadChange, "settings-playback-play-info-switch")
                         SettingsDivider()
-                        ToggleSetting("听歌打卡", "自动记录达到时长的播放",
+                        ToggleSetting("听歌打卡", "按实际收听时长记录播放",
                             state.scrobbleEnabled, onScrobbleEnabledChange, "settings-playback-scrobble-switch")
                         SettingsDivider()
                         ToggleSetting("同步播放状态", "同步正在播放的歌曲和进度",

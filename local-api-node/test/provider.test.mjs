@@ -43,38 +43,109 @@ test('unblock boolean is normalized to string for song_url_v1', () => {
   assert.equal(parameters({}, {}).unblock, undefined);
 });
 
-test('play/start uploads exactly one startplay entry to the client-log domain', async () => {
-  const createPlayStart = require('../src/play-start.cjs');
+test('play/start uploads the official web-player startPlay log over weapi', async () => {
+  const createWebLog = require('../src/weblog.cjs');
   let captured;
-  const playStart = createPlayStart(async (url, body, option) => {
-    captured = { url, body, option };
-    return { body: { code: 200 } };
+  let encryptedPayload;
+  const report = createWebLog({
+    encrypt: (payload) => {
+      encryptedPayload = payload;
+      return { params: 'cipher', encSecKey: 'key' };
+    },
+    post: async (url, body, headers) => {
+      captured = { url, body, headers };
+      return { status: 200, data: { code: 200, data: { ok: true } } };
+    },
   });
-  const result = await playStart(parameters({ id: '347230', sourceid: '12345' }, { MUSIC_U: 'token' }));
-  assert.equal(captured.url, '/api/feedback/weblog');
-  assert.equal(captured.option.crypto, 'eapi');
-  assert.equal(captured.option.domain, 'https://clientlog.music.163.com');
-  assert.equal(captured.option.cookie.MUSIC_U, 'token');
-  assert.deepEqual(JSON.parse(captured.body.logs), [{
-    action: 'startplay',
+  const cookie = 'MUSIC_U=token; __csrf=csrf-value; Max-Age=1296000; Path=/; Domain=.music.163.com; HttpOnly';
+  const result = await report('startPlay', { id: '347230', sourceid: '12345', type: 'song', cookie });
+  assert.equal(
+    captured.url,
+    'https://clientlogusf.music.163.com/weapi/feedback/weblog?csrf_token=csrf-value',
+  );
+  assert.equal(captured.headers.Origin, 'https://music.163.com');
+  assert.equal(captured.headers.Referer, 'https://music.163.com/');
+  assert.equal(captured.headers['x-music-web-os'], 'web3');
+  assert.equal(captured.headers['Content-Type'], 'application/x-www-form-urlencoded');
+  assert.match(captured.headers.Cookie, /MUSIC_U=token/);
+  assert.match(captured.headers.Cookie, /__csrf=csrf-value/);
+  assert.doesNotMatch(captured.headers.Cookie, /Max-Age|Path=|Domain=|HttpOnly/);
+  assert.deepEqual(Object.keys(encryptedPayload).sort(), ['csrf_token', 'logs']);
+  assert.equal(encryptedPayload.csrf_token, 'csrf-value');
+  assert.deepEqual(JSON.parse(encryptedPayload.logs), [{
+    action: 'startPlay',
     json: {
+      mainSite: '2',
+      mainSiteWeb: '2',
       id: '347230',
       type: 'song',
-      mainsite: '1',
-      mainsiteWeb: '1',
-      content: 'id=12345',
+      content: '',
+    },
+  }]);
+  assert.equal(captured.body, 'params=cipher&encSecKey=key');
+  assert.deepEqual(result, { status: 200, body: { code: 200, data: { ok: true } } });
+});
+
+test('scrobble uploads the actual played seconds as an official web-player play log', async () => {
+  const createWebLog = require('../src/weblog.cjs');
+  let encryptedPayload;
+  let capturedUrl;
+  const report = createWebLog({
+    encrypt: (payload) => {
+      encryptedPayload = payload;
+      return { params: 'cipher' };
+    },
+    post: async (url) => {
+      capturedUrl = url;
+      return { status: 200, data: { code: 200 } };
+    },
+  });
+  const result = await report('play', { id: '347230', time: 120, cookie: 'MUSIC_U=token; __csrf=abc' });
+  assert.equal(capturedUrl, 'https://clientlogusf.music.163.com/weapi/feedback/weblog?csrf_token=abc');
+  assert.deepEqual(JSON.parse(encryptedPayload.logs), [{
+    action: 'play',
+    json: {
+      mainSite: '2',
+      mainSiteWeb: '2',
+      id: '347230',
+      type: 'song',
+      content: '',
+      time: 120,
+      wifi: 0,
+      download: 0,
     },
   }]);
   assert.equal(result.body.code, 200);
 });
 
-test('play/start leaves content empty when the source list is unknown', async () => {
-  const createPlayStart = require('../src/play-start.cjs');
-  let captured;
-  const playStart = createPlayStart(async (_url, body) => {
-    captured = body;
-    return { body: { code: 200 } };
+test('weblog uploader keeps business failures and refuses anonymous or invalid requests', async () => {
+  const createWebLog = require('../src/weblog.cjs');
+  let posts = 0;
+  const report = createWebLog({
+    encrypt: () => ({ params: 'cipher' }),
+    post: async () => {
+      posts += 1;
+      return { status: 200, data: { code: 250, msg: 'rate limited' } };
+    },
   });
-  await playStart(parameters({ id: '347230' }, {}));
-  assert.equal(JSON.parse(captured.logs)[0].json.content, 'id=');
+  assert.deepEqual(await report('startPlay', { id: '347230', cookie: 'MUSIC_A=guest' }), {
+    status: 200,
+    body: { code: 301, msg: 'An authorized account cookie is required.' },
+  });
+  assert.equal(posts, 0);
+  assert.equal((await report('play', { id: '347230', time: 0, cookie: 'MUSIC_U=token' })).body.code, 400);
+  assert.equal(posts, 0);
+  assert.deepEqual(await report('play', { id: '347230', time: 120, cookie: 'MUSIC_U=token' }), {
+    status: 200,
+    body: { code: 250, msg: 'rate limited' },
+  });
+  assert.equal(posts, 1);
+});
+
+test('weblog cookie parsing accepts raw Set-Cookie attributes and values containing equals signs', () => {
+  const { parseCookie } = require('../src/weblog.cjs');
+  assert.deepEqual(
+    parseCookie('MUSIC_U=abc==; Path=/; Domain=.music.163.com; HttpOnly; __csrf=csrf==; SameSite=Lax'),
+    { MUSIC_U: 'abc==', __csrf: 'csrf==' },
+  );
 });

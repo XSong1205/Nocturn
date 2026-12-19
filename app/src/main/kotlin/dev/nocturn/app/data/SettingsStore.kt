@@ -205,8 +205,9 @@ class SettingsStore(context: Context) {
         }
 
     /**
-     * Uploads a `startplay` log entry when playback starts, which is what fills 最近播放 on the
-     * server. Independent from [scrobbleEnabled]: 打卡 updates play counts, this updates the list.
+     * Uploads the official web-player `startPlay` log entry when playback starts, which fills
+     * 最近播放 on the server. Independent from [scrobbleEnabled]: 打卡 updates play counts and
+     * also shares this start entry; this switch keeps the list synced on its own.
      */
     var playInfoUploadEnabled: Boolean
         get() = preferences.getBoolean(KEY_PLAY_INFO_UPLOAD, true)

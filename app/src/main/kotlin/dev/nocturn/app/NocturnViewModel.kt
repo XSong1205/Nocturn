@@ -285,12 +285,18 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     /** Session id for `relay/play/state/submit`, rotated whenever a new playback session starts. */
     private var playbackSessionId: String = generatePlaybackSessionId()
     private var trackedSong: Song? = null
-    private var trackedSourceId: Long? = null
     private var trackedPlayedMs: Long = 0L
     private var lastSnapshotNanos: Long = 0L
     private var wasPlaying: Boolean = false
-    private var hasScrobbledCurrent: Boolean = false
-    private var scrobbleAttempts: Int = 0
+    /** A listen round starts on the first real playback and ends on switch/end/stop. */
+    private var roundStarted: Boolean = false
+    /** The `startPlay` log is sent at most once per listen round. */
+    private var startLogSent: Boolean = false
+    /** The `play` log is settled exactly once per listen round. */
+    private var roundSettled: Boolean = false
+    private var trackedLastPositionMs: Long = 0L
+    private var trackedLastDurationMs: Long = 0L
+    private var trackedLastDiscontinuity: Long = 0L
     private var lastPlayStateSubmitMs: Long = 0L
     private var reportedDiscontinuity: Long = 0L
 
@@ -2706,10 +2712,14 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * Drives the three server-side reporting features from the playback snapshot stream:
-     * 播放信息上传 (startplay → 最近播放), 听歌打卡 (30s / 50%) and 播放状态 (session + progress).
+     * 播放信息上传 (`startPlay` → 最近播放), 听歌打卡 (web-player `startPlay` + `play`) and
+     * 播放状态 (session + progress).
      *
-     * Reporting must not wait for the track to change: a user who pauses or quits after one full
-     * song has to be reported too, and the relay heartbeat keeps 正在播放 in sync while playing.
+     * Scrobble now follows SPlayer-Next's web-log flow instead of the NCBL/eapi experiment:
+     * the start log is sent on the first real playback of a listen round, and the play log is
+     * settled when that round ends (track switch, natural end, repeat-one restart or stop)
+     * carrying the actual listened seconds. Pausing mid-track keeps the round open, and a
+     * repeat-one restart starts a fresh round so every loop can be reported.
      */
     private fun updatePlaybackTracking(
         currentSong: Song?,
@@ -2724,16 +2734,24 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         // it, so a UI-derived "song changed" flag stays false for the first track of every queue
         // and the whole reporting pipeline would never start.
         val trackChanged = if (currentSong == null) previousSong != null else currentSong.id != previousSong?.id
+        // Media3 REPEAT_MODE_ONE jumps from the last frames back to zero without changing the
+        // item. Treat that discontinuity exactly like a fresh load of the same song.
+        val repeatRestarted = !trackChanged && currentSong != null && previousSong != null &&
+            snapshot.positionDiscontinuity != trackedLastDiscontinuity &&
+            snapshot.positionMs <= RESTART_TOLERANCE_MS &&
+            trackedLastDurationMs > 0L &&
+            trackedLastPositionMs >= trackedLastDurationMs - END_TOLERANCE_MS
 
         if (trackChanged) {
-            // Leaving a track re-checks the threshold so a finished listen is never dropped.
-            if (previousSong != null) scrobbleIfEligible(previousSong, allowRetry = true)
+            // Settle the round before moving the per-track state.
+            if (previousSong != null) settleListenRound(previousSong)
             trackedSong = currentSong
-            trackedPlayedMs = 0L
-            hasScrobbledCurrent = false
-            scrobbleAttempts = 0
+            resetListenRound()
             lastSnapshotNanos = nowNanos
             wasPlaying = snapshot.playing
+            trackedLastPositionMs = snapshot.positionMs
+            trackedLastDurationMs = snapshot.durationMs.takeIf { it > 0L } ?: currentSong?.durationMs ?: 0L
+            trackedLastDiscontinuity = snapshot.positionDiscontinuity
             lastPlayStateSubmitMs = 0L
             reportedDiscontinuity = snapshot.positionDiscontinuity
             if (currentSong == null) {
@@ -2742,18 +2760,22 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 return
             }
             if (previousSong == null) playbackSessionId = generatePlaybackSessionId()
-            trackedSourceId = queuePlaylist?.id
-            reportPlaybackStarted(currentSong)
+            if (settings.relayPlayStateEnabled) submitPlayState(currentSong.id, 0)
+            if (snapshot.playing) beginListenRound(currentSong)
             return
         }
 
         if (currentSong == null) {
             lastSnapshotNanos = nowNanos
             wasPlaying = snapshot.playing
+            trackedLastPositionMs = snapshot.positionMs
+            trackedLastDurationMs = snapshot.durationMs
+            trackedLastDiscontinuity = snapshot.positionDiscontinuity
             return
         }
 
-        if (wasPlaying && !snapshot.buffering && lastSnapshotNanos > 0L) {
+        val previousWasPlaying = wasPlaying
+        if (!roundSettled && previousWasPlaying && !snapshot.buffering && lastSnapshotNanos > 0L) {
             val deltaMs = (nowNanos - lastSnapshotNanos) / 1_000_000L
             if (deltaMs in 1..MAX_PROGRESS_STEP_MS) {
                 // Track content time, not wall-clock time: 2× playback listens twice as fast.
@@ -2764,7 +2786,30 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         lastSnapshotNanos = nowNanos
         wasPlaying = snapshot.playing
 
-        scrobbleIfEligible(currentSong)
+        when {
+            repeatRestarted -> {
+                settleListenRound(currentSong)
+                resetListenRound()
+                if (snapshot.playing) beginListenRound(currentSong)
+            }
+            // Reaching the end pauses playback without switching items when repeat is off.
+            // Finish the round here so a completed listen is never left waiting for a switch.
+            previousWasPlaying && !snapshot.playing && isNearTrackEnd(snapshot, currentSong) -> {
+                settleListenRound(currentSong)
+            }
+            // A settled round followed by actual playback again (replay after the end) is new.
+            roundSettled && snapshot.playing -> {
+                resetListenRound()
+                beginListenRound(currentSong)
+            }
+            !roundStarted && snapshot.playing -> beginListenRound(currentSong)
+        }
+        // Allows a switch enabled mid-track to upload the start log and arm its play log.
+        if (roundStarted) maybeSendStartLog(currentSong)
+
+        trackedLastPositionMs = snapshot.positionMs
+        trackedLastDurationMs = snapshot.durationMs.takeIf { it > 0L } ?: currentSong.durationMs
+        trackedLastDiscontinuity = snapshot.positionDiscontinuity
 
         if (!settings.relayPlayStateEnabled) return
         val seeked = snapshot.positionDiscontinuity != reportedDiscontinuity
@@ -2776,59 +2821,67 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun resetListenRound() {
+        trackedPlayedMs = 0L
+        roundStarted = false
+        startLogSent = false
+        roundSettled = false
+    }
+
+    private fun isNearTrackEnd(snapshot: PlaybackSnapshot, song: Song): Boolean {
+        val durationMs = snapshot.durationMs.takeIf { it > 0L } ?: song.durationMs
+        return durationMs > 0L && snapshot.positionMs >= durationMs - NATURAL_END_TOLERANCE_MS
+    }
+
+    private fun beginListenRound(song: Song) {
+        if (roundSettled) return
+        roundStarted = true
+        maybeSendStartLog(song)
+    }
+
     /**
-     * Reports the listen once it satisfies NetEase's 30s / 50% rule. Failures are retried on later
-     * ticks (bounded) instead of being swallowed, because a rejected NCBL upload would otherwise
-     * leave the track permanently unreported.
+     * Uploads the web-player `startPlay` entry once real playback has begun. The legacy
+     * `播放信息上传` switch also uses this entry for 最近播放; both switches share one request.
      */
-    private fun scrobbleIfEligible(song: Song, allowRetry: Boolean = false) {
-        if (hasScrobbledCurrent || !settings.scrobbleEnabled) return
-        if (!allowRetry && scrobbleAttempts >= MAX_SCROBBLE_ATTEMPTS) return
-        val playedSec = (trackedPlayedMs / 1000).toInt()
-        val totalSec = (song.durationMs / 1000).toInt()
-        if (playedSec < SCROBBLE_MIN_SECONDS && !(totalSec > 0 && playedSec >= totalSec / 2)) return
-        hasScrobbledCurrent = true
-        scrobbleAttempts += 1
-        val quality = container.openedStreams.get(song.id)?.reportedQuality
-        val sourceId = trackedSourceId
+    private fun maybeSendStartLog(song: Song) {
+        if (!roundStarted || startLogSent) return
+        if (!settings.scrobbleEnabled && !settings.playInfoUploadEnabled) return
+        if (repository.session.value == null) return
+        startLogSent = true
         viewModelScope.launch {
-            val reported = try {
-                repository.scrobble(
-                    songId = song.id,
-                    timeSeconds = playedSec,
-                    totalSeconds = totalSec.takeIf { it > 0 },
-                    sourceId = sourceId,
-                    source = "list",
-                    songName = song.name,
-                    artistName = song.artists.joinToString("/") { it.name },
-                    level = quality,
-                )
+            try {
+                repository.reportPlayStarted(songId = song.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                false
-            }
-            if (!reported && trackedSong?.id == song.id && scrobbleAttempts < MAX_SCROBBLE_ATTEMPTS) {
-                hasScrobbledCurrent = false
+                // Background telemetry; best effort
             }
         }
     }
 
-    /** Uploads 播放信息 (最近播放) and the first 播放状态 for a track the moment it starts. */
-    private fun reportPlaybackStarted(song: Song) {
-        val sourceId = trackedSourceId
-        if (settings.playInfoUploadEnabled) {
-            viewModelScope.launch {
-                try {
-                    repository.reportPlayStarted(songId = song.id, sourceId = sourceId)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // Background telemetry; best effort
-                }
+    /**
+     * Sends the web-player `play` entry for the finished listen round with the actual played
+     * time. This mirrors SPlayer-Next: the server, not a local 30-second guess, decides whether
+     * the listen counts, and only real listening rounds produce a log.
+     */
+    private fun settleListenRound(song: Song) {
+        if (roundSettled) return
+        roundSettled = true
+        if (!roundStarted || !settings.scrobbleEnabled) return
+        if (repository.session.value == null) return
+        // SPlayer sends Math.round(playedMs / 1000) and skips rounds below half a second.
+        val playedSec = ((trackedPlayedMs + 500L) / 1000L).toInt()
+        if (playedSec <= 0) return
+        val safePlayedSec = playedSec.coerceAtMost(MAX_REPORTED_SECONDS)
+        viewModelScope.launch {
+            try {
+                repository.scrobble(songId = song.id, timeSeconds = safePlayedSec)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Background telemetry; a failed round is not replayed to avoid double counting.
             }
         }
-        if (settings.relayPlayStateEnabled) submitPlayState(song.id, 0)
     }
 
     private fun submitPlayState(songId: Long, progressSec: Int) {
@@ -3122,11 +3175,14 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 /** A snapshot that arrives later than this is treated as a stall, not as listened time. */
 private const val MAX_PROGRESS_STEP_MS = 5000L
 
-/** NetEase counts a listen from 30 seconds, or from half of a track shorter than one minute. */
-private const val SCROBBLE_MIN_SECONDS = 30
+/** A repeat discontinuity this close to the previous track end starts a fresh listen round. */
+private const val END_TOLERANCE_MS = 2_000L
+private const val RESTART_TOLERANCE_MS = 1_500L
+/** Paused playback only counts as a natural end when Media3 reached the item's last frames. */
+private const val NATURAL_END_TOLERANCE_MS = 300L
 
-/** Bounded retries: a rejected NCBL upload falls back to the classic weblog once more. */
-private const val MAX_SCROBBLE_ATTEMPTS = 3
+/** Upper bound accepted by the playback log validator (ten days). */
+private const val MAX_REPORTED_SECONDS = 864_000
 
 /** Keeps 正在播放 fresh while a track plays without flooding the relay endpoint. */
 private const val PLAY_STATE_HEARTBEAT_MS = 30_000L

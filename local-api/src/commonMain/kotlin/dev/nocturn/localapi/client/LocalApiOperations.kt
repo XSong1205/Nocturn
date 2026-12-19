@@ -375,8 +375,8 @@ suspend fun LocalApiClient.scrobble(
 }
 
 /**
- * Reports a single `startplay` log entry. The official client uploads this the moment playback
- * starts, which is what makes a track appear in 最近播放 without waiting for the scrobble window.
+ * Reports the official web-player `startPlay` log entry. It is uploaded once real playback starts
+ * and makes the track appear in 最近播放 right away.
  */
 suspend fun LocalApiClient.playStart(
     id: Long,

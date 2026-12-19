@@ -100,17 +100,19 @@
 
 | 能力 | 上游接口 | 本地路由 | 触发时机 |
 | --- | --- | --- | --- |
-| 播放信息上传 | `POST /api/feedback/weblog`（`startplay`） | `/api/play/start`（本地适配，非上游路由） | 起播瞬间，用于「最近播放」 |
-| 听歌打卡 | `/scrobble/v1`（NCBL 加密），回退 `/scrobble`（weblog `startplay` + `play`） | `/api/scrobble/v1`、`/api/scrobble` | 达到 30 秒或时长一半时立即上报 |
+| 播放信息上传 / 听歌打卡开始 | `POST /weapi/feedback/weblog`（官方网页 `startPlay`） | `/api/play/start`（本地适配，非上游路由） | 本轮首次真实播放时，用于「最近播放」并开始打卡轮次 |
+| 听歌打卡结算 | `POST /weapi/feedback/weblog`（官方网页 `play`） | `/api/scrobble`（本地适配） | 切歌、自然播完、单曲循环重播或停止时，按实际收听秒数上报一次 |
 | 播放状态 | `/relay/play/state/submit` | `/api/relay/play/state/submit` | 起播、切歌、暂停/继续、跳转、每 30 秒心跳 |
 
 约定与实现要点：
 
-- `/scrobble/v1` 失败时返回的是业务码（限流 `rate`、缺 `MUSIC_U`、`502`），不会抛异常；客户端必须把非 200 当作失败并回退到 `/scrobble`，否则 weblog 日志不会发出，表现为「听了却没有任何记录」。
-- `sourceid` 传入当前队列来源歌单/专辑 id（`queuePlaylist`），未知时省略；上游会用它写 `content: id=<sourceid>`。
-- 上报触发必须以「已上报的歌曲」为基准（`trackedSong`），不能用 UI 状态推导的换歌标记：`playResolvedSongs` 会在媒体会话确认前把新歌写进 `player.song`，导致首首歌的换歌标记恒为 `false`，整条上报链路不会启动。
+- 移动端改用官方网页播放器的日志协议（与 SPlayer-Next 当前实现一致）：`clientlogusf.music.163.com` 的 weapi `/weapi/feedback/weblog`，请求包含 `x-music-web-os: web3`、`Origin: https://music.163.com`、`Referer: https://music.163.com/` 与 `csrf_token`；日志字段为 `mainSite/mainSiteWeb = "2"`、`content: ""`，动作名为 `startPlay`（无时长字段）和 `play`（携带 `time/wifi/download`）。
+- 旧实现使用的桌面客户端 eapi `startplay/mainsite=1` 形状会被日志服务静默忽略；NCBL `/scrobble/v1` 依赖 zstd，而 Android 内置 Node 18 没有 `zlib.zstdCompressSync`，上游会退回 gzip 导致上传被拒。因此客户端不再先尝试 `/scrobble/v1`，`/api/scrobble/v1` 仅保留作兼容路由。
+- 客户端把一轮收听建模为「首次真实播放 → 轮次结束」：开始日志每轮最多一条；结束日志只在切歌、自然播完、单曲循环重新开始或停止时按实际累计播放时长发送一次。暂停不结算，暂停恢复不重复发送开始日志，单曲循环每一遍重新开始新轮次。
+- 触发以「已上报的歌曲」为基准（`trackedSong`），不能用 UI 状态推导的换歌标记：`playResolvedSongs` 会在媒体会话确认前把新歌写进 `player.song`，导致首首歌的换歌标记恒为 `false`，整条上报链路不会启动。
+- 只有账号登录态（存在 `MUSIC_U`）才上报；未登录、业务码非 200 或网络失败只放弃当前日志，不做本地重复投递，避免把同一次收听取巧记两次。
 - 播放会话 id（12 位大写字母数字）在一次连续播放内保持不变，队列播完或重新起播时轮换。
-- 上报失败按上限重试，不静默丢弃；开关见设置「播放与音质 → 音源与同步」。
+- 两个开关均可在设置「播放与音质 → 音源与同步」控制：`播放信息上传` 与 `听歌打卡` 共用开始日志，结束日志受 `听歌打卡` 控制。
 
 ## 歌词
 

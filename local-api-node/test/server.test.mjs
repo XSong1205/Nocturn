@@ -254,6 +254,8 @@ test('playback reporting endpoints validate bounds and dispatch valid payloads',
   for (const [route, params] of [
     ['scrobble', {}],
     ['scrobble', { id: 'invalid' }],
+    ['scrobble', { id: '347230' }],
+    ['scrobble', { id: '347230', time: 0 }],
     ['scrobble/v1', { id: '347230' }],
     ['scrobble/v1', { id: '347230', time: 0 }],
     ['scrobble/v1', { id: '347230', time: 10, level: 'unknown' }],

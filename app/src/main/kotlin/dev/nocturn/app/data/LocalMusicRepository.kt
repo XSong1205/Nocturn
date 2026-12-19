@@ -35,7 +35,6 @@ import dev.nocturn.localapi.client.qqSearch
 import dev.nocturn.localapi.client.relayPlayStateSubmit
 import dev.nocturn.localapi.client.playStart
 import dev.nocturn.localapi.client.scrobble
-import dev.nocturn.localapi.client.scrobbleV1
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -1057,70 +1056,30 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         }
     }
 
-    override suspend fun reportPlayStarted(songId: Long, sourceId: Long?): Boolean =
+    override suspend fun reportPlayStarted(songId: Long): Boolean =
         withContext(Dispatchers.IO) {
             guarded {
                 require(songId > 0) { "A positive song ID is required." }
                 val result = api().playStart(
                     id = songId,
-                    sourceId = sourceId?.takeIf { it > 0 },
                     cookie = cookieOrNull(),
                 )
                 result.int("code") == 200
             }
         }
 
-    override suspend fun scrobble(
-        songId: Long,
-        timeSeconds: Int,
-        totalSeconds: Int?,
-        sourceId: Long?,
-        source: String,
-        songName: String?,
-        artistName: String?,
-        level: AudioQuality?,
-    ): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun scrobble(songId: Long, timeSeconds: Int): Boolean = withContext(Dispatchers.IO) {
         guarded {
             require(songId > 0 && timeSeconds > 0) { "A positive song ID and positive played time are required." }
-            val cookie = cookieOrNull()
-            val vip = (session.value?.vipLevel ?: 0) > 0
-            // NCBL v1 is the preferred path, but it fails closed on rate limiting, a missing
-            // MUSIC_U or a rejected payload, and it answers with a business code instead of
-            // throwing. Only treating exceptions as failure left the classic weblog report
-            // unreachable, so nothing was reported at all.
-            val encrypted = try {
-                api().scrobbleV1(
-                    id = songId,
-                    time = timeSeconds,
-                    total = totalSeconds,
-                    sourceId = sourceId,
-                    source = source,
-                    name = songName,
-                    artist = artistName,
-                    level = level,
-                    vip = vip,
-                    cookie = cookie,
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            if (encrypted?.int("code") == 200) return@guarded true
-            // Classic weblog scrobble: startplay + play logs, which is what feeds 听歌排行.
-            val fallback = try {
-                api().scrobble(
-                    id = songId,
-                    sourceId = sourceId?.takeIf { it > 0 },
-                    time = timeSeconds,
-                    cookie = cookie,
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            fallback?.int("code") == 200
+            // The Node adapter reproduces the official web-player log request. NCBL v1 is
+            // deliberately not attempted first: embedded Node 18 has no zstd, so the upstream
+            // helper silently falls back to gzip and the server rejects the upload.
+            val result = api().scrobble(
+                id = songId,
+                time = timeSeconds,
+                cookie = cookieOrNull(),
+            )
+            result.int("code") == 200
         }
     }
 

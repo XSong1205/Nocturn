@@ -74,9 +74,10 @@ export const endpoints = Object.freeze({
   'ad/get': { module: 'ad_get', params: ['type_ids'], keys: 'xeapi' },
   'register/checktoken/v3': { module: 'register_checktoken_v3', params: ['refresh'] },
   'scrobble/v1': { module: 'scrobble_v1', params: ['id', 'time', 'total', 'sourceid', 'source', 'name', 'artist', 'bitrate', 'level', 'vip'], required: ['id', 'time'] },
-  scrobble: { module: 'scrobble', params: ['id', 'sourceid', 'time'], required: ['id'] },
-  // Non-upstream route: single `startplay` weblog entry (handled by ./play-start.cjs) so a track
-  // reaches 最近播放 as soon as playback starts instead of at the scrobble threshold.
+  // Non-upstream adapters: official web-player weblog entries (handled by ./weblog.cjs).
+  // `startPlay` fires on actual playback; `play` fires when the listen round settles with the
+  // real played seconds. The old eapi/startplay shape was ignored by the log service.
+  scrobble: { module: null, params: ['id', 'sourceid', 'time'], required: ['id', 'time'] },
   'play/start': { module: null, params: ['id', 'sourceid', 'type'], required: ['id'] },
   'relay/play/state/submit': { module: 'relay_play_state_submit', params: ['id', 'sessionId', 'progress', 'playMode', 'type'], required: ['id'] },
   'top/song': { module: 'top_song', params: ['type'] },
@@ -157,7 +158,7 @@ export function validateParameters(endpoint, body) {
     if (['time', 'total', 'progress'].includes(key)) {
       const num = Number(value);
       if (!Number.isFinite(num) || num < 0 || num > 864000) return `Invalid parameter: ${key}.`;
-      if (key === 'time' && endpoint === 'scrobble/v1' && num <= 0) return 'time must be positive.';
+      if (key === 'time' && (endpoint === 'scrobble/v1' || endpoint === 'scrobble') && num <= 0) return 'time must be positive.';
     }
     if (key === 'bitrate' && (!Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 10000000)) return 'Invalid bitrate.';
     if (key === 'vip' && ![true, false, 'true', 'false'].includes(value)) return 'vip must be boolean.';
