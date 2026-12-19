@@ -194,7 +194,7 @@ class SettingsStore(context: Context) {
             ?: PlaybackMode.Sequence
         set(value) {
             val persisted = if (value == PlaybackMode.Heartbeat) PlaybackMode.Sequence else value
-            preferences.edit().putString(KEY_PLAYBACK_MODE, persisted.name).apply()
+            preferences.edit { putString(KEY_PLAYBACK_MODE, persisted.name) }
         }
 
     /** Status bar lyric provider integration (Lyricon); on by default. */
