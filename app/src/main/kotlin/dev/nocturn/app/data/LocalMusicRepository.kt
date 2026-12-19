@@ -1056,32 +1056,34 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         }
     }
 
-    override suspend fun reportPlayStarted(songId: Long): Boolean =
+    override suspend fun reportPlayStarted(songId: Long, sourceId: Long?): Boolean =
         withContext(Dispatchers.IO) {
             guarded {
                 require(songId > 0) { "A positive song ID is required." }
                 val result = api().playStart(
                     id = songId,
+                    sourceId = sourceId?.takeIf { it > 0 },
                     cookie = cookieOrNull(),
                 )
                 result.int("code") == 200
             }
         }
 
-    override suspend fun scrobble(songId: Long, timeSeconds: Int): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun scrobble(songId: Long, timeSeconds: Int, sourceId: Long?): Boolean =
+        withContext(Dispatchers.IO) {
         guarded {
             require(songId > 0 && timeSeconds > 0) { "A positive song ID and positive played time are required." }
-            // The Node adapter reproduces the official web-player log request. NCBL v1 is
-            // deliberately not attempted first: embedded Node 18 has no zstd, so the upstream
-            // helper silently falls back to gzip and the server rejects the upload.
+            // Non-encrypted desktop scrobble is the primary path for the PC-authorized account.
+            // The Node adapter only falls back to the web-player log domain if it fails.
             val result = api().scrobble(
                 id = songId,
+                sourceId = sourceId?.takeIf { it > 0 } ?: songId,
                 time = timeSeconds,
                 cookie = cookieOrNull(),
             )
             result.int("code") == 200
         }
-    }
+        }
 
     override suspend fun submitPlayState(
         songId: Long,

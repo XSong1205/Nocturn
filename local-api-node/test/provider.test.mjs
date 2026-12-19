@@ -43,7 +43,7 @@ test('unblock boolean is normalized to string for song_url_v1', () => {
   assert.equal(parameters({}, {}).unblock, undefined);
 });
 
-test('play/start uploads the official web-player startPlay log over weapi', async () => {
+test('weblog fallback uploads the official web-player startPlay log over weapi', async () => {
   const createWebLog = require('../src/weblog.cjs');
   let captured;
   let encryptedPayload;
@@ -86,7 +86,7 @@ test('play/start uploads the official web-player startPlay log over weapi', asyn
   assert.deepEqual(result, { status: 200, body: { code: 200, data: { ok: true } } });
 });
 
-test('scrobble uploads the actual played seconds as an official web-player play log', async () => {
+test('weblog fallback uploads the actual played seconds as an official web-player play log', async () => {
   const createWebLog = require('../src/weblog.cjs');
   let encryptedPayload;
   let capturedUrl;
@@ -148,4 +148,140 @@ test('weblog cookie parsing accepts raw Set-Cookie attributes and values contain
     parseCookie('MUSIC_U=abc==; Path=/; Domain=.music.163.com; HttpOnly; __csrf=csrf==; SameSite=Lax'),
     { MUSIC_U: 'abc==', __csrf: 'csrf==' },
   );
+});
+
+test('play/start keeps playback info on the desktop eapi log route', async () => {
+  const createPlayStart = require('../src/play-start.cjs');
+  let captured;
+  const playStart = createPlayStart(async (url, body, option) => {
+    captured = { url, body, option };
+    return { body: { code: 200 } };
+  });
+  const result = await playStart(parameters({ id: '347230', sourceid: '12345' }, { MUSIC_U: 'token' }));
+  assert.equal(captured.url, '/api/feedback/weblog');
+  assert.equal(captured.option.crypto, 'eapi');
+  assert.equal(captured.option.domain, 'https://clientlog.music.163.com');
+  assert.equal(captured.option.cookie.MUSIC_U, 'token');
+  assert.deepEqual(JSON.parse(captured.body.logs), [{
+    action: 'startplay',
+    json: {
+      id: '347230',
+      type: 'song',
+      mainsite: '1',
+      mainsiteWeb: '1',
+      content: 'id=12345',
+    },
+  }]);
+  assert.equal(result.body.code, 200);
+});
+
+test('play/start leaves content empty when the source list is unknown', async () => {
+  const createPlayStart = require('../src/play-start.cjs');
+  let captured;
+  const playStart = createPlayStart(async (_url, body) => {
+    captured = body;
+    return { body: { code: 200 } };
+  });
+  await playStart(parameters({ id: '347230' }, {}));
+  assert.equal(JSON.parse(captured.logs)[0].json.content, 'id=');
+});
+
+test('scrobble stays on the non-encrypted desktop primary when it succeeds', async () => {
+  const createScrobbleFallback = require('../src/scrobble-fallback.cjs');
+  const calls = [];
+  const params = { id: '347230', sourceid: '12345', time: 120, cookie: 'MUSIC_U=token' };
+  const cookie = { MUSIC_U: 'token' };
+  const report = createScrobbleFallback({
+    primary: async (received, receivedCookie) => {
+      calls.push(['primary', received, receivedCookie]);
+      return {
+        status: 200,
+        body: {
+          code: 200,
+          data: 'success',
+          details: { startplay: { code: 200, data: 'success' }, play: { code: 200, data: 'success' } },
+        },
+      };
+    },
+    web: async (action) => {
+      calls.push(['web', action]);
+      return { status: 200, body: { code: 200 } };
+    },
+  });
+  const result = await report(params, cookie);
+  assert.equal(result.body.code, 200);
+  assert.deepEqual(calls, [['primary', params, cookie]]);
+});
+
+test('scrobble falls back to web startPlay then play on primary business or detail failure', async () => {
+  const createScrobbleFallback = require('../src/scrobble-fallback.cjs');
+  for (const primary of [
+    async () => ({ status: 200, body: { code: 301, msg: 'not logged in' } }),
+    async () => ({
+      status: 200,
+      body: { code: 200, details: { startplay: { code: 200 }, play: { code: 250 } } },
+    }),
+    async () => {
+      throw new Error('network failed');
+    },
+  ]) {
+    const calls = [];
+    const params = { id: '347230', sourceid: '12345', time: 120, cookie: 'MUSIC_U=token' };
+    const report = createScrobbleFallback({
+      primary,
+      web: async (action, received) => {
+        calls.push([action, received]);
+        return { status: 200, body: { code: 200 } };
+      },
+    });
+    const result = await report(params, { MUSIC_U: 'token' });
+    assert.equal(result.body.code, 200);
+    assert.deepEqual(calls, [['startPlay', params], ['play', params]]);
+  }
+});
+
+test('scrobble web fallback stops when startPlay is rejected', async () => {
+  const createScrobbleFallback = require('../src/scrobble-fallback.cjs');
+  const calls = [];
+  const report = createScrobbleFallback({
+    primary: async () => ({ status: 200, body: { code: 250 } }),
+    web: async (action) => {
+      calls.push(action);
+      return { status: 200, body: { code: 301, msg: 'web rejected' } };
+    },
+  });
+  const result = await report({ id: '347230', sourceid: '12345', time: 120 }, {});
+  assert.equal(result.body.code, 301);
+  assert.deepEqual(calls, ['startPlay']);
+});
+
+test('zstd fallback emits a valid frame decodable by the built-in zstd decoder', async (t) => {
+  const zlib = require('node:zlib');
+  if (typeof zlib.zstdDecompressSync !== 'function') return t.skip('host Node has no zstd decoder');
+  const compress = require('../src/zstd-fallback.cjs');
+  for (const size of [0, 1, 100, 32768, 200000]) {
+    const input = Buffer.alloc(size);
+    for (let index = 0; index < size; index++) input[index] = index & 0xff;
+    const frame = compress(input);
+    assert.equal(frame.subarray(0, 4).toString('hex'), '28b52ffd');
+    assert.deepEqual(zlib.zstdDecompressSync(frame), input, `round-trip size ${size}`);
+  }
+});
+
+test('provider installs the zstd fallback before upstream NCBL checks for it', async (t) => {
+  const zlib = require('node:zlib');
+  if (typeof zlib.zstdDecompressSync !== 'function') return t.skip('host Node has no zstd decoder');
+  const original = zlib.zstdCompressSync;
+  try {
+    zlib.zstdCompressSync = undefined;
+    // Provider installation is idempotent and only fills a missing Node 18 built-in.
+    require('../src/provider.cjs');
+    const ncbl = require('@neteasecloudmusicapienhanced/api/util/ncbl.js');
+    const codec = ncbl.getCompress();
+    assert.equal(codec.name, 'zstd');
+    const input = Buffer.from('ncbl zstd polyfill');
+    assert.deepEqual(zlib.zstdDecompressSync(codec.compress(input)), input);
+  } finally {
+    zlib.zstdCompressSync = original;
+  }
 });

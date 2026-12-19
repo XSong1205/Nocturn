@@ -76,7 +76,7 @@ enum class LocalApiEndpoint(val path: String) {
     RegisterCheckToken("register/checktoken/v3"),
     ScrobbleV1("scrobble/v1"),
     Scrobble("scrobble"),
-    /** Non-upstream route: web-player `startPlay` log entry for 最近播放 / opening a listen round. */
+    /** Non-upstream route: desktop `startplay` entry for 最近播放. */
     PlayStart("play/start"),
     RelayPlayStateSubmit("relay/play/state/submit"),
     TopSong("top/song"),

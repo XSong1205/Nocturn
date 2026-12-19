@@ -148,16 +148,17 @@ interface MusicRepository {
     suspend fun claimFreeListen(): FreeListenClaimResult = FreeListenClaimResult(false, "Not implemented")
 
     /**
-     * Reports the web-player `startPlay` log entry on the first real playback of a track, which
-     * is what puts it in 最近播放 right away and opens a listen round for scrobbling.
+     * Reports the desktop `startplay` log entry on the first real playback of a track, which is
+     * what puts it in 最近播放 right away without using the web-player endpoint.
      */
-    suspend fun reportPlayStarted(songId: Long): Boolean = false
+    suspend fun reportPlayStarted(songId: Long, sourceId: Long? = null): Boolean = false
 
     /**
-     * Settles one listen round with the web-player `play` log and the actual played seconds.
-     * This is what updates 听歌排行 / 听歌打卡.
+     * Settles one listen round with the real played seconds. Uses the documented non-encrypted
+     * desktop `/scrobble` flow (id, sourceid, time); the local service falls back to the official
+     * web-player logs only if that primary upload fails.
      */
-    suspend fun scrobble(songId: Long, timeSeconds: Int): Boolean = false
+    suspend fun scrobble(songId: Long, timeSeconds: Int, sourceId: Long? = null): Boolean = false
 
     /** Submits real-time play state and maintains playback session tracking. */
     suspend fun submitPlayState(

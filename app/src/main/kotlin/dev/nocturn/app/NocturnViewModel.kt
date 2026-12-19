@@ -285,6 +285,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     /** Session id for `relay/play/state/submit`, rotated whenever a new playback session starts. */
     private var playbackSessionId: String = generatePlaybackSessionId()
     private var trackedSong: Song? = null
+    private var trackedSourceId: Long? = null
     private var trackedPlayedMs: Long = 0L
     private var lastSnapshotNanos: Long = 0L
     private var wasPlaying: Boolean = false
@@ -2712,13 +2713,12 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * Drives the three server-side reporting features from the playback snapshot stream:
-     * 播放信息上传 (`startPlay` → 最近播放), 听歌打卡 (web-player `startPlay` + `play`) and
-     * 播放状态 (session + progress).
+     * 播放信息上传 (desktop `startplay` → 最近播放), 听歌打卡 (non-encrypted desktop `/scrobble`
+     * with web-player fallback) and 播放状态 (session + progress).
      *
-     * Scrobble now follows SPlayer-Next's web-log flow instead of the NCBL/eapi experiment:
-     * the start log is sent on the first real playback of a listen round, and the play log is
-     * settled when that round ends (track switch, natural end, repeat-one restart or stop)
-     * carrying the actual listened seconds. Pausing mid-track keeps the round open, and a
+     * The listen threshold no longer fires locally: each round settles when it ends (track
+     * switch, natural end, repeat-one restart or stop) with the actual listened seconds, so the
+     * server decides whether the listen counts. Pausing mid-track keeps the round open, and a
      * repeat-one restart starts a fresh round so every loop can be reported.
      */
     private fun updatePlaybackTracking(
@@ -2760,6 +2760,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 return
             }
             if (previousSong == null) playbackSessionId = generatePlaybackSessionId()
+            trackedSourceId = queuePlaylist?.id
             if (settings.relayPlayStateEnabled) submitPlayState(currentSong.id, 0)
             if (snapshot.playing) beginListenRound(currentSong)
             return
@@ -2840,17 +2841,18 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Uploads the web-player `startPlay` entry once real playback has begun. The legacy
-     * `播放信息上传` switch also uses this entry for 最近播放; both switches share one request.
+     * Uploads the desktop `startplay` entry once real playback has begun when 播放信息上传 is
+     * enabled. 听歌打卡 does not depend on this request: its primary `/scrobble` call carries
+     * its own start/play pair and only uses the web-player fallback when necessary.
      */
     private fun maybeSendStartLog(song: Song) {
         if (!roundStarted || startLogSent) return
-        if (!settings.scrobbleEnabled && !settings.playInfoUploadEnabled) return
+        if (!settings.playInfoUploadEnabled) return
         if (repository.session.value == null) return
         startLogSent = true
         viewModelScope.launch {
             try {
-                repository.reportPlayStarted(songId = song.id)
+                repository.reportPlayStarted(songId = song.id, sourceId = trackedSourceId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -2860,9 +2862,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Sends the web-player `play` entry for the finished listen round with the actual played
-     * time. This mirrors SPlayer-Next: the server, not a local 30-second guess, decides whether
-     * the listen counts, and only real listening rounds produce a log.
+     * Settles the finished listen round with the actual played time. The local API first calls
+     * the documented non-encrypted desktop `/scrobble` (id, sourceid, time) and only falls back
+     * to the official web-player log on failure.
      */
     private fun settleListenRound(song: Song) {
         if (roundSettled) return
@@ -2875,7 +2877,11 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         val safePlayedSec = playedSec.coerceAtMost(MAX_REPORTED_SECONDS)
         viewModelScope.launch {
             try {
-                repository.scrobble(songId = song.id, timeSeconds = safePlayedSec)
+                repository.scrobble(
+                    songId = song.id,
+                    timeSeconds = safePlayedSec,
+                    sourceId = trackedSourceId ?: song.id,
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

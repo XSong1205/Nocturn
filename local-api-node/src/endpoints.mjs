@@ -74,10 +74,10 @@ export const endpoints = Object.freeze({
   'ad/get': { module: 'ad_get', params: ['type_ids'], keys: 'xeapi' },
   'register/checktoken/v3': { module: 'register_checktoken_v3', params: ['refresh'] },
   'scrobble/v1': { module: 'scrobble_v1', params: ['id', 'time', 'total', 'sourceid', 'source', 'name', 'artist', 'bitrate', 'level', 'vip'], required: ['id', 'time'] },
-  // Non-upstream adapters: official web-player weblog entries (handled by ./weblog.cjs).
-  // `startPlay` fires on actual playback; `play` fires when the listen round settles with the
-  // real played seconds. The old eapi/startplay shape was ignored by the log service.
-  scrobble: { module: null, params: ['id', 'sourceid', 'time'], required: ['id', 'time'] },
+  // Non-encrypted desktop scrobble: id + sourceid are required, time is optional. The provider
+  // falls back to the official web-player logs only when this primary upload fails.
+  scrobble: { module: 'scrobble', params: ['id', 'sourceid', 'time'], required: ['id', 'sourceid'] },
+  // Non-upstream route: desktop `startplay` entry handled by ./play-start.cjs for 最近播放.
   'play/start': { module: null, params: ['id', 'sourceid', 'type'], required: ['id'] },
   'relay/play/state/submit': { module: 'relay_play_state_submit', params: ['id', 'sessionId', 'progress', 'playMode', 'type'], required: ['id'] },
   'top/song': { module: 'top_song', params: ['type'] },
@@ -155,6 +155,7 @@ export function validateParameters(endpoint, body) {
       if (!accepted) return 'Unsupported type.';
     }
     if (key === 'sourceid' && (typeof value !== 'string' && typeof value !== 'number' || (String(value) !== '' && !validIds(value)))) return 'Invalid sourceid.';
+    if (key === 'sourceid' && endpoint === 'scrobble' && String(value) === '') return 'sourceid is required.';
     if (['time', 'total', 'progress'].includes(key)) {
       const num = Number(value);
       if (!Number.isFinite(num) || num < 0 || num > 864000) return `Invalid parameter: ${key}.`;

@@ -2,6 +2,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
+const zlib = require('node:zlib');
+if (typeof zlib.zstdCompressSync !== 'function') {
+  zlib.zstdCompressSync = require('./zstd-fallback.cjs');
+}
 const providerParameters = require('./provider-parameters.cjs');
 
 module.exports = function createProvider(dataDirectory) {
@@ -89,6 +93,7 @@ module.exports = function createProvider(dataDirectory) {
   'ad/get': require('@neteasecloudmusicapienhanced/api/module/ad_get.js'),
   'register/checktoken/v3': require('@neteasecloudmusicapienhanced/api/module/register_checktoken_v3.js'),
   'scrobble/v1': require('@neteasecloudmusicapienhanced/api/module/scrobble_v1.js'),
+  scrobble: require('@neteasecloudmusicapienhanced/api/module/scrobble.js'),
   'relay/play/state/submit': require('@neteasecloudmusicapienhanced/api/module/relay_play_state_submit.js'),
   'top/song': require('@neteasecloudmusicapienhanced/api/module/top_song.js'),
   };
@@ -96,10 +101,17 @@ module.exports = function createProvider(dataDirectory) {
   axios.defaults.timeout = 12000;
   const qqQrc = require('./qq-qrc.cjs')(axios);
   const qqSearch = require('./qq-search.cjs')(axios);
+  const playStart = require('./play-start.cjs');
   const createWebLog = require('./weblog.cjs');
+  const createScrobbleFallback = require('./scrobble-fallback.cjs');
   const { cookieToJson } = require('@neteasecloudmusicapienhanced/api/util/index.js');
   const request = require('@neteasecloudmusicapienhanced/api/util/request.js');
   const reportWebLog = createWebLog();
+  const reportPlayStarted = playStart(request);
+  const reportScrobble = createScrobbleFallback({
+    primary: (params, cookie) => modules.scrobble(providerParameters(params, cookie), request),
+    web: reportWebLog,
+  });
   const registerXeapi = require('@neteasecloudmusicapienhanced/api/module/register_xeapikey.js');
   let keyPromise;
   let keyDeviceId;
@@ -121,9 +133,11 @@ module.exports = function createProvider(dataDirectory) {
   return async function provider(endpoint, params) {
     if (endpoint === 'qq/lyric/qrc') return qqQrc(params);
     if (endpoint === 'qq/search') return qqSearch(params);
-    if (endpoint === 'play/start') return reportWebLog('startPlay', params);
-    if (endpoint === 'scrobble') return reportWebLog('play', params);
     const cookie = cookieToJson(params.cookie || '');
+    // PC-oriented reporting stays on the desktop eapi log route. The web-player uploader is
+    // used only inside reportScrobble as the fallback when the non-encrypted scrobble fails.
+    if (endpoint === 'play/start') return reportPlayStarted(providerParameters(params, cookie));
+    if (endpoint === 'scrobble') return reportScrobble(params, cookie);
     const handler = modules[endpoint];
     if (!handler) throw new Error('Unsupported endpoint.');
     if (endpoint === 'song/url/v1' || endpoint === 'register/anonimous' || endpoint === 'ad/get' || endpoint === 'ad/listening/rights' || endpoint === 'ad/listening/rights/gain') await ensureXeapiKey();
