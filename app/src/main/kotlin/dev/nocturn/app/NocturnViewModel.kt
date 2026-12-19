@@ -72,6 +72,7 @@ import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.localapi.client.ImmerseType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -240,7 +241,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var codeAvailableAt = 0L
     private var libraryRequest: Job? = null
     private var homeRequest: Job? = null
+    private var homeSessionReady = false
     private var homeLoaded = false
+    private var homeAccountId: Long? = null
     private var libraryLoaded = false
     private var undoHomeFeedSnapshot: HomeFeedSnapshot? = null
     private var redoHomeFeedSnapshot: HomeFeedSnapshot? = null
@@ -287,7 +290,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         observeMiPlay()
         observeDownloads()
         observeSleepTimer()
-        loadHome()
         refreshLibrary()
         loadSearchLanding()
         startFreeListenMonitor()
@@ -310,8 +312,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                             }
                         }
                     }
+                    syncHomeAccount()
                     if (!wasLoggedIn) {
-                        loadHome(refresh = true)
                         loadSearchLanding()
                     }
                 } else if (mutableLibrary.value.loggedIn || mutableLibrary.value.profile != null) {
@@ -329,7 +331,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     mutableHome.update { it.copy(isLoggedIn = false, isVip = false, dailySongs = emptyList()) }
                     applyLikedState()
                     clearHomeUndoSnapshots()
-                    loadHome(refresh = true, allowUndo = false)
+                    syncHomeAccount()
                     loadSearchLanding()
                 }
             }
@@ -356,7 +358,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         mutableNavigation.update { it.copy(tab = tab) }
         pruneDetailStates()
         when (tab) {
-            AppTab.Home -> if (!homeLoaded) loadHome()
+            AppTab.Home -> Unit
             AppTab.Library -> if (!libraryLoaded) refreshLibrary()
             AppTab.Search -> Unit
         }
@@ -522,7 +524,15 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     // Home
     // ---------------------------------------------------------------------------------------
 
+    private fun syncHomeAccount() {
+        val accountId = repository.session.value?.id
+        if (homeSessionReady && (!homeLoaded || homeAccountId != accountId)) {
+            loadHome(refresh = homeLoaded, allowUndo = homeLoaded && accountId != null)
+        }
+    }
+
     fun loadHome(refresh: Boolean = false, allowUndo: Boolean = refresh) {
+        if (!homeSessionReady) return
         val existing = homeRequest
         if (existing != null && existing.isActive) {
             if (!refresh && !mutableHome.value.hasContent) {
@@ -532,8 +542,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 existing.cancel()
             }
         }
+        homeLoaded = true
+        homeAccountId = repository.session.value?.id
         val job = viewModelScope.launch {
-            homeLoaded = true
             mutableHome.update {
                 it.copy(
                     loading = !it.hasContent,
@@ -1036,7 +1047,15 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             libraryLoaded = true
             mutableLibrary.update { it.copy(loading = it.profile == null && !it.loggedIn, error = null) }
             try {
-                val profile = repository.restoreSession()
+                // Resolve identity before requesting recommendations, without waiting for library data.
+                val profile = try {
+                    repository.restoreSession()
+                } finally {
+                    if (isActive) {
+                        homeSessionReady = true
+                        syncHomeAccount()
+                    }
+                }
                 if (profile == null) {
                     mutableLibrary.update {
                         it.copy(
@@ -1082,7 +1101,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 applyLikedState()
-                loadHome(refresh = true)
                 loadSearchLanding()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1187,7 +1205,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     it.copy(loggedIn = true, profile = profile, login = LoginUiState())
                 }
                 refreshLibrary()
-                loadHome(refresh = true)
+                syncHomeAccount()
                 loadSearchLanding()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1277,7 +1295,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     delay(700)
                     mutableLibrary.update { it.copy(login = LoginUiState()) }
                     refreshLibrary()
-                    loadHome(refresh = true)
+                    syncHomeAccount()
                     loadSearchLanding()
                     return
                 }
@@ -1316,7 +1334,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 if (it.visible) it.copy(loggedIn = false, playlists = emptyList(), playlistsError = null) else it
             }
             clearHomeUndoSnapshots()
-            loadHome(refresh = true, allowUndo = false)
+            syncHomeAccount()
             loadSearchLanding()
             notify("已退出登录")
         }

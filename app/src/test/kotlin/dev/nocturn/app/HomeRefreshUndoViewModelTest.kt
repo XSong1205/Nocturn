@@ -73,7 +73,28 @@ class HomeRefreshUndoViewModelTest {
     }
 
     @Test
-    fun coldStartAutoRefreshAfterLoginRestoreOffersUndoAndRedo() = runTest {
+    fun startupLoadsHomeOnceAfterSessionResolution() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            for (profile in listOf(null, AccountProfile(id = 77L, nickname = "Tester", avatarUrl = null, vipLevel = 1))) {
+                val repo = ScriptedHomeRepository(feeds = ArrayDeque(), restoredProfile = profile)
+                val model = createViewModel(repo)
+                runCurrent()
+                assertEquals(listOf(profile?.id), repo.homeAccounts)
+                model.refreshLibrary()
+                runCurrent()
+                assertEquals(listOf(profile?.id), repo.homeAccounts)
+                model.refreshHome()
+                runCurrent()
+                assertEquals(listOf(profile?.id, profile?.id), repo.homeAccounts)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun loginAfterGuestStartupOffersUndoAndRedo() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         try {
@@ -172,7 +193,7 @@ class HomeRefreshUndoViewModelTest {
             )
             val repo = ScriptedHomeRepository(
                 initialSession = profile,
-                feeds = ArrayDeque(listOf(loggedInFeed, loggedInFeed, guestFeed)),
+                feeds = ArrayDeque(listOf(loggedInFeed, guestFeed)),
             )
             val model = createViewModel(repo)
             val received = mutableListOf<SnackbarMessage>()
@@ -226,6 +247,7 @@ class HomeRefreshUndoViewModelTest {
     private class ScriptedHomeRepository(
         initialSession: AccountProfile? = null,
         private val feeds: ArrayDeque<HomeFeed>,
+        private val restoredProfile: AccountProfile? = initialSession,
     ) : MusicRepository {
         private val sessionState = MutableStateFlow(initialSession)
         override val session: StateFlow<AccountProfile?> = sessionState
@@ -234,10 +256,17 @@ class HomeRefreshUndoViewModelTest {
             sessionState.value = profile
         }
 
-        override suspend fun homeFeed(): HomeFeed =
-            if (feeds.size > 1) feeds.removeFirst() else feeds.firstOrNull() ?: HomeFeed()
+        val homeAccounts = mutableListOf<Long?>()
 
-        override suspend fun restoreSession(): AccountProfile? = sessionState.value
+        override suspend fun homeFeed(): HomeFeed {
+            homeAccounts += session.value?.id
+            return if (feeds.size > 1) feeds.removeFirst() else feeds.firstOrNull() ?: HomeFeed()
+        }
+
+        override suspend fun restoreSession(): AccountProfile? {
+            sessionState.value = restoredProfile
+            return restoredProfile
+        }
         override suspend fun logout() {
             sessionState.value = null
         }
