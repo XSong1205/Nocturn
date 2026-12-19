@@ -9,6 +9,7 @@ import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
+import dev.nocturn.app.data.model.PlaybackMode
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.data.model.defaultColorEngine
 import dev.nocturn.app.data.model.isDynamic
@@ -183,6 +184,19 @@ class SettingsStore(context: Context) {
                 .apply()
         }
 
+    /**
+     * Preferred playlist playback mode (`Sequence`, `Shuffle`, or `SingleCycle`), restored on cold
+     * start. `Heartbeat` is a transient queue-replacing session mode and is never persisted.
+     */
+    var playbackMode: PlaybackMode
+        get() = readEnum<PlaybackMode>(KEY_PLAYBACK_MODE)
+            ?.takeUnless { it == PlaybackMode.Heartbeat }
+            ?: PlaybackMode.Sequence
+        set(value) {
+            val persisted = if (value == PlaybackMode.Heartbeat) PlaybackMode.Sequence else value
+            preferences.edit().putString(KEY_PLAYBACK_MODE, persisted.name).apply()
+        }
+
     /** Status bar lyric provider integration (Lyricon); on by default. */
     var lyriconEnabled: Boolean
         get() = preferences.getBoolean(KEY_LYRICON_ENABLED, true)
@@ -269,6 +283,7 @@ class SettingsStore(context: Context) {
         const val KEY_UNBLOCK_ENABLED = "audio-unblock-enabled"
         const val KEY_HAPTICS = "haptics-enabled"
         const val KEY_PLAYBACK_SPEED = "playback-speed"
+        const val KEY_PLAYBACK_MODE = "playback-mode"
         const val KEY_LYRICON_ENABLED = "lyricon-enabled"
         const val KEY_SCROBBLE_ENABLED = "scrobble-enabled"
         const val KEY_PLAY_INFO_UPLOAD = "play-info-upload-enabled"

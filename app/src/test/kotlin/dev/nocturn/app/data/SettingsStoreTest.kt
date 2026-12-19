@@ -7,6 +7,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.model.DecoderPreference
+import dev.nocturn.app.data.model.PlaybackMode
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.localapi.client.AudioQuality
 import org.junit.Assert.assertEquals
@@ -175,6 +176,7 @@ class SettingsStoreTest {
         assertTrue(store.hapticsEnabled)
         assertFalse(store.autoClaimFreeListen)
         assertFalse(store.freeListenEntryUnlocked)
+        assertEquals(PlaybackMode.Sequence, store.playbackMode)
         assertTrue(store.searchHistory().isEmpty())
     }
 
@@ -225,5 +227,28 @@ class SettingsStoreTest {
 
         store.clearSearchHistory()
         assertTrue(store.searchHistory().isEmpty())
+    }
+
+    @Test
+    fun playbackModePersistsDurableModesAndNormalizesTransientOrCorruptValues() {
+        val store = SettingsStore(context)
+        assertEquals(PlaybackMode.Sequence, store.playbackMode)
+
+        store.playbackMode = PlaybackMode.Shuffle
+        assertEquals(PlaybackMode.Shuffle, SettingsStore(context).playbackMode)
+
+        store.playbackMode = PlaybackMode.SingleCycle
+        assertEquals(PlaybackMode.SingleCycle, SettingsStore(context).playbackMode)
+
+        // Heartbeat is transient and must not be persisted.
+        store.playbackMode = PlaybackMode.Heartbeat
+        assertEquals(PlaybackMode.Sequence, SettingsStore(context).playbackMode)
+
+        // Corrupted or legacy unknown values fall back safely to Sequence.
+        context.getSharedPreferences("nocturn-settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString(SettingsStore.KEY_PLAYBACK_MODE, "UNKNOWN_MODE")
+            .commit()
+        assertEquals(PlaybackMode.Sequence, SettingsStore(context).playbackMode)
     }
 }
