@@ -9,7 +9,7 @@ kotlin {
         compileSdk = 37
         minSdk = 24
     }
-    // Runs common client contract tests on the build host; no desktop application.
+    // Shared by desktop and the common client contract tests.
     jvm("host")
     sourceSets {
         commonMain.dependencies {

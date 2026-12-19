@@ -422,10 +422,10 @@ class DownloadManager(
     private fun failureMessage(error: Throwable): String = when (error) {
         is HttpStatusException -> "服务器暂不可用（${error.status}）"
         is MalformedURLException -> "音源地址无效"
-        is SocketTimeoutException -> "网络超时，请稍后重试"
+        is SocketTimeoutException -> "网络超时，请稍后再试"
         is UnknownHostException -> "网络连接失败，请检查网络"
         is IOException -> "下载中断，请重试"
-        else -> "下载失败，请稍后重试"
+        else -> "下载失败，请稍后再试"
     }
 
     private class HttpStatusException(val status: Int) : IOException("HTTP $status")

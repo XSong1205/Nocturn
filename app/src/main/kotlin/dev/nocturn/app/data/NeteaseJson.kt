@@ -12,9 +12,7 @@ import dev.nocturn.app.data.model.ArtistSummary
 import dev.nocturn.app.data.model.DefaultSearchKeyword
 import dev.nocturn.app.data.model.FreeListenClaimResult
 import dev.nocturn.app.data.model.FreeListenRights
-import dev.nocturn.app.data.model.LyricLine
 import dev.nocturn.app.data.model.Lyrics
-import dev.nocturn.app.data.model.LyricWord
 import dev.nocturn.app.data.model.PlaylistDetail
 import dev.nocturn.app.data.model.PlaylistSongsPage
 import dev.nocturn.app.data.model.PlaylistSummary
@@ -509,19 +507,7 @@ internal object NeteaseJson {
     fun parseLyrics(body: JsonObject): Lyrics {
         val parsed = LyricParser.parse(body)
         if (parsed.instrumental) return Lyrics.EMPTY
-        val lines = parsed.lines.mapNotNull { line ->
-            val text = line.text.trim()
-            if (text.isEmpty()) return@mapNotNull null
-            LyricLine(
-                startMs = line.startTimeMs.coerceAtLeast(0L),
-                text = text,
-                translation = line.translation?.trim()?.takeIf { it.isNotEmpty() },
-                durationMs = line.durationMs,
-                words = line.words.map { LyricWord(it.startTimeMs, it.durationMs, it.text) },
-                romanization = line.romanization?.trim()?.takeIf { it.isNotEmpty() },
-            )
-        }.sortedBy { it.startMs }
-        return if (lines.isEmpty()) Lyrics.EMPTY else Lyrics(lines)
+        return parsed.lines.toPlayerLyrics()
     }
 
     // ---------------------------------------------------------------------------------------

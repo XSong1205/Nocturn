@@ -279,14 +279,6 @@ fun PlayerMoreSheet(
                                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                                 )
                             }
-                            if (state.sleepTimerEndOfTrack) {
-                                Text(
-                                    text = "将在当前歌曲播完后暂停",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                                )
-                            }
                         }
                     }
                 }
@@ -338,7 +330,7 @@ fun PlayerMoreSheet(
             title = { Text("删除本地下载") },
             text = {
                 dialogBlur.Apply()
-                Text("将删除《${song.name}》已下载的音频文件，之后需要重新下载才能离线播放。")
+                Text("删除后需要重新下载才能离线播放。")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -784,6 +776,6 @@ private fun formatSpeed(speed: Float): String = when {
 
 private fun sleepTimerValue(state: PlayerUiState): String = when {
     state.sleepTimerRemainingMs > 0L -> "剩余 ${formatCountdown(state.sleepTimerRemainingMs)}"
-    state.sleepTimerEndOfTrack -> "播完当前"
+    state.sleepTimerEndOfTrack -> "播完这首歌"
     else -> "关闭"
 }

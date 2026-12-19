@@ -147,17 +147,12 @@ fun SettingsAppearanceScreen(
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
                 item(key = "hero") {
-                    SettingsHero(
-                        title = "个性化",
-                        subtitle = "主题模式与 Material 3 调色板偏好",
-                    )
+                    SettingsHero(title = "个性化")
+                    Spacer(Modifier.height(12.dp))
                 }
 
                 item(key = "theme-mode") {
-                    SectionHeader(
-                        title = "主题模式",
-                        subtitle = "设置界面的明暗显示风格",
-                    )
+                    SectionHeader(title = "主题模式")
                     Spacer(Modifier.height(10.dp))
                     val modes = ThemeMode.entries
                     SingleChoiceSegmentedButtonRow(
@@ -188,7 +183,7 @@ fun SettingsAppearanceScreen(
                     Spacer(Modifier.height(24.dp))
                     SectionHeader(
                         title = "取色引擎",
-                        subtitle = "用于壁纸取色与自定义种子色。每个引擎分别保存取色风格。",
+                        subtitle = "壁纸取色与自定义颜色使用的配色引擎",
                     )
                     Column(
                         modifier = Modifier
@@ -392,7 +387,7 @@ fun SettingsAppearanceScreen(
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = if (wallpaperSeed != null) "根据当前系统壁纸生成主题色" else "暂时无法读取壁纸色，使用默认种子色",
+                                        text = if (wallpaperSeed != null) "跟随当前系统壁纸" else "无法读取壁纸颜色，将使用默认配色",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -694,7 +689,7 @@ fun CustomSeedColorContent(
     val bodyContent = @Composable {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Text(
-                text = "选择预设种子色彩或输入 HEX 颜色代码",
+                text = "选择预设颜色，或输入 HEX 色值",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -773,7 +768,7 @@ fun CustomSeedColorContent(
                 )
             }
             Spacer(Modifier.height(16.dp))
-            Text("应用后预览", style = MaterialTheme.typography.labelMedium)
+            Text("预览", style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().height(32.dp)

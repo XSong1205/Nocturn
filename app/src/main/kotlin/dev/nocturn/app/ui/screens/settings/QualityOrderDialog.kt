@@ -41,7 +41,7 @@ internal fun QualityOrderDialog(
         title = { Text(network.label + " 音质顺序") },
         text = {
             Column {
-                Text("从第 1 项开始尝试。勾选要使用的音质，用箭头调整顺序。", style = MaterialTheme.typography.bodyMedium)
+                Text("按顺序尝试。勾选要使用的音质，用箭头调整顺序。", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
                 Column(
                     modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())

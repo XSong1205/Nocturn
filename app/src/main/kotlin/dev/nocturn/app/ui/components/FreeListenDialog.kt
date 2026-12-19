@@ -118,7 +118,7 @@ fun FreeListenDialog(
                             } else if (currentRemainingMs > 0) {
                                 formatCountdown(currentRemainingMs)
                             } else {
-                                "当前未激活"
+                                "暂未领取"
                             },
                             style = MaterialTheme.typography.headlineMedium.copy(
                                 fontFamily = FontFamily.Monospace,
@@ -149,7 +149,7 @@ fun FreeListenDialog(
                     if (r.endTimeMs > 0) {
                         formatDateTime(r.endTimeMs)?.let { timeStr ->
                             Text(
-                                text = "权益到期时间：$timeStr",
+                                text = "有效期至：$timeStr",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline,
                             )
@@ -172,7 +172,7 @@ fun FreeListenDialog(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "今日权益已覆盖",
+                                text = "今日已领取",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -199,12 +199,12 @@ fun FreeListenDialog(
                     Spacer(Modifier.width(4.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "自动静默领取",
+                            text = "自动领取",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "时长不足15分钟或启动时自动领取",
+                            text = "不足 15 分钟或启动时自动领取",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -227,9 +227,7 @@ fun FreeListenDialog(
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
-                    text = if (rights?.upperLimit == true) {
-                        "今日已达上限"
-                    } else {
+                    text = run {
                         val action = rights?.actionTitle?.trim().orEmpty()
                         when {
                             action.isEmpty() ||

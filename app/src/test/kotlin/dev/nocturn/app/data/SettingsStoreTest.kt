@@ -174,6 +174,7 @@ class SettingsStoreTest {
         assertFalse(store.unblockEnabled)
         assertTrue(store.hapticsEnabled)
         assertFalse(store.autoClaimFreeListen)
+        assertFalse(store.freeListenEntryUnlocked)
         assertTrue(store.searchHistory().isEmpty())
     }
 
@@ -199,6 +200,20 @@ class SettingsStoreTest {
 
         val rawPrefs = context.getSharedPreferences("nocturn-settings", Context.MODE_PRIVATE)
         assertTrue(rawPrefs.getBoolean(SettingsStore.KEY_AUTO_CLAIM_FREE_LISTEN, false))
+    }
+
+    @Test
+    fun freeListenEntryIsHiddenUntilUnlockedAndThenPersists() {
+        val store1 = SettingsStore(context)
+        assertFalse("The free-listen entry must be hidden on a fresh install", store1.freeListenEntryUnlocked)
+
+        store1.freeListenEntryUnlocked = true
+
+        val store2 = SettingsStore(context)
+        assertTrue("The reveal must survive app restarts", store2.freeListenEntryUnlocked)
+        val rawPrefs = context.getSharedPreferences("nocturn-settings", Context.MODE_PRIVATE)
+        assertTrue(rawPrefs.getBoolean(SettingsStore.KEY_FREE_LISTEN_ENTRY_UNLOCKED, false))
+        assertFalse("Unlocking the entry must not switch on auto-claim", store2.autoClaimFreeListen)
     }
 
     @Test

@@ -389,6 +389,87 @@ class PlayerScreensTest {
     }
 
     @Test
+    fun playPauseShapeMorphHasNoStepJumpAfterRelease() {
+        var playing by mutableStateOf(true)
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                PlayerScreen(
+                    PreviewData.playerState.copy(playing = playing),
+                    isActive = false,
+                    onTogglePlay = { playing = !playing },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        val button = compose.onNodeWithTag("player-toggle-play")
+        button.performTouchInput { down(center) }
+        repeat(12) { compose.mainClock.advanceTimeByFrame() }
+        button.performTouchInput { up() }
+
+        val topSpans = buildList {
+            repeat(48) {
+                compose.mainClock.advanceTimeByFrame()
+                val bitmap = button.captureToImage().asAndroidBitmap()
+                val corner = bitmap.getPixel(0, 0)
+                add((0 until bitmap.width).count { x -> bitmap.getPixel(x, 0) != corner })
+            }
+        }
+        val largestStep = topSpans.zipWithNext().maxOf { (before, after) -> before - after }
+        val tolerance = (4f * compose.density.density).toInt().coerceAtLeast(4)
+        assertTrue(
+            "the container shape must not snap back to an intermediate corner: $topSpans",
+            largestStep <= tolerance,
+        )
+        assertTrue("the shape still completes its play-to-pause morph", topSpans.first() - topSpans.last() >= 10)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun pressingArtworkDoesNotPaintRipple() {
+        setPlayer()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        val cover = compose.onNodeWithTag("player-cover")
+        val before = cover.captureToImage().asAndroidBitmap()
+            .copy(Bitmap.Config.ARGB_8888, false)
+        cover.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(240)
+        val during = cover.captureToImage().asAndroidBitmap()
+        assertTrue("the cover must remain unchanged while pressed", before.sameAs(during))
+        cover.performTouchInput { cancel() }
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun pausedArtworkUsesTheLargerSpringScaleAmplitude() {
+        var playing by mutableStateOf(true)
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                PlayerScreen(
+                    PreviewData.playerState.copy(playing = playing),
+                    isActive = false,
+                    onTogglePlay = { playing = !playing },
+                )
+            }
+        }
+        compose.waitForIdle()
+        val playingWidth = compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot.width
+        compose.runOnIdle { playing = false }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        val pausedWidth = compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot.width
+        val amplitude = 1f - pausedWidth / playingWidth
+        assertTrue("pause scale amplitude is slightly larger than the old 2%: $amplitude", amplitude in 0.03f..0.055f)
+
+        compose.runOnIdle { playing = true }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        val resumedWidth = compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot.width
+        assertEquals("playing restores the full artwork size", playingWidth, resumedWidth, 1f)
+    }
+
+    @Test
     fun artworkTravelsBetweenTheCoverAndTheLyricsThumbnail() {
         setPlayer()
         val cover = compose.onNodeWithTag("player-cover")

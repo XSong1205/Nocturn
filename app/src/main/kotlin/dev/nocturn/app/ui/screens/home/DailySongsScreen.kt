@@ -61,7 +61,6 @@ fun DailySongsScreen(
     onBack: () -> Unit = {},
     onPlayAll: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
-    onLikeClick: (Song) -> Unit = {},
     onSongMore: (Song) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
@@ -85,8 +84,8 @@ fun DailySongsScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 EmptyState(
-                    title = "今日推荐还没准备好",
-                    message = if (state.isLoggedIn) "稍后下拉首页刷新试试。" else "登录后即可获得每天为你挑选的歌曲。",
+                    title = "今天的推荐还没更新",
+                    message = if (state.isLoggedIn) "回首页下拉刷新试试" else "登录后查看每日推荐",
                     modifier = Modifier.testTag("daily-empty"),
                 )
             }
@@ -106,9 +105,7 @@ fun DailySongsScreen(
                 songs = songs,
                 keyPrefix = "daily-song",
                 nowPlayingSongId = state.nowPlayingSongId,
-                likedSongIds = state.likedSongIds,
                 onSongClick = onSongClick,
-                onLikeClick = onLikeClick,
                 onSongMore = onSongMore,
                 columns = columns,
                 itemTag = { _, index -> "daily-song-$index" },
@@ -152,7 +149,7 @@ private fun DailyHero(cover: Song, count: Int, onPlayAll: () -> Unit) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "根据你的口味每天 6:00 更新 · $count 首",
+                    text = "每天 6:00 更新，共 $count 首",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )

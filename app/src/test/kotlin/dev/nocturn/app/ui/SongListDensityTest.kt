@@ -54,8 +54,6 @@ class SongListDensityTest {
                         onClick = {},
                         modifier = Modifier.testTag("reference-row"),
                         index = 1,
-                        isLiked = false,
-                        onLikeClick = {},
                         onMoreClick = {},
                     )
                 }

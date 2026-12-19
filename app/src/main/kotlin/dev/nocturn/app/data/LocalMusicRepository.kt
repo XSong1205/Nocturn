@@ -683,7 +683,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         guarded {
             val keyBody = requestQrKey()
             val key = NeteaseJson.parseQrKey(keyBody)
-                ?: throw MusicRepositoryException(Kind.Service, "获取登录二维码失败，请稍后重试。")
+                ?: throw MusicRepositoryException(Kind.Service, "获取登录二维码失败，请稍后再试。")
             val createBody = requestOk(
                 LocalApiEndpoint.LoginQrCreate,
                 buildJsonObject {
@@ -1047,11 +1047,11 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
             }
 
             if (code == 301 || (code != 200 && cookie == null)) {
-                throw MusicRepositoryException(Kind.Service, "请先登录网易云账号后再领取免费听歌时长。")
+                throw MusicRepositoryException(Kind.Service, "登录后才能领取免费听歌时长。")
             }
             val result = NeteaseJson.parseFreeListenClaim(response)
             if (!result.success && cookie == null) {
-                throw MusicRepositoryException(Kind.Service, "游客领取失败，请先登录网易云账号后再试。")
+                throw MusicRepositoryException(Kind.Service, "登录后才能领取免费听歌时长。")
             }
             result
         }
@@ -1166,7 +1166,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         } catch (error: Exception) {
             throw MusicRepositoryException(
                 Kind.Unavailable,
-                "本机音乐服务启动失败，请重新打开应用后再试。",
+                "播放服务启动失败，请重新打开应用。",
                 error,
             )
         }
@@ -1186,7 +1186,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
 
     private suspend fun loginIdentity(): Pair<String, AccountProfile> =
         sessionStore.accountIdentity()
-            ?: throw MusicRepositoryException(Kind.Service, "请先登录网易云账号后再使用此功能。")
+            ?: throw MusicRepositoryException(Kind.Service, "登录后才能使用此功能。")
 
     private suspend fun <T> guarded(block: suspend () -> T): T = try {
         block()

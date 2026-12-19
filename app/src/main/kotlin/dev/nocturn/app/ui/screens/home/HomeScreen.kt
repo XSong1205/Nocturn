@@ -141,7 +141,7 @@ fun HomeScreen(
         CenteredStatus(modifier) {
             EmptyState(
                 title = "暂时没有内容",
-                message = "检查一下网络，或者下拉刷新再看看。",
+                message = "下拉刷新试试",
                 actionLabel = "刷新",
                 onAction = onRefresh,
             )
@@ -268,20 +268,11 @@ private fun HomeFeed(
 
                 if (gridSongs.isNotEmpty()) {
                     item(key = "song-grid-header") {
-                        // `/personalized/newsong` only becomes "based on songs you like" once the
-                        // account cookie personalises it; anonymous listeners get a generic new
-                        // song shelf, so the header must not promise personalisation.
+                        // The generic shelf must not promise personalisation when the account
+                        // cookie has not personalised `/personalized/newsong`.
                         SectionHeader(
-                            title = when {
-                                !personalizedGrid -> "热歌速递"
-                                state.isLoggedIn -> "根据你喜爱的歌曲推荐"
-                                else -> "新歌推荐"
-                            },
-                            subtitle = when {
-                                !personalizedGrid -> "各大榜单此刻最热"
-                                state.isLoggedIn -> "为你挑选的新歌"
-                                else -> "登录后按你的口味挑选"
-                            },
+                            title = if (personalizedGrid) "新歌推荐" else "热歌速递",
+                            subtitle = if (personalizedGrid) "近期新歌" else "近期热门",
                             modifier = Modifier.padding(top = 28.dp, bottom = 8.dp),
                         )
                     }
@@ -299,8 +290,7 @@ private fun HomeFeed(
                 if (state.recommendedPlaylists.isNotEmpty()) {
                     item(key = "playlists-header") {
                         SectionHeader(
-                            title = "为你推荐",
-                            subtitle = "按你的口味挑选的歌单",
+                            title = "歌单推荐",
                             modifier = Modifier.padding(top = 28.dp, bottom = 14.dp),
                         )
                     }
@@ -316,7 +306,6 @@ private fun HomeFeed(
                     item(key = "charts-header") {
                         SectionHeader(
                             title = "官方榜单",
-                            subtitle = "实时热度与权威风向",
                             modifier = Modifier.padding(top = 28.dp, bottom = 14.dp),
                         )
                     }
@@ -456,7 +445,7 @@ private fun HomeHeroRow(
             daily.isNotEmpty() -> item(key = "daily") {
                 HeroCard(
                     title = "每日推荐",
-                    subtitle = "今日为你挑选 ${daily.size} 首",
+                    subtitle = "每天更新，共 ${daily.size} 首",
                     imageUrl = daily.first().cover,
                     seed = daily.first().id.hashCode(),
                     onClick = onOpenDaily,
@@ -469,7 +458,7 @@ private fun HomeHeroRow(
             !state.isLoggedIn -> item(key = "login") {
                 HeroCard(
                     title = "每日推荐",
-                    subtitle = "登录网易云音乐",
+                    subtitle = "登录后查看每日推荐",
                     imageUrl = null,
                     seed = 20_241,
                     onClick = onAccountClick,
@@ -496,7 +485,7 @@ private fun HomeHeroRow(
             HeroCard(
                 title = radar?.name ?: "时光雷达",
                 subtitle = radar?.description?.takeIf { it.isNotBlank() }
-                    ?: if (state.isLoggedIn) "根据你的口味实时推荐" else "登录解锁专属雷达",
+                    ?: if (state.isLoggedIn) "根据你的喜好推荐" else "登录后开启",
                 imageUrl = if (state.isLoggedIn) radar?.coverUrl else null,
                 seed = (radar?.id ?: 20_242L).hashCode(),
                 onClick = {
@@ -517,10 +506,9 @@ private fun HomeHeroRow(
         item(key = "roaming") {
             HeroCard(
                 title = "私人漫游",
-                subtitle = "即将上线 · 待实现",
+                subtitle = "开发中",
                 imageUrl = null,
                 seed = 20_243,
-                badge = "待实现",
                 onClick = onRoamingClick,
                 onPlay = onRoamingClick,
                 parallax = { rowState.layoutInfo.centreOffsetOf("roaming") },

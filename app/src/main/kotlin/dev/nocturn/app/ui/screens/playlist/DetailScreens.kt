@@ -92,7 +92,6 @@ fun AlbumScreen(
     onBack: () -> Unit = {},
     onPlayAll: (List<Song>) -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
-    onLikeClick: (Song) -> Unit = {},
     onSongMore: (Song) -> Unit = {},
     onArtistClick: (Long) -> Unit = {},
 ) {
@@ -106,8 +105,8 @@ fun AlbumScreen(
             onBack = onBack,
             onRetry = null,
             loadingLabel = "正在打开专辑",
-            emptyTitle = "专辑不见了",
-            emptyMessage = "它可能已被删除，或者被设为私密。",
+            emptyTitle = "找不到这张专辑",
+            emptyMessage = "可能已下架或设为私密",
         )
         return
     }
@@ -147,8 +146,8 @@ fun AlbumScreen(
             if (detail.songs.isEmpty()) {
                 item(key = "empty-tracks") {
                     EmptyState(
-                        title = "专辑里还没有曲目",
-                        message = "换一张专辑试试吧。",
+                        title = "这张专辑还没有歌曲",
+                        message = "暂时没有可播放的曲目",
                         modifier = Modifier.padding(top = 24.dp),
                     )
                 }
@@ -157,9 +156,7 @@ fun AlbumScreen(
                 songs = detail.songs,
                 keyPrefix = "album-song",
                 nowPlayingSongId = state.nowPlayingSongId,
-                likedSongIds = state.likedSongIds,
                 onSongClick = onSongClick,
-                onLikeClick = onLikeClick,
                 onSongMore = onSongMore,
                 columns = columns,
                 itemTag = { _, index -> "album-song-$index" },
@@ -423,7 +420,6 @@ fun ArtistScreen(
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
-    onLikeClick: (Song) -> Unit = {},
     onSongMore: (Song) -> Unit = {},
     onAlbumClick: (Long) -> Unit = {},
     onPlayAll: (List<Song>) -> Unit = {},
@@ -439,7 +435,7 @@ fun ArtistScreen(
             onRetry = null,
             loadingLabel = "正在打开歌手页",
             emptyTitle = "找不到这位歌手",
-            emptyMessage = "TA 可能已经离开了。",
+            emptyMessage = "可能已注销或暂时不可用",
         )
         return
     }
@@ -502,7 +498,7 @@ fun ArtistScreen(
                 item(key = "empty-hot") {
                     EmptyState(
                         title = "暂无热门歌曲",
-                        message = "稍后再来看看吧。",
+                        message = "暂时没有可播放的歌曲",
                         modifier = Modifier.padding(top = 16.dp),
                     )
                 }
@@ -511,9 +507,7 @@ fun ArtistScreen(
                 songs = detail.hotSongs,
                 keyPrefix = "artist-song",
                 nowPlayingSongId = state.nowPlayingSongId,
-                likedSongIds = state.likedSongIds,
                 onSongClick = onSongClick,
-                onLikeClick = onLikeClick,
                 onSongMore = onSongMore,
                 columns = columns,
                 itemTag = { _, index -> "artist-song-$index" },

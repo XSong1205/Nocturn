@@ -4,6 +4,8 @@
 
 手机竖屏切换歌词时，同一张封面在大图和歌曲信息旁的缩略图之间移动、缩放。两个端点取自实际布局，弹簧使用旧版播放器的阻尼比 0.80 和刚度 380。常规窗口顶部横条距安全区域上沿 8dp，占用 32dp 布局高度，收起按钮的点按区域为 64 × 48dp。
 
+Windows 全屏播放器和侧栏共用平板的 `LyricsView`、歌词转换和插值时钟。`:lyrics-ui` 统一编译带有本地调整的 commonMain，并从同版本的 JVM 源码包提取 jvmMain。JavaFX 在投递到 Swing 之前使用 `System.nanoTime()` 标记采样，跳转时递增当前曲目的序号。拖动预览期间暂停插值。Windows 可用 `:desktop:test --tests "*DesktopLyricsTest"` 检查两种宽度的 Skia 渲染，截图位于 `desktop/build/screenshots/lyrics-*.png`。
+
 Accompanist Lyrics UI 2.0.0-rc.3 使用已有的文字准备与栅格缓存。Nocturn 保持单个 Compose 时钟状态接收 500 ms 播放采样，逐帧只推进高亮时钟；歌曲内容转换、字体样式、跟随参数与时间回调缓存。稳定内容键避免每次采样哈希整首歌词；无障碍正文通过 derivedStateOf 仅在当前行变化时更新。屏幕仍使用采样位置，不接收逐帧进度重组。
 
 全屏歌词将阅读锚点设在视口上部，并给歌曲信息与歌词保留独立的间距。主歌词使用主题的 headlineLarge，紧凑视口使用 headlineMedium。译文和音译在常规视口使用 18 sp、24 sp 行高，在紧凑视口使用 16 sp、21 sp 行高。点按反馈使用主题的小圆角，仅裁剪反馈层。译文和音译共用主歌词的主题文字色，以 68% 不透明度紧贴原文显示，并沿用各自独立的开关。`lyrics-ui` 模块基于 Maven Central 上固定版本的 Accompanist Lyrics UI（Apache-2.0）源码构建，使绘制使用字幕样式的颜色，并同步调整字幕的测量与绘制间距。

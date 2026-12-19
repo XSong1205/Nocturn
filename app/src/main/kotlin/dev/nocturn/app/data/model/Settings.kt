@@ -41,16 +41,16 @@ fun ColorSchemeKey.displayName(): String = when (this) {
 }
 
 fun ColorSchemeKey.description(): String = when (this) {
-    ColorSchemeKey.M3eDynamic -> "从系统壁纸取色，使用 M3 Expressive 2025 生成调色板"
-    ColorSchemeKey.M3Dynamic -> "从系统壁纸取色，使用 Material 3 2021 生成调色板"
-    ColorSchemeKey.M3eOfficial -> "Material 3 Expressive 基线配色"
-    ColorSchemeKey.M3Baseline -> "Material 3 经典官方基线紫色系"
-    ColorSchemeKey.Amber -> "明媚温润的暖阳琥珀金调色板"
-    ColorSchemeKey.Ocean -> "清透辽阔的晴空碧海蓝调色板"
-    ColorSchemeKey.Mint -> "自然清新的翡翠薄荷绿调色板"
-    ColorSchemeKey.Rose -> "浪漫轻柔的樱花玫瑰粉调色板"
-    ColorSchemeKey.NocturnClassic -> "Nocturn 原版珊瑚暖光与夜幕高对比度经典配色"
-    ColorSchemeKey.Custom -> "自定义种子色彩生成的 Material 3 调色板"
+    ColorSchemeKey.M3eDynamic -> "根据系统壁纸生成，使用 M3 Expressive 配色"
+    ColorSchemeKey.M3Dynamic -> "根据系统壁纸生成，使用 Material 3 配色"
+    ColorSchemeKey.M3eOfficial -> "Material 3 Expressive 默认配色"
+    ColorSchemeKey.M3Baseline -> "Material 3 默认紫色配色"
+    ColorSchemeKey.Amber -> "琥珀金"
+    ColorSchemeKey.Ocean -> "晴空蓝"
+    ColorSchemeKey.Mint -> "翡翠绿"
+    ColorSchemeKey.Rose -> "樱花粉"
+    ColorSchemeKey.NocturnClassic -> "珊瑚色与深色背景"
+    ColorSchemeKey.Custom -> "根据自定义颜色生成配色"
 }
 
 enum class ColorEngine(val label: String) {
@@ -94,15 +94,15 @@ val ColorSchemeKey.defaultColorEngine: ColorEngine
     }
 
 enum class DynamicVariant(val label: String, val summary: String) {
-    TonalSpot("标准平衡", "保留种子色的色相，使用柔和的强调色"),
-    Neutral("柔和中性", "降低彩度，让强调色更接近中性色"),
-    Expressive("表现力", "调整强调色的色相，拉开主色与辅色的差异"),
-    Vibrant("鲜艳活力", "使用彩度更高的强调色"),
-    Monochrome("单色黑白", "使用黑、白和灰度"),
-    Content("内容主题", "让主色容器贴近种子色，并搭配相近色相"),
-    Fidelity("忠实原色", "让主色容器贴近种子色，并搭配互补色相"),
-    Rainbow("彩虹", "使用多种强调色和灰度背景"),
-    FruitSalad("缤纷果盘", "偏移部分强调色的色相，保留种子色的其他色调"),
+    TonalSpot("标准", "色彩均衡，适合日常使用"),
+    Neutral("中性", "降低饱和度，颜色更接近灰白"),
+    Expressive("生动", "主色和辅助色的区分更明显"),
+    Vibrant("鲜艳", "颜色更明亮饱满"),
+    Monochrome("黑白", "只使用黑、白和灰色"),
+    Content("内容", "按钮和卡片更贴近所选颜色"),
+    Fidelity("原色", "保留所选颜色的原貌"),
+    Rainbow("彩虹", "加入更多辅助色"),
+    FruitSalad("果盘", "在相近色系间变化"),
 }
 
 fun DynamicVariant.displayName(): String = label

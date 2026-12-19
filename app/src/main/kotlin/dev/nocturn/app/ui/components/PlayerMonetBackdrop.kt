@@ -3,7 +3,7 @@ package dev.nocturn.app.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -38,8 +38,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+internal val PlayerArtworkRevealEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+internal const val PlayerArtworkRevealDurationMillis = 360
+
 /** Reads a small software bitmap; Coil's hardware bitmaps do not support getPixels. */
-private suspend fun fetchCoverSeedColor(
+internal suspend fun fetchCoverSeedColor(
     context: Context,
     imageLoader: ImageLoader,
     imageUrl: String?,
@@ -84,7 +87,7 @@ internal fun rememberPlayerArtworkSeed(
 }
 
 @Composable
-private fun playerArtworkFallback(song: Song?): Color {
+internal fun playerArtworkFallback(song: Song?): Color {
     val colors = MaterialTheme.colorScheme
     return remember(song?.id, song?.name, song?.cover, colors) {
         val accents = listOf(colors.primary, colors.secondary, colors.tertiary)
@@ -126,7 +129,8 @@ internal fun PlayerArtworkBackground(
         derivePlayerBackgroundColor(seedColor, dark, engine, variant)
     }
     // Compose honors the system MotionDurationScale, including instant reduced-motion updates.
-    val spec = tween<Color>(durationMillis = 750, easing = FastOutSlowInEasing)
+    // Shares the entering cover's fade timing so the new artwork and backdrop arrive together.
+    val spec = tween<Color>(durationMillis = PlayerArtworkRevealDurationMillis, easing = PlayerArtworkRevealEasing)
     val background by animateColorAsState(target, spec, label = "player-monet-surface")
     Box(modifier = modifier.fillMaxSize().background(background))
 }

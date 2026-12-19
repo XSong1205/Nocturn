@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -148,7 +149,7 @@ class AdaptiveLargeScreenTest {
         }
 
         compose.onNodeWithTag("playlist-header").assertIsDisplayed()
-        compose.onNodeWithTag("playlist-play-all").assertIsDisplayed().performClick()
+        compose.onNodeWithText("播放全部").assertIsDisplayed().performClick()
         assertTrue(playAllCalled)
 
         // Both columns of tracks rendered

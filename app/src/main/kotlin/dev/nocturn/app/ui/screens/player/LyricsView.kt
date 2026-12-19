@@ -2,8 +2,6 @@
 
 package dev.nocturn.app.ui.screens.player
 
-import android.os.Build
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -86,13 +84,13 @@ private val LineScrollChain = LyricsScrollChain(
 )
 private val LineScrollAnimation = tween<Float>(580, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
 
-private fun Typography.lyricLineStyle(compact: Boolean) = if (compact) {
+internal fun Typography.lyricLineStyle(compact: Boolean) = if (compact) {
     headlineMedium
 } else {
     headlineLarge
 }
 
-private fun Typography.lyricCaptionStyle(compact: Boolean, color: Color) = bodyMedium.copy(
+internal fun Typography.lyricCaptionStyle(compact: Boolean, color: Color) = bodyMedium.copy(
     color = color.copy(alpha = 0.68f),
     fontSize = if (compact) 16.sp else 18.sp,
     lineHeight = if (compact) 21.sp else 24.sp,
@@ -158,17 +156,7 @@ internal fun LyricsView(
                         positionMs, durationMs, playing, positionSampledAtNanos,
                         positionDiscontinuity, playbackSpeed, positionOverride,
                     )
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                        BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val compact = maxHeight < 320.dp || maxWidth < 300.dp
-                            val typography = MaterialTheme.typography
-                            LegacyLyricsView(
-                                lyrics, position, onLineClick, showTranslation, showRomanization,
-                                typography.lyricLineStyle(compact),
-                                typography.lyricCaptionStyle(compact, MaterialTheme.colorScheme.onSurface),
-                            )
-                        }
-                    } else {
+                    PlatformLyricsContent(lyrics, position, onLineClick, showTranslation, showRomanization) {
                         val synced = remember(lyrics, durationMs) { lyrics.toAccompanistLyrics(durationMs) }
                         val listState = rememberLyricsLazyListState(
                             initialFirstVisibleItemIndex = lyrics.indexAt(positionMs).coerceAtLeast(0),
@@ -267,7 +255,7 @@ private fun LyricsRenderer(
             ),
             blendMode = BlendMode.SrcOver,
             // Blur cached row layers, never the whole scrolling viewport. Browsing removes the blur.
-            useBlurEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            useBlurEffect = lyricsBlurAvailable,
             blurDelta = 1.5f,
             showTranslation = showTranslation,
             showPhonetic = showRomanization,
@@ -319,7 +307,7 @@ internal fun rememberLyricsPosition(
     val clock = remember { LyricsPlaybackClock(position.intValue) }
     LaunchedEffect(position) {
         snapshotFlow { sample.value }.collectLatest { anchor ->
-            val receivedAt = SystemClock.elapsedRealtimeNanos()
+            val receivedAt = lyricsNanoTime()
             val sampledAt = anchor.sampledAtNanos.takeIf { it > 0L } ?: receivedAt
             var now = receivedAt
             position.intValue = clock.positionAt(anchor, receivedAt, now)
@@ -333,7 +321,7 @@ internal fun rememberLyricsPosition(
                     // advance simulated test environments deterministically.
                     val frameOrigin = initialFrameTimeNanos ?: frameTimeNanos.also { initialFrameTimeNanos = it }
                     val frameElapsedNanos = (frameTimeNanos - frameOrigin).coerceAtLeast(0L)
-                    val realNow = SystemClock.elapsedRealtimeNanos()
+                    val realNow = lyricsNanoTime()
                     now = maxOf(realNow, receivedAt + frameElapsedNanos)
                     position.intValue = clock.positionAt(anchor, receivedAt, now)
                 }
@@ -389,7 +377,7 @@ private fun LyricsPlaceholder(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "纯音乐，请安静欣赏",
+            text = "纯音乐，请欣赏",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

@@ -1,7 +1,7 @@
 # Nocturn
 
 <p align="center">
-  <strong>自包含的网易云音乐 Android 客户端</strong>
+  <strong>网易云音乐客户端 · Android 与 Windows x64</strong>
 </p>
 
 <p align="center">
@@ -17,6 +17,8 @@
 </p>
 
 Nocturn 将 Android 客户端、Kotlin Multiplatform API 客户端和 Node.js 本地服务打包进同一个应用。启动后，应用进程内的 LocalAPI 在 `127.0.0.1` 提供服务，界面、播放、账号与数据访问由一套完整的本地架构协同完成。
+
+**Windows 桌面预览版**可在仓库根目录运行 `.\gradlew.bat :desktop:run`。支持新歌推荐、搜索、在线播放、本地音乐、播放队列和同步歌词。详见 [Windows 使用和打包说明](desktop/README.md)。以下功能介绍和截图以 Android 端为准。
 
 > **Android 兼容性**：最低安装版本为 Android 7.0（API 24）。Android 7.0～9 使用基础 Compose 歌词视图，支持 YRC 逐字高亮和 LRC 逐行高亮。Android 10 起使用 Accompanist Lyrics UI。
 
@@ -46,7 +48,8 @@ Nocturn 将 Android 客户端、Kotlin Multiplatform API 客户端和 Node.js �
 
 ## 核心体验
 
-- **完整音乐浏览**：发现、搜索、每日推荐、歌单、排行榜、专辑、歌手、喜欢的音乐与最近播放。
+- **完整音乐浏览**：发现、搜索、每日推荐、歌单、排行榜、专辑、歌手、喜欢的音乐与最近播放。歌单类曲目列表只在行尾保留一个「更多」入口，不再显示时长与行内收藏；占位封面统一使用页面背景色与低对比度图标。
+- **歌单按钮组**：播放全部、心动模式与收藏收纳在同一个 Material 3 Expressive `ButtonGroup` 中；心动模式使用专属的星芒爱心图标。
 - **歌曲「更多」菜单**：主页歌曲、歌单 / 专辑 / 歌手 / 搜索 / 喜欢与最近播放列表、播放队列都可在行内打开更多菜单，支持收藏、添加到歌单、离线下载、查看歌曲信息，以及跳转歌手与专辑。
 - **播放器「更多」**：正在播放页可切换音质（含跟随网络设置）、调节 0.5×–2.0× 倍速、设置定时暂停（倒计时或播完当前歌曲），并在支持的设备上提供小米妙播入口。
 - **沉浸式播放**：Media3 后台播放、系统媒体控制、播放队列、多档音质，以及随封面变化的播放器视觉。
@@ -54,7 +57,7 @@ Nocturn 将 Android 客户端、Kotlin Multiplatform API 客户端和 Node.js �
 - **流体歌词**：YRC 逐字高亮、LRC 逐行回退、翻译与罗马音、点句跳转、手动浏览恢复跟随和 Lyricon 词幕同步。
 - **账号与音乐库**：二维码、验证码和手机号登录，会话由 Android Keystore 加密保存。
 - **自适应 Material 3 Expressive**：手机底部导航、平板导航轨、宽屏多栏布局、动态取色、预测性返回和硬件加速模糊。
-- **动态取色引擎**：在「个性化 → 取色引擎」选择 Material 3（2021）或 M3 Expressive（2025）。壁纸与自定义种子色都使用对应的 Material Color Utilities 调色规则，两套引擎分别保存取色风格，默认使用标准平衡（Tonal Spot）。
+- **动态取色引擎**：在「个性化 → 取色引擎」选择 Material 3（2021）或 M3 Expressive（2025）。壁纸与自定义种子色都使用对应的 Material Color Utilities 调色规则，两套引擎分别保存取色风格，默认使用标准（Tonal Spot）。
 - **自包含 LocalAPI**：应用内置 Node.js Mobile 运行时，通过类型化 Kotlin API 调用本地服务，无需单独部署后端。
 
 ## 架构
@@ -85,6 +88,7 @@ Node.js LocalAPI (local-api-node/)
 | 目录 | 职责 |
 | --- | --- |
 | `app/` | Android 客户端、导航、播放、歌词、账号与自适应 UI。 |
+| `desktop/` | Windows x64 客户端、JavaFX 播放、LocalAPI 子进程管理和免安装打包。 |
 | `local-api/` | KMP 类型化客户端、数据模型、操作封装与歌词解析。 |
 | `local-api-android/` | 内嵌 Node 运行时的 Android 生命周期、JNI、鉴权与健康检查。 |
 | `local-api-node/` | 独立 npm 工程，负责白名单端点、Provider 适配和 Android 资源 bundle。 |

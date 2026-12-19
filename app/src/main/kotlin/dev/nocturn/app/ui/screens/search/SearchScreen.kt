@@ -161,7 +161,6 @@ fun SearchScreen(
     onTabChange: (SearchTab) -> Unit = {},
     onLoadMore: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
-    onLikeClick: (Song) -> Unit = {},
     onSongMore: (Song) -> Unit = {},
     onPlaylistClick: (Long) -> Unit = {},
     onAlbumClick: (Long) -> Unit = {},
@@ -479,7 +478,6 @@ fun SearchScreen(
                                     onLoadMore = onLoadMore,
                                     onRetry = onRetry,
                                     onSongClick = onSongClick,
-                                    onLikeClick = onLikeClick,
                                     onSongMore = onSongMore,
                                     onPlaylistClick = onPlaylistClick,
                                     onAlbumClick = onAlbumClick,
@@ -539,7 +537,7 @@ private fun SearchFloatingExploreContent(
                 )
                 Spacer(Modifier.width(14.dp))
                 Text(
-                    text = "搜索 \"$trimmedQuery\"",
+                    text = "搜索「$trimmedQuery」",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -689,7 +687,7 @@ private fun SearchInputField(
 ) {
     val placeholderText = defaultKeyword?.display?.takeIf { it.isNotBlank() }
         ?: defaultKeyword?.keyword?.takeIf { it.isNotBlank() }
-        ?: "搜索歌曲、歌手、歌单"
+        ?: "搜索歌曲、歌手、歌单或专辑"
     SearchBarDefaults.InputField(
         textFieldState = textFieldState,
         searchBarState = searchBarState,
@@ -945,7 +943,6 @@ private fun SearchResultsContent(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onSongClick: (Song, List<Song>) -> Unit,
-    onLikeClick: (Song) -> Unit,
     onSongMore: (Song) -> Unit,
     onPlaylistClick: (Long) -> Unit,
     onAlbumClick: (Long) -> Unit,
@@ -969,7 +966,7 @@ private fun SearchResultsContent(
                 )
                 state.resultCount(state.tab) == 0 -> EmptyState(
                     title = "没有找到相关内容",
-                    message = "换个关键词试试，或检查网络连接",
+                    message = "换个关键词试试",
                     actionLabel = "重新搜索",
                     onAction = onBack,
                     modifier = Modifier.testTag("search-empty"),
@@ -978,7 +975,6 @@ private fun SearchResultsContent(
                     SearchTab.Songs -> SearchSongsTab(
                         state = state,
                         onSongClick = onSongClick,
-                        onLikeClick = onLikeClick,
                         onSongMore = onSongMore,
                         onLoadMore = onLoadMore,
                     )
@@ -1044,7 +1040,6 @@ private fun searchTabTag(tab: SearchTab): String = when (tab) {
 private fun SearchSongsTab(
     state: SearchUiState,
     onSongClick: (Song, List<Song>) -> Unit,
-    onLikeClick: (Song) -> Unit,
     onSongMore: (Song) -> Unit,
     onLoadMore: () -> Unit,
 ) {
@@ -1061,9 +1056,7 @@ private fun SearchSongsTab(
             songs = state.songs,
             keyPrefix = "search-result",
             nowPlayingSongId = state.nowPlayingSongId,
-            likedSongIds = state.likedSongIds,
             onSongClick = onSongClick,
-            onLikeClick = onLikeClick,
             onSongMore = onSongMore,
             columns = columns,
             itemTag = { _, _ -> "search-result-song" },

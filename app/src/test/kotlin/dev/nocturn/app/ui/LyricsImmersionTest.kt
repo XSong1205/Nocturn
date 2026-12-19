@@ -106,6 +106,66 @@ class LyricsImmersionTest {
     }
 
     @Test
+    fun directThumbnailTapGrowsInsideFinalCoverBoundsWithoutOvershoot() {
+        setLyrics()
+        hideControls()
+        val small = compose.onNodeWithTag("player-cover-thumbnail").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("player-cover-thumbnail").performClick()
+        compose.waitForIdle()
+        val frames = buildList {
+            repeat(80) {
+                compose.mainClock.advanceTimeBy(16)
+                add(compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot)
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        val settled = compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot
+
+        val safeLeft = minOf(small.left, settled.left)
+        val safeTop = minOf(small.top, settled.top)
+        val safeRight = maxOf(small.right, settled.right)
+        val safeBottom = maxOf(small.bottom, settled.bottom)
+        frames.forEachIndexed { index, bounds ->
+            assertTrue(
+                "frame $index escaped the shared-element envelope: $bounds, small=$small, settled=$settled",
+                bounds.left >= safeLeft - 1f && bounds.top >= safeTop - 1f &&
+                    bounds.right <= safeRight + 1f && bounds.bottom <= safeBottom + 1f,
+            )
+        }
+        assertTrue("cover expands from thumbnail size", settled.width > small.width)
+        assertTrue("cover settles at the anchored playback position", settled.top > small.top)
+    }
+
+    @Test
+    @Config(qualifiers = "w680dp-h340dp-land")
+    fun directThumbnailTapInLandscapeAlsoStaysInsideTheCoverEnvelope() {
+        setLyrics()
+        hideControls()
+        val small = compose.onNodeWithTag("player-cover-thumbnail").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("player-cover-thumbnail").performClick()
+        compose.waitForIdle()
+        val frames = buildList {
+            repeat(80) {
+                compose.mainClock.advanceTimeBy(16)
+                add(compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot)
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        val settled = compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot
+        frames.forEachIndexed { index, bounds ->
+            assertTrue(
+                "landscape frame $index escaped the shared-element envelope: $bounds, settled=$settled",
+                bounds.left >= minOf(small.left, settled.left) - 1f &&
+                    bounds.top >= minOf(small.top, settled.top) - 1f &&
+                    bounds.right <= maxOf(small.right, settled.right) + 1f &&
+                    bounds.bottom <= maxOf(small.bottom, settled.bottom) + 1f,
+            )
+        }
+        assertTrue("landscape cover expands from thumbnail size", settled.width > small.width)
+        compose.onNodeWithTag("player-dock").assertIsDisplayed()
+    }
+
+    @Test
     fun headerBlankDoesNotRevealAndThumbnailReturnsToCover() {
         setLyrics()
         hideControls()

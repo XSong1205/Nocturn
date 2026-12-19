@@ -85,7 +85,7 @@ class DownloadsScreenTest {
         compose.onNodeWithTag("downloads-screen").assertExists()
         compose.onNodeWithTag("downloads-empty").assertExists()
         compose.onNodeWithText("还没有下载的歌曲").assertExists()
-        compose.onNodeWithText("在歌曲「更多」中选择下载，即可离线播放。").assertExists()
+        compose.onNodeWithText("在歌曲菜单中选择「下载」即可离线收听").assertExists()
         compose.onNodeWithText("我的下载").assertExists()
         compose.onNodeWithTag("downloads-play-all").assertDoesNotExist()
 
@@ -114,7 +114,7 @@ class DownloadsScreenTest {
         compose.waitForIdle()
 
         // Header summary: one completed track at the given on-disk size.
-        compose.onNodeWithText("1 首歌曲 · 共 8.0 MB").assertExists()
+        compose.onNodeWithText("1 首歌曲，共 8.0 MB").assertExists()
         compose.onNodeWithTag("downloads-play-all").assertExists()
 
         // Row content: title, quality chip and duration from the custom trailing slot.

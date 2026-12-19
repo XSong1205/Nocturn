@@ -143,15 +143,6 @@ internal fun LoginSheetContent(
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Text(
-                    text = when (state.mode) {
-                        LoginMode.Qr -> "使用网易云音乐 App 扫描二维码"
-                        LoginMode.Code -> "使用短信验证码登录"
-                        LoginMode.Password -> "使用手机号和密码登录"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             IconButton(
                 onClick = {
@@ -185,7 +176,9 @@ internal fun LoginSheetContent(
         if (state.mode == LoginMode.Qr) {
             QrCodePanel(state = state, onRefresh = onRefresh)
             Spacer(Modifier.height(18.dp))
-            LoginStatus(state = state)
+            if (state.state != QrLoginState.Expired && state.state != QrLoginState.Rejected) {
+                LoginStatus(state = state)
+            }
         } else {
             Row(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -298,7 +291,7 @@ internal fun LoginSheetContent(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "密码只用于本次登录，登录后仅在本机加密保存会话",
+            text = "密码仅用于本次登录，不会保存在本机",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -442,9 +435,11 @@ private fun LoginStatus(
     val (title, description) = when (state.state) {
         QrLoginState.WaitingForScan -> "等待扫码" to "打开网易云音乐 App，扫描上方二维码"
         QrLoginState.WaitingForConfirmation -> "扫码成功" to "请在手机上确认登录"
-        QrLoginState.Authorized -> "登录成功" to (
-            state.authorizedProfile?.let { "欢迎回来，${it.nickname}" } ?: "正在同步你的音乐库"
-            )
+        QrLoginState.Authorized -> {
+            val profile = state.authorizedProfile
+            if (profile != null) "欢迎回来，${profile.nickname}" to "正在同步音乐库"
+            else "登录成功" to "正在同步音乐库"
+        }
         QrLoginState.Expired -> "二维码已过期" to "刷新二维码后重新扫码"
         QrLoginState.Rejected -> "已取消登录" to "如需继续，请重新扫码"
     }

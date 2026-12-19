@@ -1,7 +1,9 @@
 package dev.nocturn.app.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -26,6 +28,7 @@ import dev.nocturn.app.ui.screens.playlist.PlaylistScreen
 import dev.nocturn.app.ui.state.HomeUiState
 import dev.nocturn.app.ui.state.PlaylistUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
+import dev.nocturn.app.ui.util.formatDuration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -80,11 +83,23 @@ class DiscoverScreensTest {
     }
 
     @Test
-    fun homeFreeListenButtonShowsForNonVip() {
+    fun homeFreeListenButtonIsHiddenByDefaultEvenForNonVip() {
+        setScreen {
+            HomeScreen(
+                state = PreviewData.homeState.copy(isVip = false, freeListenEntryUnlocked = false),
+            )
+        }
+        compose.onNodeWithTag("home-greeting").assertExists()
+        compose.onNodeWithTag("home-free-listen").assertDoesNotExist()
+        compose.onNodeWithText("免费听").assertDoesNotExist()
+    }
+
+    @Test
+    fun homeFreeListenButtonShowsAfterRevealForNonVip() {
         var clicked = false
         setScreen {
             HomeScreen(
-                state = PreviewData.homeState.copy(isVip = false),
+                state = PreviewData.homeState.copy(isVip = false, freeListenEntryUnlocked = true),
                 onFreeListenClick = { clicked = true },
             )
         }
@@ -93,12 +108,13 @@ class DiscoverScreensTest {
     }
 
     @Test
-    fun homeFreeListenButtonHidesForVip() {
+    fun homeFreeListenButtonStaysHiddenForVipEvenAfterReveal() {
         setScreen {
             HomeScreen(
-                state = PreviewData.homeState.copy(isVip = true),
+                state = PreviewData.homeState.copy(isVip = true, freeListenEntryUnlocked = true),
             )
         }
+        compose.onNodeWithTag("home-greeting").assertExists()
         compose.onNodeWithTag("home-free-listen").assertDoesNotExist()
     }
 
@@ -144,7 +160,7 @@ class DiscoverScreensTest {
         compose.onNodeWithTag("home-daily-song-0").assertDoesNotExist()
         compose.onNodeWithTag("daily-song-0").assertDoesNotExist()
         compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-song-grid"))
-        compose.onNodeWithText("根据你喜爱的歌曲推荐").assertExists()
+        compose.onNodeWithText("新歌推荐").assertExists()
     }
 
     @Test
@@ -265,7 +281,7 @@ class DiscoverScreensTest {
         }
 
         compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-song-grid"))
-        compose.onNodeWithText("根据你喜爱的歌曲推荐").assertExists()
+        compose.onNodeWithText("新歌推荐").assertExists()
         compose.onNodeWithText("热歌速递").assertDoesNotExist()
         compose.onNodeWithTag("song-tile-${recommended.first().id}").performClick()
 
@@ -288,7 +304,7 @@ class DiscoverScreensTest {
 
         compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-song-grid"))
         compose.onNodeWithText("热歌速递").assertExists()
-        compose.onNodeWithText("根据你喜爱的歌曲推荐").assertDoesNotExist()
+        compose.onNodeWithText("新歌推荐").assertDoesNotExist()
         compose.onNodeWithTag("song-tile-${hot.first().id}").performClick()
 
         compose.runOnIdle { assertEquals(hot.map { it.id }, queue.map { it.id }) }
@@ -321,21 +337,25 @@ class DiscoverScreensTest {
     }
 
     @Test
-    fun dailyPageLikeButtonInvokesCallback() {
-        var likedSong: Song? = null
+    fun dailyPageRowsExposeOnlyMoreWithoutDuration() {
+        val first = PreviewData.homeState.dailySongs.first()
+        var moreSong: Song? = null
         setScreen {
             DailySongsScreen(
                 state = PreviewData.homeState,
-                onLikeClick = { likedSong = it },
+                onSongMore = { moreSong = it },
             )
         }
 
         compose.onNodeWithTag("daily-list").performScrollToNode(hasTestTag("daily-song-0"))
-        // PreviewData 中第一首每日推荐已被收藏，爱心为实心「取消喜欢」。
-        compose.onAllNodesWithContentDescription("取消喜欢").onFirst().performClick()
+        // 行内只保留「更多」：爱心与时长都不再出现在歌曲行里。
+        compose.onAllNodesWithContentDescription("取消喜欢").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("喜欢").assertCountEquals(0)
+        compose.onAllNodesWithText(formatDuration(first.durationMs)).assertCountEquals(0)
+        compose.onNodeWithContentDescription("更多 · ${first.name}").performClick()
 
         compose.runOnIdle {
-            assertEquals(PreviewData.homeState.dailySongs.first().id, likedSong?.id)
+            assertEquals(first.id, moreSong?.id)
         }
     }
 
@@ -393,7 +413,7 @@ class DiscoverScreensTest {
             )
         }
 
-        compose.onNodeWithText("连接不上音乐服务").assertExists()
+        compose.onNodeWithText("加载失败").assertExists()
         compose.onNodeWithText("网络似乎开小差了").assertExists()
         compose.onNodeWithText("重试").performClick()
 
@@ -408,7 +428,7 @@ class DiscoverScreensTest {
 
         compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-login-prompt"))
         compose.onNodeWithTag("home-login-prompt").assertExists()
-        compose.onNodeWithText("登录网易云音乐").assertExists()
+        compose.onNodeWithText("登录后查看每日推荐").assertExists()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -446,8 +466,8 @@ class DiscoverScreensTest {
             )
         }
 
-        compose.onNodeWithTag("playlist-list").performScrollToNode(hasTestTag("playlist-play-all"))
-        compose.onNodeWithTag("playlist-play-all").performClick()
+        compose.onNodeWithTag("playlist-list").performScrollToNode(hasText("播放全部"))
+        compose.onNodeWithText("播放全部").performClick()
 
         compose.runOnIdle {
             assertEquals(PreviewData.playlistState.songs.map { it.id }, playedSongs?.map { it.id })
@@ -470,6 +490,44 @@ class DiscoverScreensTest {
         compose.runOnIdle {
             assertEquals(1, toggleCount)
         }
+    }
+
+    @Test
+    fun playlistPrimaryActionsShareOneButtonGroup() {
+        setScreen { PlaylistScreen(state = PreviewData.playlistState) }
+
+        compose.onNodeWithTag("playlist-list")
+            .performScrollToNode(hasText("心动模式"))
+        val playAll = compose.onNodeWithText("播放全部").fetchSemanticsNode().boundsInRoot
+        val subscribe = compose.onNodeWithTag("playlist-subscribe").fetchSemanticsNode().boundsInRoot
+        val heartbeat = compose.onNodeWithText("心动模式")
+            .fetchSemanticsNode().boundsInRoot
+        val group = compose.onNodeWithTag("playlist-actions").fetchSemanticsNode().boundsInRoot
+        val density = compose.density.density
+
+        assertTrue(
+            "播放全部, 收藏 and 心动模式 share one line",
+            kotlin.math.abs(playAll.center.y - heartbeat.center.y) <= 4f * density &&
+                kotlin.math.abs(subscribe.center.y - heartbeat.center.y) <= 4f * density,
+        )
+        assertEquals(
+            "心动模式 sits directly beside 播放全部 inside the group",
+            8f,
+            (heartbeat.left - playAll.right) / density,
+            1.5f,
+        )
+        assertEquals(
+            "收藏 follows the two primary actions in the same ButtonGroup",
+            8f,
+            (subscribe.left - heartbeat.right) / density,
+            1.5f,
+        )
+        assertTrue(
+            "all three actions stay inside the ButtonGroup",
+            playAll.left >= group.left && playAll.right <= group.right &&
+                subscribe.left >= group.left && subscribe.right <= group.right &&
+                heartbeat.left >= group.left && heartbeat.right <= group.right,
+        )
     }
 
     @Test
@@ -625,6 +683,28 @@ class DiscoverScreensTest {
 
         compose.runOnIdle {
             assertEquals(PreviewData.playlistState.songs.first().id, moreSong?.id)
+        }
+    }
+
+    @Test
+    fun playlistRowsKeepOnlyTheMoreActionAndHideDuration() {
+        val first = PreviewData.playlistState.songs.first()
+        var moreSong: Song? = null
+        setScreen {
+            PlaylistScreen(
+                state = PreviewData.playlistState,
+                onSongMore = { moreSong = it },
+            )
+        }
+
+        compose.onNodeWithTag("playlist-list").performScrollToNode(hasTestTag("playlist-song-0"))
+        compose.onAllNodesWithContentDescription("取消喜欢").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("喜欢").assertCountEquals(0)
+        compose.onAllNodesWithText(formatDuration(first.durationMs)).assertCountEquals(0)
+        compose.onNodeWithContentDescription("更多 · ${first.name}").assertExists().performClick()
+
+        compose.runOnIdle {
+            assertEquals(first.id, moreSong?.id)
         }
     }
 }

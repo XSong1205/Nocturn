@@ -94,10 +94,7 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
                 item(key = "hero") {
-                    SettingsHero(
-                        title = "设置",
-                        subtitle = "个性化偏好、播放选项与系统管理",
-                    )
+                    SettingsHero(title = "设置")
                 }
 
                 item(key = "preferences") {
@@ -107,7 +104,7 @@ fun SettingsScreen(
                             iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             title = "播放与音质",
-                            subtitle = "Wi-Fi ${state.wifiOrder.first().displayName()} · 移动数据 ${state.mobileOrder.first().displayName()}",
+                            subtitle = "Wi-Fi ${state.wifiOrder.first().displayName()}，移动数据 ${state.mobileOrder.first().displayName()}",
                             testTag = "settings-menu-playback",
                             onClick = onNavigatePlayback,
                         )
@@ -117,7 +114,7 @@ fun SettingsScreen(
                             iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                             iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             title = "个性化",
-                            subtitle = "${state.themeMode.displayName()} · ${state.colorSchemeKey.displayName()}",
+                            subtitle = "${state.themeMode.displayName()}，${state.colorSchemeKey.displayName()}",
                             testTag = "settings-menu-appearance",
                             onClick = onNavigateAppearance,
                         )
@@ -127,7 +124,7 @@ fun SettingsScreen(
                             iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             title = "通用与交互",
-                            subtitle = "触感${if (state.hapticsEnabled) "开启" else "关闭"} · 词幕歌词${if (state.lyriconEnabled) "开启" else "关闭"}",
+                            subtitle = "触感${if (state.hapticsEnabled) "开启" else "关闭"}，词幕歌词${if (state.lyriconEnabled) "开启" else "关闭"}",
                             testTag = "settings-menu-general",
                             onClick = onNavigateGeneral,
                         )
@@ -141,7 +138,7 @@ fun SettingsScreen(
                             iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             title = "存储与缓存",
-                            subtitle = "${state.searchHistoryCount} 条搜索历史 · ${formatFileSize(state.cacheSizeBytes)} 缓存",
+                            subtitle = "${state.searchHistoryCount} 条搜索历史，${formatFileSize(state.cacheSizeBytes)} 缓存",
                             testTag = "settings-menu-storage",
                             onClick = onNavigateStorage,
                         )
@@ -151,7 +148,7 @@ fun SettingsScreen(
                             iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             title = "运行诊断",
-                            subtitle = "内置 Node 服务状态与设备运行时信息",
+                            subtitle = "服务状态与设备信息",
                             testTag = "settings-menu-debug",
                             onClick = onNavigateDebug,
                         )
@@ -161,7 +158,7 @@ fun SettingsScreen(
                             iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             title = "关于",
-                            subtitle = "Nocturn ${state.version} · 开源与技术架构",
+                            subtitle = "版本 ${state.version}",
                             testTag = "settings-menu-about",
                             onClick = onNavigateAbout,
                         )
@@ -175,7 +172,7 @@ fun SettingsScreen(
 @Composable
 internal fun SettingsHero(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -188,12 +185,14 @@ internal fun SettingsHero(
             style = MaterialTheme.typography.headlineMediumEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (subtitle != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

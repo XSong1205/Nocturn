@@ -11,9 +11,9 @@ import androidx.media3.common.Player
  * strings are Chinese because the whole product is Chinese.
  */
 internal object PlaybackSnapshotMapping {
-    const val NOT_CONNECTED_MESSAGE = "播放服务未连接，请稍后重试。"
-    const val EMPTY_QUEUE_MESSAGE = "播放队列为空，先选一首歌吧。"
-    const val INVALID_SOURCE_MESSAGE = "暂时没有可用音源，无法播放歌曲。"
+    const val NOT_CONNECTED_MESSAGE = "播放服务还没连接好，请稍后再试。"
+    const val EMPTY_QUEUE_MESSAGE = "播放队列是空的，先选一首歌吧。"
+    const val INVALID_SOURCE_MESSAGE = "当前歌曲没有可用音源。"
     const val SKIPPED_SOURCES_MESSAGE = "部分歌曲没有可用音源，已自动跳过。"
 
     fun repeatModeToPlayer(mode: RepeatMode): Int = when (mode) {
@@ -119,7 +119,7 @@ internal object PlaybackSnapshotMapping {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
         PlaybackException.ERROR_CODE_TIMEOUT,
-        -> "网络连接不稳定，暂时无法播放，请检查网络后重试。"
+        -> "网络连接失败，请检查后重试。"
 
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
         PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
@@ -129,7 +129,7 @@ internal object PlaybackSnapshotMapping {
         PlaybackException.ERROR_CODE_PREMIUM_ACCOUNT_REQUIRED,
         PlaybackException.ERROR_CODE_NOT_AVAILABLE_IN_REGION,
         PlaybackException.ERROR_CODE_AUTHENTICATION_EXPIRED,
-        -> "暂时拿不到这首歌的音源，可能已下架或需要会员登录，请换一首。"
+        -> "这首歌暂时没有可用音源。"
 
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
@@ -138,12 +138,12 @@ internal object PlaybackSnapshotMapping {
         PlaybackException.ERROR_CODE_DECODING_FAILED,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-        -> "这首歌的音频格式暂不支持，请换一首。"
+        -> "这首歌的音频格式不受支持。"
 
         PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
         PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
-        -> "音频输出初始化失败，请检查设备音频后重试。"
+        -> "音频输出初始化失败，请检查设备音频设置。"
 
-        else -> "播放失败，请稍后重试或换一首歌。"
+        else -> "播放失败，请稍后再试或换一首歌。"
     }
 }

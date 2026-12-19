@@ -7,6 +7,7 @@ package dev.nocturn.app.ui.screens.playlist
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,14 +35,14 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,6 +80,7 @@ import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
+import dev.nocturn.app.ui.components.HeartbeatModeIcon
 import dev.nocturn.app.ui.components.LocalBottomChromePadding
 import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.ScreenError
@@ -99,10 +101,11 @@ import dev.nocturn.app.ui.util.formatCount
  * 歌单 / 排行榜详情页。
  *
  * 沉浸式头部（大封面 + 渐变环境光 + 名称 / 创建者 / 播放量 / 标签 / 可展开简介）+ 悬浮返回栏，
- * 动作区使用 Expressive SplitButton（播放全部 + 收藏切换），曲目列表触底自动分页。
+ * 动作区用一个 Expressive ButtonGroup 承载播放全部、收藏切换与心动模式，曲目列表触底自动分页。
  *
  * 右上角搜索图标打开 **本歌单内搜索**：只在当前歌单已加载的歌曲里筛选，不跳转全局搜索，
  * 退出搜索（关闭按钮 / 返回手势）后仍停留在本页，并恢复原来的滚动位置。
+ * 歌曲行保持简洁：只在行尾保留一个「更多」入口，收藏、下载等操作都在共享的更多菜单里。
  *
  * [searchBackEnabled] 由宿主在播放器等覆盖层占用返回时置为 false，避免本页抢走那次返回。
  */
@@ -113,7 +116,6 @@ fun PlaylistScreen(
     onBack: () -> Unit = {},
     onPlayAll: (List<Song>) -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
-    onLikeClick: (Song) -> Unit = {},
     onSongMore: (Song) -> Unit = {},
     onLoadMore: () -> Unit = {},
     onRetry: () -> Unit = {},
@@ -143,8 +145,8 @@ fun PlaylistScreen(
                     state.loading -> ScreenLoading(label = "正在打开歌单")
                     error != null -> ScreenError(message = error, onRetry = onRetry)
                     else -> EmptyState(
-                        title = "歌单不见了",
-                        message = "它可能已被删除，或者被设为私密。",
+                        title = "找不到这个歌单",
+                        message = "可能已下架或设为私密",
                     )
                 }
             }
@@ -159,7 +161,6 @@ fun PlaylistScreen(
         onBack = onBack,
         onPlayAll = onPlayAll,
         onSongClick = onSongClick,
-        onLikeClick = onLikeClick,
         onSongMore = onSongMore,
         onLoadMore = onLoadMore,
         onRetry = onRetry,
@@ -177,7 +178,6 @@ private fun PlaylistContent(
     onBack: () -> Unit,
     onPlayAll: (List<Song>) -> Unit,
     onSongClick: (Song, List<Song>) -> Unit,
-    onLikeClick: (Song) -> Unit,
     onSongMore: (Song) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
@@ -311,7 +311,6 @@ private fun PlaylistContent(
                 positions = songPositions,
                 topPadding = topPadding,
                 onSongClick = onSongClick,
-                onLikeClick = onLikeClick,
                 onSongMore = onSongMore,
                 onLoadMore = onLoadMore,
                 onRetry = onRetry,
@@ -350,7 +349,7 @@ private fun PlaylistContent(
                     subtitle = buildString {
                         append(detail.trackCount.coerceAtLeast(state.songs.size))
                         append(" 首")
-                        if (state.hasMore) append(" · 上滑加载更多")
+                        if (state.hasMore) append("，上滑加载更多")
                     },
                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                     compact = true,
@@ -359,8 +358,8 @@ private fun PlaylistContent(
             if (state.songs.isEmpty() && !state.loadingMore) {
                 item(key = "empty-tracks") {
                     EmptyState(
-                        title = "还没有歌曲",
-                        message = "这个歌单暂时是空的。",
+                        title = "歌单是空的",
+                        message = "这个歌单里还没有歌曲",
                         modifier = Modifier.padding(top = 24.dp),
                     )
                 }
@@ -369,9 +368,7 @@ private fun PlaylistContent(
                 songs = state.songs,
                 keyPrefix = "playlist-song",
                 nowPlayingSongId = state.nowPlayingSongId,
-                likedSongIds = state.likedSongIds,
                 onSongClick = onSongClick,
-                onLikeClick = onLikeClick,
                 onSongMore = onSongMore,
                 columns = columns,
                 itemTag = { _, index -> "playlist-song-$index" },
@@ -493,7 +490,6 @@ private fun PlaylistSearchResults(
     positions: Map<Long, Int>,
     topPadding: Dp,
     onSongClick: (Song, List<Song>) -> Unit,
-    onLikeClick: (Song) -> Unit,
     onSongMore: (Song) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
@@ -516,16 +512,9 @@ private fun PlaylistSearchResults(
             SectionHeader(
                 title = if (query.isEmpty()) "搜索这个歌单" else "搜索结果",
                 subtitle = if (query.isEmpty()) {
-                    "共 $totalCount 首 · 已加载 $loadedCount 首"
+                    "共 $totalCount 首歌曲"
                 } else {
-                    buildString {
-                        append("「")
-                        append(query)
-                        append("」· ")
-                        append(results.size)
-                        append(" 首")
-                        if (state.hasMore) append(" · 仅含已加载部分")
-                    }
+                    "「$query」找到 ${results.size} 首"
                 },
                 modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                 compact = true,
@@ -535,7 +524,7 @@ private fun PlaylistSearchResults(
             query.isEmpty() -> item(key = "search-hint") {
                 EmptyState(
                     title = "在歌单内查找",
-                    message = "输入歌名、歌手或专辑，只会在「${detail.name}」中查找歌曲。",
+                    message = "输入歌名、歌手或专辑",
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -544,11 +533,11 @@ private fun PlaylistSearchResults(
                     EmptyState(
                         title = "没有找到相关歌曲",
                         message = if (state.hasMore) {
-                            "已加载的 $loadedCount 首里没有匹配「$query」的歌曲，可以继续加载更多。"
+                            "可以加载更多歌曲后再试"
                         } else {
-                            "这个歌单里没有匹配「$query」的歌曲。"
+                            "换个关键词试试"
                         },
-                        actionLabel = if (state.hasMore && !state.loadingMore) "加载更多歌曲" else null,
+                        actionLabel = if (state.hasMore && !state.loadingMore) "加载更多" else null,
                         onAction = if (state.hasMore && !state.loadingMore) onLoadMore else null,
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -568,8 +557,6 @@ private fun PlaylistSearchResults(
                             .testTag("playlist-search-result-$index"),
                         index = (positions[song.id] ?: index) + 1,
                         isPlaying = state.nowPlayingSongId == song.id,
-                        isLiked = song.id in state.likedSongIds,
-                        onLikeClick = { onLikeClick(song) },
                         onMoreClick = { onSongMore(song) },
                     )
                 }
@@ -621,7 +608,7 @@ private fun SearchScopeFooter(
             )
         } else {
             Text(
-                text = "搜索范围：已加载 $loadedCount / $totalCount 首",
+                text = "已显示 $loadedCount 首，共 $totalCount 首",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -694,7 +681,7 @@ private fun PlaylistHero(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${detail.trackCount} 首歌曲 · ${formatCount(detail.playCount)} 次播放",
+                    text = "${detail.trackCount} 首歌曲，${formatCount(detail.playCount)} 次播放",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -743,40 +730,66 @@ private fun PlaylistActions(
             .padding(horizontal = 20.dp),
     ) {
         val haptics = rememberHaptics()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
+        // Play, subscribe and heartbeat are one ButtonGroup: they sit together at the leading
+        // edge, share the expressive press animation, and overflow into the group's menu on narrow
+        // windows or at large font scales instead of overlapping or wrapping as stray pills.
+        ButtonGroup(
+            overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("playlist-actions"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            SplitButtonLayout(
-                modifier = Modifier.weight(1f),
-                leadingButton = {
-                    SplitButtonDefaults.LeadingButton(
-                        onClick = {
-                            haptics.confirm()
-                            onPlayAll(state.songs)
-                        },
-                        modifier = Modifier.testTag("playlist-play-all"),
-                        enabled = state.songs.isNotEmpty() && !state.preparingPlayback,
-                    ) {
-                        Icon(
-                            Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (state.preparingPlayback) "正在准备队列…" else "播放全部")
-                    }
+            clickableItem(
+                onClick = {
+                    haptics.confirm()
+                    onPlayAll(state.songs)
                 },
-                trailingButton = {
-                    SplitButtonDefaults.TrailingButton(
+                label = if (state.preparingPlayback) "正在准备队列…" else "播放全部",
+                icon = {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                enabled = state.songs.isNotEmpty() && !state.preparingPlayback,
+            )
+
+            // 心动模式 is the second primary action, directly beside 播放全部, with the new
+            // exclusive sparkle-heart glyph from [HeartbeatModeIcon].
+            clickableItem(
+                onClick = {
+                    haptics.confirm()
+                    onHeartbeatMode()
+                },
+                label = "心动模式",
+                icon = {
+                    HeartbeatModeIcon(
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                enabled = state.songs.isNotEmpty(),
+            )
+
+            val toggleSubscribe = {
+                haptics.toggle(on = !detail.subscribed)
+                onSubscribeToggle()
+            }
+            val subscribeDescription = if (detail.subscribed) "已收藏歌单" else "收藏歌单"
+            customItem(
+                buttonGroupContent = {
+                    val subscribeInteraction = remember { MutableInteractionSource() }
+                    FilledTonalIconButton(
                         onClick = {
-                            haptics.toggle(on = !detail.subscribed)
-                            onSubscribeToggle()
+                            toggleSubscribe()
                         },
-                        modifier = Modifier.testTag("playlist-subscribe"),
+                        modifier = Modifier
+                            .testTag("playlist-subscribe")
+                            .animateWidth(subscribeInteraction),
                         enabled = !state.subscribing,
-                        colors = ButtonDefaults.filledTonalButtonColors(),
+                        interactionSource = subscribeInteraction,
                     ) {
                         Icon(
                             imageVector = if (detail.subscribed) {
@@ -784,31 +797,33 @@ private fun PlaylistActions(
                             } else {
                                 Icons.Rounded.FavoriteBorder
                             },
-                            contentDescription = if (detail.subscribed) "已收藏歌单" else "收藏歌单",
+                            contentDescription = subscribeDescription,
                             modifier = Modifier.size(20.dp),
                         )
                     }
                 },
-            )
-            FilledTonalButton(
-                onClick = {
-                    haptics.confirm()
-                    onHeartbeatMode()
+                menuContent = { menuState ->
+                    DropdownMenuItem(
+                        text = { Text(if (detail.subscribed) "已收藏" else "收藏") },
+                        onClick = {
+                            menuState.dismiss()
+                            toggleSubscribe()
+                        },
+                        enabled = !state.subscribing,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (detail.subscribed) {
+                                    Icons.Rounded.Favorite
+                                } else {
+                                    Icons.Rounded.FavoriteBorder
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                    )
                 },
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("playlist-heartbeat-button"),
-                shape = MaterialTheme.shapes.large,
-                enabled = state.songs.isNotEmpty(),
-            ) {
-                Icon(
-                    Icons.Rounded.Favorite,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("心动模式")
-            }
+            )
         }
         val subscribeError = state.subscribeError
         if (subscribeError != null) {
@@ -843,7 +858,7 @@ private fun LoadingMoreRow() {
 @Composable
 private fun ListEnd() {
     Text(
-        text = "— 已经到底啦 —",
+        text = "已显示全部歌曲",
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,

@@ -177,9 +177,9 @@ fun SongActionList(
             icon = if (state.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             title = if (state.liked) "取消收藏" else "收藏",
             subtitle = if (state.liked) {
-                "已收藏"
+                "从「我喜欢的音乐」移除"
             } else {
-                "收藏后可在「我喜欢的音乐」中找到"
+                "添加到「我喜欢的音乐」"
             },
             testTag = "song-action-like",
             iconContainerColor = if (state.liked) {
@@ -201,10 +201,10 @@ fun SongActionList(
             icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
             title = "添加到歌单",
             subtitle = when {
-                !state.loggedIn -> "登录后即可添加"
+                !state.loggedIn -> "登录后添加"
                 state.playlistsLoading -> "正在加载歌单"
                 state.playlistsError != null -> "加载失败，点击重试"
-                else -> "添加到你的歌单"
+                else -> "选择一个歌单"
             },
             testTag = "song-action-playlist",
             iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -227,7 +227,7 @@ fun SongActionList(
                 else -> "下载"
             },
             subtitle = when {
-                download?.isActive == true -> "${download.statusLabel} · 点击取消"
+                download?.isActive == true -> "${download.statusLabel}，点击取消"
                 download?.isPlayable == true -> downloadSubtitle(download)
                 download?.state == DownloadState.Failed -> download.statusLabel
                 else -> "下载后可离线播放"
@@ -251,7 +251,7 @@ fun SongActionList(
         SongActionRow(
             icon = Icons.Rounded.Info,
             title = "歌曲信息",
-            subtitle = "查看歌曲、歌手、专辑与下载详情",
+            subtitle = "歌手、专辑与文件信息",
             testTag = "song-action-info",
             onClick = { infoDialogOpen = true },
         )
@@ -327,7 +327,7 @@ fun SongActionList(
             title = { Text("删除本地下载") },
             text = {
                 dialogBlur.Apply()
-                Text("将删除《${song.name}》已下载的音频文件，之后需要重新下载才能离线播放。")
+                Text("删除后需要重新下载才能离线播放。")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -419,12 +419,11 @@ private fun SheetGroupDivider() {
     )
 }
 
-/** "已下载 · 音质 · 大小 · 点击删除" for a finished local copy. */
+/** Quality and file size for a finished local copy; the title already says it is downloaded. */
 private fun downloadSubtitle(entry: DownloadEntry): String = buildString {
-    append("已下载")
-    entry.quality?.let { quality -> append(" · ").append(quality.displayName()) }
-    if (entry.sizeBytes > 0L) append(" · ").append(formatFileSize(entry.sizeBytes))
-    append(" · 点击删除")
+    entry.quality?.let { quality -> append(quality.displayName()).append("，") }
+    if (entry.sizeBytes > 0L) append(formatFileSize(entry.sizeBytes)).append("，")
+    append("点击删除")
 }
 
 /** Inline feedback line shown instead of the shell snackbar, which a modal sheet would cover. */
@@ -569,9 +568,9 @@ internal fun PlaylistPickerSheet(
                 )
                 Text(
                     text = if (state.playlists.isEmpty()) {
-                        "选择要添加到的歌单"
+                        "选择一个歌单"
                     } else {
-                        "选择要添加到的歌单 · 共 ${state.playlists.size} 个"
+                        "共 ${state.playlists.size} 个歌单"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -587,11 +586,11 @@ internal fun PlaylistPickerSheet(
                     onAction = onRetry,
                 )
                 state.playlists.isEmpty() -> EmptyState(
-                    title = if (state.loggedIn) "还没有自建歌单" else "登录后即可添加到歌单",
+                    title = if (state.loggedIn) "还没有自建歌单" else "需要先登录",
                     message = if (state.loggedIn) {
-                        "在「我的音乐」中创建歌单后，就能把歌曲添加进去"
+                        "先在「我的音乐」中创建歌单"
                     } else {
-                        "登录网易云账号后，可以把这首歌添加到你的歌单"
+                        "登录后即可把歌曲添加到歌单"
                     },
                     actionLabel = if (state.loggedIn) null else "去登录",
                     onAction = if (state.loggedIn) null else onLoginRequested,
@@ -719,14 +718,14 @@ internal fun SongInfoDialog(
                 if (song.isVipOnly) {
                     InfoNotice(
                         label = "VIP 专属",
-                        message = "该歌曲可能需要会员权益才能完整播放",
+                        message = "完整播放需要 VIP 会员",
                         color = MaterialTheme.colorScheme.tertiary,
                     )
                 }
                 if (song.isUnplayable) {
                     InfoNotice(
                         label = "版权受限",
-                        message = "因版权方要求，该歌曲目前无法播放",
+                        message = "因版权限制，这首歌暂时无法播放",
                         color = MaterialTheme.colorScheme.error,
                     )
                 }

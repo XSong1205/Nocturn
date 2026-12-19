@@ -13,8 +13,15 @@ val upstreamLyricsSources by configurations.creating {
     isTransitive = false
 }
 
+val jvmLyricsSources by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
+val lyricsUiVersion = "2.0.0-rc.3"
 dependencies {
-    upstreamLyricsSources("com.mocharealm.accompanist:lyrics-ui-android:2.0.0-rc.3:sources@jar")
+    jvmLyricsSources("com.mocharealm.accompanist:lyrics-ui-jvm:$lyricsUiVersion:sources@jar")
+    upstreamLyricsSources("com.mocharealm.accompanist:lyrics-ui-android:$lyricsUiVersion:sources@jar")
 }
 
 // Apply Nocturn's caption spacing, colors and press shape to the pinned Apache-2.0 engine.
@@ -98,7 +105,16 @@ val prepareLyricsSources by tasks.registering(PrepareLyricsSources::class) {
     androidSources.set(layout.buildDirectory.dir("generated/lyrics/androidMain/kotlin"))
 }
 
+// Only take platform actuals. Both targets compile the patched common engine above.
+val prepareJvmLyrics by tasks.registering(Sync::class) {
+    from(zipTree(jvmLyricsSources.elements.map { it.single().asFile }))
+    include("jvmMain/com/mocharealm/accompanist/lyrics/ui/**/*.kt")
+    includeEmptyDirs = false
+    into(layout.buildDirectory.dir("generated/lyrics/jvm"))
+}
+
 kotlin {
+    jvm()
     android {
         namespace = "dev.nocturn.lyricsui"
         compileSdk = 37
@@ -112,6 +128,14 @@ kotlin {
                 implementation("org.jetbrains.compose.material3:material3:1.9.0")
                 implementation("com.mocharealm.accompanist:lyrics-core:0.5.0")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+            }
+        }
+        jvmMain {
+            kotlin.srcDir(prepareJvmLyrics)
+            dependencies {
+                implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
+                implementation("org.jetbrains.compose.material3:material3:1.13.0")
+                implementation("com.ibm.icu:icu4j:78.3")
             }
         }
         androidMain {

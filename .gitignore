@@ -1,6 +1,8 @@
 .gradle/
 .kotlin/
 .idea/
+.agents/
+.workbuddy/
 **/build/
 **/node_modules/
 local-api-node/dist/

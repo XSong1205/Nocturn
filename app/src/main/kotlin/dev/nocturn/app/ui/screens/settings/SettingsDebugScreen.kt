@@ -97,17 +97,11 @@ fun SettingsDebugScreen(
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
                 item(key = "hero") {
-                    SettingsHero(
-                        title = "运行诊断",
-                        subtitle = "内置 Node 服务与设备运行时信息",
-                    )
+                    SettingsHero(title = "运行诊断")
                 }
 
                 item(key = "state-header") {
-                    SettingsSection(
-                        title = "运行状态",
-                        subtitle = "进程内嵌 Node 服务当前所处阶段",
-                    ) {
+                    SettingsSection(title = "运行状态") {
                         DebugRow("状态", diagnostics.runtimeState)
                         SettingsDivider()
                         DebugRow("服务包", diagnostics.bundleVersion?.take(12) ?: "未安装")
@@ -117,10 +111,7 @@ fun SettingsDebugScreen(
                 }
 
                 item(key = "device-header") {
-                    SettingsSection(
-                        title = "设备运行时",
-                        subtitle = "决定原生库能否加载的关键参数",
-                    ) {
+                    SettingsSection(title = "设备信息") {
                         DebugRow(
                             "Android",
                             "${diagnostics.androidRelease}（API ${diagnostics.sdkInt}）",
@@ -133,14 +124,11 @@ fun SettingsDebugScreen(
                 }
 
                 item(key = "error-header") {
-                    SettingsSection(
-                        title = "最近一次启动错误",
-                        subtitle = "可能包含请求参数，仅用于反馈，请勿公开分享",
-                    ) {
+                    SettingsSection(title = "最近一次启动错误") {
                         val error = diagnostics.startupError
                         if (error == null) {
                             Text(
-                                text = "暂无启动错误记录。",
+                                text = "没有启动错误记录",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp),
@@ -195,8 +183,7 @@ fun SettingsDebugScreen(
                             }
                         }
                         Text(
-                            text = "如果内置服务无法启动，强制停止应用后重新打开可重试一次；" +
-                                "再次失败请把上面的信息反馈给开发者。",
+                            text = "服务无法启动时，可强制停止应用后重试；仍无法启动，请复制诊断信息反馈。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

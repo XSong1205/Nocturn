@@ -18,9 +18,11 @@ data class HomeUiState(
     val isVip: Boolean = false,
     val likedSongIds: Set<Long> = emptySet(),
     val nowPlayingSongId: Long? = null,
+    /** Revealed by the five-tap gesture on the About page, then kept for future launches. */
+    val freeListenEntryUnlocked: Boolean = false,
 ) {
     val showFreeListenButton: Boolean
-        get() = !isVip
+        get() = freeListenEntryUnlocked && !isVip
 
     val hasContent: Boolean
         get() = recommendedPlaylists.isNotEmpty() ||

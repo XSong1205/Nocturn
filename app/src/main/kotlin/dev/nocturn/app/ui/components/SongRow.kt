@@ -41,13 +41,18 @@ import dev.nocturn.app.ui.util.formatCount
 import dev.nocturn.app.ui.util.formatDuration
 
 /**
- * The workhorse song row: index/playing indicator, cover, title and artist, duration, like
- * action and an overflow slot. Rows are rounded and ripple-clipped to match the expressive
- * shape language.
+ * The workhorse song row: index/playing indicator, cover, title and artist, plus one overflow
+ * action at the trailing edge. Rows are rounded and ripple-clipped to match the expressive shape
+ * language.
+ *
+ * Track lists stay calm and read-only: liking, adding to a playlist, downloading and metadata all
+ * live in the shared "更多" sheet opened from [onMoreClick], so the row itself never mirrors that
+ * state or adds a second action button. Duration is opt-in for the playback queue and hidden in
+ * every track list.
  *
  * Every list surface shares one rhythm: the metrics come from [SongListDensity] rather than from a
  * per-screen "dense/roomy" switch, so a track looks identical in a playlist, the daily picks and
- * the recent history. The 48 dp like and overflow targets are untouched by the density.
+ * the recent history. The 48 dp overflow target is untouched by the density.
  */
 @Composable
 fun SongRow(
@@ -56,11 +61,9 @@ fun SongRow(
     modifier: Modifier = Modifier,
     index: Int? = null,
     isPlaying: Boolean = false,
-    isLiked: Boolean? = null,
-    onLikeClick: (() -> Unit)? = null,
     onMoreClick: (() -> Unit)? = null,
     showCover: Boolean = true,
-    showDuration: Boolean = true,
+    showDuration: Boolean = false,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val verticalPadding = SongListDensity.itemVerticalPadding
@@ -153,9 +156,6 @@ fun SongRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = SongListDensity.durationGap),
                 )
-            }
-            if (isLiked != null && onLikeClick != null) {
-                LikeButton(liked = isLiked, onToggle = onLikeClick)
             }
             if (onMoreClick != null) {
                 IconButton(

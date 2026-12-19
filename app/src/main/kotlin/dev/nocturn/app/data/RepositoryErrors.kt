@@ -30,14 +30,14 @@ internal fun Throwable.toMusicRepositoryException(): MusicRepositoryException {
         // Thrown by the shared typed helpers (for example LyricParser) for upstream business codes.
         is MusicServiceException -> businessException(businessCode, this)
         is MalformedResponseException ->
-            MusicRepositoryException(Kind.Service, "音乐服务返回了无法识别的数据，请稍后重试。", this)
+            MusicRepositoryException(Kind.Service, "音乐服务返回了异常数据，请稍后再试。", this)
         is LocalApiException -> localServiceException(this)
         is IOException ->
-            MusicRepositoryException(Kind.Offline, "网络连接不可用，请检查网络后重试。", this)
+            MusicRepositoryException(Kind.Offline, "网络连接失败，请检查后重试。", this)
         is IllegalArgumentException ->
-            MusicRepositoryException(Kind.Unknown, "请求参数有误，请稍后重试。", this)
+            MusicRepositoryException(Kind.Unknown, "请求有误，请稍后再试。", this)
         else ->
-            MusicRepositoryException(Kind.Unknown, "出现未知错误，请稍后重试。", this)
+            MusicRepositoryException(Kind.Unknown, "发生未知错误，请稍后再试。", this)
     }
 }
 
@@ -50,33 +50,33 @@ private fun businessException(
         MusicRepositoryException(Kind.Service, "登录状态已失效，请重新登录。", cause)
     // Rate limiting reported by the provider.
     -447, 405 ->
-        MusicRepositoryException(Kind.Service, "操作太频繁了，请稍后再试。", cause)
+        MusicRepositoryException(Kind.Service, "操作太频繁，请稍后再试。", cause)
     // Content removed, wrong id or no search result.
     400, 404 ->
         MusicRepositoryException(Kind.Empty, "没有找到相关内容。", cause)
     else ->
-        MusicRepositoryException(Kind.Service, "音乐服务暂时不可用，请稍后重试。", cause)
+        MusicRepositoryException(Kind.Service, "音乐服务暂时不可用，请稍后再试。", cause)
 }
 
 private fun localServiceException(error: LocalApiException): MusicRepositoryException =
     when (error.code) {
         // The loopback socket could not be reached: the embedded runtime is not ready.
         "TRANSPORT_ERROR" ->
-            MusicRepositoryException(Kind.Unavailable, "本机音乐服务连接失败，请重新打开应用后再试。", error)
+            MusicRepositoryException(Kind.Unavailable, "播放服务连接失败，请重新打开应用。", error)
         "UPSTREAM_TIMEOUT" ->
-            MusicRepositoryException(Kind.Offline, "音乐服务响应超时，请检查网络后重试。", error)
+            MusicRepositoryException(Kind.Offline, "服务响应超时，请检查网络后重试。", error)
         "UPSTREAM_ERROR", "UPSTREAM_FAILURE", "INVALID_UPSTREAM_RESPONSE" ->
             MusicRepositoryException(Kind.Offline, "无法连接音乐服务，请检查网络后重试。", error)
         "BUSY" ->
-            MusicRepositoryException(Kind.Service, "音乐服务繁忙，请稍后重试。", error)
+            MusicRepositoryException(Kind.Service, "音乐服务繁忙，请稍后再试。", error)
         "UNAUTHORIZED", "FORBIDDEN", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR" ->
-            MusicRepositoryException(Kind.Unavailable, "本机音乐服务未就绪，请重新打开应用后再试。", error)
+            MusicRepositoryException(Kind.Unavailable, "播放服务还没准备好，请重新打开应用。", error)
         "INVALID_RESPONSE" ->
-            MusicRepositoryException(Kind.Service, "音乐服务返回了无法识别的数据，请稍后重试。", error)
+            MusicRepositoryException(Kind.Service, "音乐服务返回了异常数据，请稍后再试。", error)
         "INVALID_JSON", "INVALID_BODY", "INVALID_PARAMETERS", "BODY_TOO_LARGE",
         "UNSUPPORTED_ENCODING", "UNSUPPORTED_MEDIA_TYPE", "METHOD_NOT_ALLOWED", "UNKNOWN_ENDPOINT",
         ->
-            MusicRepositoryException(Kind.Unknown, "请求参数有误，请稍后重试。", error)
+            MusicRepositoryException(Kind.Unknown, "请求有误，请稍后再试。", error)
         else ->
-            MusicRepositoryException(Kind.Service, "音乐服务暂时不可用，请稍后重试。", error)
+            MusicRepositoryException(Kind.Service, "音乐服务暂时不可用，请稍后再试。", error)
     }

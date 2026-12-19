@@ -107,7 +107,7 @@ internal fun PlayerQueueSheet(
             if (state.queue.isEmpty()) {
                 EmptyState(
                     title = "队列是空的",
-                    message = "从任意歌单开始播放，队列就会出现在这里",
+                    message = "从歌单里播放歌曲后，这里会显示播放队列",
                 )
             } else {
                 LazyColumn(

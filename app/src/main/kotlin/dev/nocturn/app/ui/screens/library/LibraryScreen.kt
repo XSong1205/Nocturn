@@ -69,6 +69,7 @@ import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
+import dev.nocturn.app.ui.components.HeartbeatModeIcon
 import dev.nocturn.app.ui.components.LikedCollectionCover
 import dev.nocturn.app.ui.components.MetricLabel
 import dev.nocturn.app.ui.components.PlaylistCard
@@ -108,7 +109,6 @@ fun LibraryScreen(
     downloadCount: Int = 0,
     onSettingsClick: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
-    onLikeClick: (Song) -> Unit = {},
     onRetry: () -> Unit = {},
     reselectFlow: kotlinx.coroutines.flow.Flow<Unit>? = null,
 ) {
@@ -170,7 +170,7 @@ fun LibraryScreen(
             if (state.loading) {
                 item(key = "loading") {
                     ScreenLoading(
-                        label = "正在加载你的音乐库",
+                        label = "正在加载音乐库",
                         modifier = Modifier.testTag("library-loading"),
                     )
                 }
@@ -300,7 +300,7 @@ fun LibraryScreen(
             onDismissRequest = { showLogoutDialog = false },
             icon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
             title = { Text("退出登录") },
-            text = { Text("退出后将清除保存在本机的加密会话。确定要退出登录吗？") },
+            text = { Text("退出后需重新登录。") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -336,7 +336,7 @@ private fun RowScope.LibraryBarTitle() {
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = "账号、收藏与播放偏好",
+            text = "账号、收藏与播放记录",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -383,7 +383,7 @@ private fun SignedOutHero(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "登录后同步你的歌单、收藏与播放记录",
+            text = "登录后同步歌单、收藏和播放记录",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -438,7 +438,7 @@ private fun ThirdPartyNotice(modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "本应用为第三方客户端，与网易云音乐官方无关联。登录信息会提交给网易云音乐；本机仅加密保存登录会话。",
+                    text = "Nocturn 与网易云音乐官方无关。登录信息会提交给网易云音乐，会话仅保存在本机。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -615,12 +615,12 @@ private fun LikedSongsEntry(
                 Spacer(Modifier.height(2.dp))
                 val subtitle = when {
                     favoritePlaylist != null -> {
-                        "${favoritePlaylist.trackCount}首 · ${favoritePlaylist.playCount}次播放"
+                        "${favoritePlaylist.trackCount} 首歌曲，${formatCount(favoritePlaylist.playCount)} 次播放"
                     }
                     likedCount != null && likedCount > 0 -> {
                         "$likedCount 首歌曲"
                     }
-                    else -> "收藏的每一首都在这里"
+                    else -> "暂无歌曲"
                 }
                 Text(
                     text = subtitle,
@@ -641,10 +641,10 @@ private fun LikedSongsEntry(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     shape = CircleShape,
                 ) {
-                    Icon(
-                        Icons.Rounded.Favorite,
+                    HeartbeatModeIcon(
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
+                        compact = true,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -700,7 +700,7 @@ private fun RecentSongsEntry(
                     text = if (recentCount > 0) {
                         "$recentCount 首歌曲"
                     } else {
-                        "听过的每一首都在这里"
+                        "暂无播放记录"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -764,9 +764,9 @@ private fun DownloadsEntry(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = if (downloadCount > 0) {
-                        "$downloadCount 首已下载 · 可离线播放"
+                        "$downloadCount 首歌曲，可离线播放"
                     } else {
-                        "下载歌曲即可离线播放"
+                        "暂无下载"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

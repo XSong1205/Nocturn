@@ -92,17 +92,12 @@ fun SettingsStorageScreen(
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
             item(key = "hero") {
-                SettingsHero(
-                    title = "存储与缓存",
-                    subtitle = "本地临时文件、封面缓存与搜索记录",
-                )
+                SettingsHero(title = "存储与缓存")
+                Spacer(Modifier.height(12.dp))
             }
 
             item(key = "search-history-header") {
-                SectionHeader(
-                    title = "搜索历史",
-                    subtitle = "搜索栏中记录的常用搜索词",
-                )
+                SectionHeader(title = "搜索历史")
                 Spacer(Modifier.height(10.dp))
             }
 
@@ -173,10 +168,7 @@ fun SettingsStorageScreen(
 
             item(key = "cache-header") {
                 Spacer(Modifier.height(24.dp))
-                SectionHeader(
-                    title = "应用缓存",
-                    subtitle = "在线加载的专辑封面、歌单图与网络缓存",
-                )
+                SectionHeader(title = "应用缓存")
                 Spacer(Modifier.height(10.dp))
             }
 
@@ -215,7 +207,7 @@ fun SettingsStorageScreen(
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "临时封面与网络缓存",
+                                text = "封面与网络缓存",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -263,13 +255,13 @@ fun SettingsStorageScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "数据隔离与安全保障",
+                                text = "登录信息与缓存分开保存",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "登录 Cookie 与密钥独立存储于系统加密安全区（Android Keystore），清理缓存仅清空临时图像与网络响应，不会导致退出登录或丢失歌单偏好。",
+                                text = "登录信息保存在系统安全存储中，清理缓存不会退出登录，也不影响歌单。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -289,7 +281,7 @@ fun SettingsStorageScreen(
             title = { Text("清除搜索历史？") },
             text = {
                 dialogBlur.Apply()
-                Text("此操作将清空本地记录的所有搜索词历史，该操作无法撤销。")
+                Text("将清除本机保存的全部搜索记录，且无法恢复。")
             },
             confirmButton = {
                 TextButton(

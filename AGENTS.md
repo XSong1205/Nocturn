@@ -17,6 +17,7 @@ Nocturn is a private, offline-first NetEase Cloud Music ecosystem providing a lo
     - `screens/`: Feature screens (Home, Library, Player, Playlist, Search, Settings).
     - `state/`: Unidirectional UI state contracts and store holders.
   - `src/test`: Robolectric + Compose UI tests and host-rendered deterministic screenshots in `app/build/screenshots/`.
+- `desktop/`: Windows x64 desktop preview (`dev.nocturn.desktop`): Compose Desktop UI, JavaFX Media playback, LocalAPI child-process runtime and self-contained portable packaging. Uses the shared `NowPlayingLayout`, `PlayerControls` and `LyricsView` sources with JVM platform adapters; see `desktop/README.md`.
 - `local-api/`: Kotlin Multiplatform (KMP) client.
   - `src/commonMain`: HTTP client, endpoints, operations, data models, and lyrics parsers.
   - `src/androidMain`: Android platform factory.
@@ -156,10 +157,10 @@ Layouts must design for the **available window width** and **platform form facto
 - **Lists vs Cards**:
   - Ordinary items (e.g. tracks in playlist or search results) must use flat `SongRow` items with dividers/padding.
   - Do NOT wrap every list item inside an elevated `Card`. Cards (`PlaylistCard`, `HeroCard`) are reserved for structured grouping, albums, playlists, and featured daily banners.
-- **Song List Density (`SongListDensity` in `ui/components/SongList.kt`)**:
+- **Song List Density (`SongListDensity` in `ui/components/SongListDensity.kt`)**:
   - One rhythm for every full-width track list: playlist, album, artist hot songs, daily picks, recent history, liked songs, downloads and search results. `SongRow` reads its metrics from this object — never re-introduce a per-screen "dense/roomy" flag or inline row dp literals.
   - Row: `46 dp` cover, `6 dp` vertical padding (`58 dp` row), `12 dp` inner horizontal padding plus the `8 dp` list inset, so every index lines up on the same `20 dp` gutter as heroes and `SectionHeader`.
-  - Leading order: `26 dp` index gutter → `7 dp` gap → cover → `11 dp` gap → text; `2 dp` between title and artist line; `8 dp` on each side of the duration.
+  - Leading order: `26 dp` index gutter → `7 dp` gap → cover → `11 dp` gap → text; `2 dp` between title and artist line. The trailing edge carries a single `48 dp` "更多" target. Playlist track lists never render a song duration or an inline like toggle: liking, adding to a playlist, downloading and metadata all live in the shared 更多 sheet (`SongActionsSheet`). `showDuration` is opt-in for the playback queue only, and the downloads page keeps its own management trailing.
   - Columns: `songListColumns()` is width-driven — one row per line until the list offers `SongListDensity.minColumnWidth` (360 dp) per column (`≥ 744 dp` of list width after the navigation rail), then two, with an `8 dp` gutter between paired rows. A narrow or split window therefore never squeezes two columns in, even if its window class says Expanded. Lists emit rows through `LazyListScope.songListItems` so the rhythm, tags and keys cannot drift per screen.
 - **Sheets & Feedback**:
   - `PlayerSheetDrag`: Modal draggable sheet for full-screen music player.

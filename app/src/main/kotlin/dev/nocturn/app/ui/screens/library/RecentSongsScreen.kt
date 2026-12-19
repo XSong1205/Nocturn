@@ -59,7 +59,6 @@ fun RecentSongsScreen(
     onBack: () -> Unit = {},
     onPlayAll: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
-    onLikeClick: (Song) -> Unit = {},
     onSongMore: (Song) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
@@ -105,9 +104,7 @@ fun RecentSongsScreen(
                     songs = state.recentSongs,
                     keyPrefix = "recent-song",
                     nowPlayingSongId = state.nowPlayingSongId,
-                    likedSongIds = state.likedSongIds,
                     onSongClick = { song, songs -> if (interactive) onSongClick(song, songs) },
-                    onLikeClick = onLikeClick,
                     onSongMore = onSongMore,
                     columns = columns,
                     itemTag = { song, _ -> "recent-song-row-${song.id}" },

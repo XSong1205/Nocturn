@@ -3,17 +3,16 @@
 package dev.nocturn.app.ui.screens.player
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,16 +27,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.Lyrics
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,42 +45,31 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.ui.components.rememberHaptics
-import dev.nocturn.app.ui.state.PlaybackMode
 import dev.nocturn.app.ui.theme.NocturnText
 import dev.nocturn.app.ui.util.formatDuration
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 
 internal const val SecondaryControlContainerAlpha = 0.10f
 
@@ -99,14 +82,12 @@ internal fun PlayerControls(
     buffering: Boolean,
     seeking: Boolean,
     compact: Boolean,
-    playbackMode: PlaybackMode,
-    heartbeatLoading: Boolean,
+    modeButton: @Composable () -> Unit,
     onSeekPreview: (Float) -> Unit,
     onSeekCommit: () -> Unit,
     onPrevious: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
-    onCyclePlaybackMode: () -> Unit,
     onOpenQueue: () -> Unit,
     lyricsVisible: Boolean = false,
     onLyricsVisibleChange: ((Boolean) -> Unit)? = null,
@@ -147,7 +128,7 @@ internal fun PlayerControls(
                     Arrangement.spacedBy(if (compactTransport) 12.dp else 16.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (inlineActions) PlayerModeButton(playbackMode, heartbeatLoading, onCyclePlaybackMode)
+                if (inlineActions) modeButton()
                 PlayerSkipButton(
                     icon = Icons.Rounded.SkipPrevious,
                     description = "上一首",
@@ -184,7 +165,7 @@ internal fun PlayerControls(
                     if (onLyricsVisibleChange != null) {
                         PlayerLyricsAction(lyricsVisible, onLyricsVisibleChange)
                     }
-                    PlayerModeButton(playbackMode, heartbeatLoading, onCyclePlaybackMode)
+                    modeButton()
                     queueButton()
                 }
             }
@@ -214,22 +195,35 @@ private fun PlayerLyricsAction(checked: Boolean, onCheckedChange: (Boolean) -> U
 @Composable
 private fun PlayerPrimaryButton(playing: Boolean, compact: Boolean, onClick: () -> Unit) {
     val haptics = rememberHaptics()
+    val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
     val height = if (compact) 56.dp else 72.dp
+    val width = if (compact) 56.dp else 88.dp
+    // One spring owns the container shape. Letting Material's icon-button shape animator also
+    // re-key on every changing corner value made press and play/pause spring fight each other.
     val corner by animateDpAsState(
         targetValue = if (playing) height / 3 else height / 2,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "play-pause-corner",
     )
+    val shape = RoundedCornerShape(corner)
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    FilledIconButton(
-        onClick = { haptics.confirm(); onClick() },
-        modifier = Modifier.size(if (compact) 56.dp else 88.dp, height).testTag("player-toggle-play")
+    Box(
+        modifier = Modifier
+            .size(width, height)
+            .testTag("player-toggle-play")
+            .clip(shape)
+            .background(colors.primary, shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClickLabel = if (playing) "暂停" else "播放",
+                onClick = { haptics.confirm(); onClick() },
+            )
             .semantics { contentDescription = if (playing) "暂停" else "播放" },
-        shapes = IconButtonDefaults.shapes(
-            shape = RoundedCornerShape(corner),
-            pressedShape = MaterialTheme.shapes.medium,
-        ),
+        contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
             targetState = playing,
@@ -241,6 +235,7 @@ private fun PlayerPrimaryButton(playing: Boolean, compact: Boolean, onClick: () 
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = null,
+                tint = colors.onPrimary,
                 modifier = Modifier.size(if (compact) 28.dp else 36.dp),
             )
         }
@@ -270,106 +265,6 @@ private fun PlayerSkipButton(
             ),
         ) {
             Icon(icon, contentDescription = description, modifier = Modifier.size(28.dp))
-        }
-    }
-}
-
-@Composable
-private fun PlayerModeButton(mode: PlaybackMode, heartbeatLoading: Boolean, onClick: () -> Unit) {
-    val haptics = rememberHaptics()
-    val label = when (mode) {
-        PlaybackMode.Sequence -> "顺序播放"
-        PlaybackMode.Heartbeat -> if (heartbeatLoading) "心动模式开启中" else "心动模式"
-        PlaybackMode.Shuffle -> "随机播放"
-        PlaybackMode.SingleCycle -> "单曲循环"
-    }
-    val accessibility = LocalAccessibilityManager.current
-    var previousMode by remember { mutableStateOf(mode) }
-    var showFeedback by remember { mutableStateOf(false) }
-    LaunchedEffect(mode, heartbeatLoading) {
-        if (mode != previousMode || (mode == PlaybackMode.Heartbeat && heartbeatLoading)) {
-            previousMode = mode
-            showFeedback = true
-            if (!heartbeatLoading) {
-                delay(accessibility?.calculateRecommendedTimeoutMillis(1_500L, containsText = true) ?: 1_500L)
-                showFeedback = false
-            }
-        } else if (showFeedback) {
-            delay(accessibility?.calculateRecommendedTimeoutMillis(1_500L, containsText = true) ?: 1_500L)
-            showFeedback = false
-        }
-    }
-
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val offset = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
-    val origin = TransformOrigin(pivotFractionX = 0.5f, pivotFractionY = 1f)
-    Layout(
-        content = {
-            IconButton(
-                onClick = { haptics.step(); onClick() },
-                modifier = Modifier.size(48.dp).testTag("player-mode").semantics {
-                    contentDescription = "播放顺序"
-                    stateDescription = label
-                },
-            ) {
-                AnimatedContent(
-                    targetState = mode,
-                    transitionSpec = {
-                        (scaleIn(spatial, initialScale = 0.75f) + fadeIn(effects)) togetherWith
-                            (scaleOut(spatial, targetScale = 0.75f) + fadeOut(effects))
-                    },
-                    label = "playback-mode-icon",
-                ) { shown ->
-                    val icon = when (shown) {
-                        PlaybackMode.Sequence -> Icons.Rounded.Repeat
-                        PlaybackMode.Heartbeat -> Icons.Rounded.Favorite
-                        PlaybackMode.Shuffle -> Icons.Rounded.Shuffle
-                        PlaybackMode.SingleCycle -> Icons.Rounded.RepeatOne
-                    }
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        tint = if (shown == PlaybackMode.Sequence) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                    )
-                }
-            }
-            AnimatedVisibility(
-                visible = showFeedback,
-                enter = slideInVertically(offset) { it / 3 } +
-                    scaleIn(spatial, initialScale = 0.84f, transformOrigin = origin) + fadeIn(effects),
-                exit = slideOutVertically(offset) { it / 5 } +
-                    scaleOut(spatial, targetScale = 0.92f, transformOrigin = origin) + fadeOut(effects),
-                label = "playback-mode-feedback",
-            ) {
-                val shape = MaterialTheme.shapes.extraSmall
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .shadow(2.dp, shape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, shape)
-                        .testTag("player-mode-feedback")
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-            }
-        },
-    ) { measurables, constraints ->
-        val button = measurables[0].measure(constraints)
-        val feedback = measurables.getOrNull(1)?.measure(Constraints())
-        layout(button.width, button.height) {
-            button.place(0, 0)
-            if (feedback != null) {
-                // Anchor the label over the icon without changing the row height.
-                val start = ((button.width - feedback.width) / 2).coerceAtLeast(-16.dp.roundToPx())
-                feedback.placeRelative(start, 10.dp.roundToPx() - feedback.height)
-            }
         }
     }
 }

@@ -107,7 +107,6 @@ import dev.nocturn.app.ui.screens.library.LoginSheet
 import dev.nocturn.app.ui.screens.player.MiniPlayer
 import dev.nocturn.app.ui.screens.player.PlayerMoreSheet
 import dev.nocturn.app.ui.screens.player.PlayerScreen
-import dev.nocturn.app.ui.components.rememberPlayerArtworkSeed
 import dev.nocturn.app.ui.screens.player.PlayerSheetDrag
 import dev.nocturn.app.ui.screens.player.PlayerQueueSheet
 import dev.nocturn.app.ui.screens.playlist.AlbumScreen
@@ -174,8 +173,6 @@ fun NocturnApp(model: NocturnViewModel) {
         colorEngine = library.colorEngine,
         dynamicVariant = library.dynamicVariant,
     ) {
-        val artworkSong by remember(playerState) { derivedStateOf { playerState.value.song } }
-        val artworkSeed = rememberPlayerArtworkSeed(artworkSong)
         // Routed pages are recorded once into a layer; the floating chrome blurs that capture.
         val pageBackdrop = if (blurAvailable) rememberLayerBackdrop() else null
         // The global tactile switch: every `rememberHaptics()` below this point reads it, so the
@@ -373,7 +370,6 @@ fun NocturnApp(model: NocturnViewModel) {
                             onOpenMore = model::openPlayerMore,
                             onSongMore = model::openSongActions,
                             sheetDrag = playerSheet,
-                            artworkSeed = artworkSeed.value,
                             artworkColorEngine = library.colorEngine,
                             artworkDynamicVariant = library.dynamicVariant,
                         )
@@ -629,7 +625,6 @@ private fun SearchRoute(model: NocturnViewModel) {
         onSongClick = { song, songs ->
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
-        onLikeClick = model::toggleLike,
         onSongMore = model::openSongActions,
         onPlaylistClick = rememberResumedNavigation(model::openPlaylist),
         onAlbumClick = rememberResumedNavigation(model::openAlbum),
@@ -756,6 +751,7 @@ private fun SettingsAboutRoute(model: NocturnViewModel) {
     SettingsAboutScreen(
         state = settingsState,
         onBack = { model.back() },
+        onLogoTap = model::onAboutLogoTap,
     )
 }
 
@@ -775,7 +771,6 @@ private fun PlaylistRoute(id: Long, model: NocturnViewModel) {
         onBack = { model.back() },
         onPlayAll = { model.playPlaylist(id) },
         onSongClick = { song, _ -> model.playPlaylist(id, song.id) },
-        onLikeClick = model::toggleLike,
         onSongMore = model::openSongActions,
         onLoadMore = { model.loadMorePlaylist(id) },
         onRetry = { model.loadPlaylist(id) },
@@ -809,7 +804,6 @@ private fun AlbumRoute(id: Long, model: NocturnViewModel) {
         onSongClick = { song, songs ->
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
-        onLikeClick = model::toggleLike,
         onSongMore = model::openSongActions,
         onArtistClick = rememberResumedNavigation(model::openArtist),
     )
@@ -825,7 +819,6 @@ private fun ArtistRoute(id: Long, model: NocturnViewModel) {
         onSongClick = { song, songs ->
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
-        onLikeClick = model::toggleLike,
         onSongMore = model::openSongActions,
         onAlbumClick = rememberResumedNavigation(model::openAlbum),
         onPlayAll = model::playAll,
@@ -842,7 +835,6 @@ private fun RecentSongsRoute(model: NocturnViewModel) {
         onSongClick = { song, songs ->
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
-        onLikeClick = model::toggleLike,
         onSongMore = model::openSongActions,
     )
 }
@@ -857,7 +849,6 @@ private fun LikedSongsRoute(model: NocturnViewModel) {
         onSongClick = { song, songs ->
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
-        onLikeClick = model::toggleLike,
         onSongMore = model::openSongActions,
     )
 }
@@ -872,7 +863,6 @@ private fun DailySongsRoute(model: NocturnViewModel) {
         onSongClick = { song, songs ->
             model.playSongs(songs, songs.indexOf(song).coerceAtLeast(0))
         },
-        onLikeClick = model::toggleLike,
         onSongMore = model::openSongActions,
     )
 }

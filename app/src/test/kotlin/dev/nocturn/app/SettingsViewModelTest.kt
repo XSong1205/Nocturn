@@ -1,5 +1,7 @@
 package dev.nocturn.app
 
+import android.content.Context
+import android.os.Looper
 import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.AudioStream
 import dev.nocturn.app.data.rankedStreams
@@ -10,6 +12,7 @@ import dev.nocturn.app.data.model.AccountStats
 import dev.nocturn.app.data.model.AlbumDetail
 import dev.nocturn.app.data.model.ArtistDetail
 import dev.nocturn.app.data.model.DefaultSearchKeyword
+import dev.nocturn.app.data.model.FreeListenRights
 import dev.nocturn.app.data.model.HomeFeed
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.PlaylistDetail
@@ -59,6 +62,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -937,6 +941,80 @@ class SettingsViewModelTest {
         assertEquals(listOf(Screen.Downloads), model.navigation.value.stack)
         model.back()
         assertEquals(emptyList<Screen>(), model.navigation.value.stack)
+    }
+
+    private fun freshApp(): NocturnApplication {
+        val app = RuntimeEnvironment.getApplication() as NocturnApplication
+        app.getSharedPreferences("nocturn-settings", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+        return app
+    }
+
+    @Test
+    fun fifthAboutLogoTapRevealsFreeListenEntryAndOpensDialogOnceThenPersists() {
+        val app = freshApp()
+        var rightsLookups = 0
+        val repository = object : FakeMusicRepository() {
+            override suspend fun getFreeListenRights(): FreeListenRights {
+                rightsLookups += 1
+                return FreeListenRights()
+            }
+        }
+        val model = createViewModel(repository)
+        val homeEntryHiddenByDefault = !model.home.value.showFreeListenButton
+
+        model.openSettings()
+        model.openSettingsAbout()
+        assertEquals(listOf(Screen.Settings, Screen.SettingsAbout), model.navigation.value.stack)
+        repeat(4) { model.onAboutLogoTap() }
+        val stillHiddenAfterFourTaps = !model.home.value.showFreeListenButton
+        val dialogStayedClosedBeforeUnlock = !model.showFreeListenDialog.value
+
+        model.onAboutLogoTap()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue("The free-listen entry must start hidden", homeEntryHiddenByDefault)
+        assertTrue("Four taps must not reveal the entry", stillHiddenAfterFourTaps)
+        assertTrue("Four taps must not open the dialog", dialogStayedClosedBeforeUnlock)
+        assertTrue("The fifth tap must reveal the home entry", model.home.value.showFreeListenButton)
+        assertTrue("The fifth tap must open the free-listen dialog immediately", model.showFreeListenDialog.value)
+        assertTrue("The reveal must be persisted", SettingsStore(app).freeListenEntryUnlocked)
+        assertEquals(1, rightsLookups)
+
+        // Dismissing is final for this gesture: more taps neither reopen the dialog nor re-query.
+        model.closeFreeListenDialog()
+        repeat(6) { model.onAboutLogoTap() }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(model.showFreeListenDialog.value)
+        assertTrue(model.home.value.showFreeListenButton)
+        assertEquals(1, rightsLookups)
+
+        // A new process-wide ViewModel restores the revealed entry, without reopening the dialog.
+        val relaunched = createViewModel(repository)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(relaunched.home.value.showFreeListenButton)
+        assertFalse(relaunched.showFreeListenDialog.value)
+        assertEquals(1, rightsLookups)
+    }
+
+    @Test
+    fun aboutLogoTapStreakRestartsAtFiveAfterLeavingAbout() {
+        freshApp()
+        val model = createViewModel()
+
+        model.openSettingsAbout()
+        repeat(4) { model.onAboutLogoTap() }
+        model.back()
+        model.openSettingsAbout()
+        model.onAboutLogoTap()
+        assertFalse("A new visit to About must not inherit the previous tap count", model.home.value.showFreeListenButton)
+        assertFalse(model.showFreeListenDialog.value)
+
+        repeat(4) { model.onAboutLogoTap() }
+        assertTrue("The fifth tap on the new visit completes the reveal", model.home.value.showFreeListenButton)
+        assertTrue(model.showFreeListenDialog.value)
     }
 
     private fun streamingRepository(): MusicRepository = object : FakeMusicRepository() {

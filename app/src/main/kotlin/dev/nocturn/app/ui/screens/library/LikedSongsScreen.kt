@@ -57,9 +57,10 @@ import dev.nocturn.app.ui.theme.NocturnTheme
  * Full-screen list of the account's liked songs.
  *
  * The list scrolls under a frosted bar; the hero (collection cover, title, count, play all)
- * scrolls away and its title then appears in the bar. Rows are the shared [SongRow] so playing
- * state and like toggles look identical everywhere. Loading, error and empty states are handled
- * explicitly because this route is often opened right after login.
+ * scrolls away and its title then appears in the bar. Rows are the shared [SongRow], so playing
+ * state and the single 更多 action look identical everywhere; liking lives in that more sheet.
+ * Loading, error and empty states are handled explicitly because this route is often opened right
+ * after login.
  */
 @Composable
 fun LikedSongsScreen(
@@ -68,7 +69,6 @@ fun LikedSongsScreen(
     onBack: () -> Unit = {},
     onPlayAll: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
-    onLikeClick: (Song) -> Unit = {},
     onSongMore: (Song) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
@@ -106,7 +106,7 @@ fun LikedSongsScreen(
                 LikedHero(count = 0, onPlayAll = null)
                 EmptyState(
                     title = "还没有喜欢的歌曲",
-                    message = "在播放页点击爱心，把喜欢的歌收进这里",
+                    message = "在播放页点击爱心即可收藏",
                     modifier = Modifier.testTag("liked-empty"),
                 )
             }
@@ -128,9 +128,7 @@ fun LikedSongsScreen(
                     songs = state.songs,
                     keyPrefix = "liked-song",
                     nowPlayingSongId = state.nowPlayingSongId,
-                    likedSongIds = state.likedSongIds,
                     onSongClick = { song, songs -> if (interactive) onSongClick(song, songs) },
-                    onLikeClick = onLikeClick,
                     onSongMore = onSongMore,
                     columns = columns,
                     itemTag = { song, _ -> "liked-song-row-${song.id}" },

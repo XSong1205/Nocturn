@@ -82,17 +82,12 @@ fun SettingsGeneralScreen(
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
             item(key = "hero") {
-                SettingsHero(
-                    title = "通用与交互",
-                    subtitle = "触感反馈、手势习惯与交互细节",
-                )
+                SettingsHero(title = "通用与交互")
+                Spacer(Modifier.height(12.dp))
             }
 
             item(key = "haptics-header") {
-                SectionHeader(
-                    title = "触觉反馈",
-                    subtitle = "操作与状态变化时的细腻微振动",
-                )
+                SectionHeader(title = "触感")
                 Spacer(Modifier.height(10.dp))
             }
 
@@ -136,7 +131,7 @@ fun SettingsGeneralScreen(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "按键点击、分段切换、喜欢与手势阈值的物理微脉冲",
+                                text = "点击按钮或切换选项时给出轻微振动",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -156,10 +151,7 @@ fun SettingsGeneralScreen(
 
             item(key = "lyricon-header") {
                 Spacer(Modifier.height(24.dp))
-                SectionHeader(
-                    title = "词幕状态栏歌词",
-                    subtitle = "系统状态栏与浮窗歌词服务",
-                )
+                SectionHeader(title = "词幕歌词")
                 Spacer(Modifier.height(10.dp))
             }
 
@@ -197,13 +189,13 @@ fun SettingsGeneralScreen(
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "词幕服务同步",
+                                text = "状态栏与浮窗歌词",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "向系统词幕服务同步播放信息与逐字/逐行歌词",
+                                text = "显示正在播放的歌词，支持逐字和逐行",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -238,13 +230,13 @@ fun SettingsGeneralScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "QQ 音乐逐字歌词补全",
+                                text = "逐字歌词补全",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "网易云没有逐字歌词时，自动从 QQ 音乐获取逐字歌词、翻译与读音",
+                                text = "网易云没有逐字歌词时，从 QQ 音乐补齐",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -264,10 +256,7 @@ fun SettingsGeneralScreen(
 
             item(key = "gestures-header") {
                 Spacer(Modifier.height(24.dp))
-                SectionHeader(
-                    title = "交互手势与动效",
-                    subtitle = "Android 现代手势与平滑联动",
-                )
+                SectionHeader(title = "手势与动效")
                 Spacer(Modifier.height(10.dp))
             }
 
@@ -289,16 +278,14 @@ fun SettingsGeneralScreen(
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = "预测性返回与拖拽联动",
+                                text = "手势预览",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "• 预测性返回：从屏幕边缘向内侧滑动可实时预览下层页面，松手返回，反向滑动则无缝取消。\n" +
-                                "• 浮动胶囊联动：底部播放栏支持上下拖动实时形变与层级转场。\n" +
-                                "• 即时动态模糊：顶部栏与底部控制栏实时透出背景渐变色彩。",
+                            text = "从屏幕边缘向内滑动可预览返回，松手完成，反向取消。拖动底部播放栏可展开播放器，顶部和底部栏会随背景模糊。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp),

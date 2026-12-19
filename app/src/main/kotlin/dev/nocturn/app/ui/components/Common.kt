@@ -165,7 +165,7 @@ fun ScreenError(
         }
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "连接不上音乐服务",
+            text = "加载失败",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )

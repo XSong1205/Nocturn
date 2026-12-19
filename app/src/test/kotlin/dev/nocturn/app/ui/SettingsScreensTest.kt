@@ -1,6 +1,7 @@
 package dev.nocturn.app.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.screens.library.LibraryScreen
@@ -302,8 +305,10 @@ class SettingsScreensTest {
         compose.onNodeWithTag("settings-about-screen").assertExists()
         compose.onNodeWithTag("settings-about-screen").performScrollToNode(hasTestTag("settings-about-version"))
         compose.onNodeWithText("Nocturn").assertExists()
+        compose.onNodeWithContentDescription("Nocturn 标志").assertExists()
         compose.onNodeWithTag("settings-about-version").assertExists()
         compose.onNodeWithText("版本 1.0.0-test").assertExists()
+        compose.onNodeWithText("把夜晚，留给音乐。").assertExists()
 
         compose.onNodeWithTag("settings-about-screen").performScrollToNode(hasText("Kotlin Multiplatform"))
         compose.onNodeWithText("Kotlin Multiplatform").assertExists()
@@ -385,20 +390,56 @@ class SettingsScreensTest {
 
     @Test
     fun settingsAboutScreenDisplaysProjectRepositoryCard() {
-        setScreen {
-            SettingsAboutScreen(state = PreviewData.settingsState)
+        val uriHandler = RecordingUriHandler()
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                    SettingsAboutScreen(state = PreviewData.settingsState)
+                }
+            }
         }
         compose.waitForIdle()
 
         compose.onNodeWithTag("settings-about-screen")
-            .performScrollToNode(hasText("GitHub 开源仓库"))
-        compose.onNodeWithText("GitHub 开源仓库").assertExists()
-        compose.onNodeWithText("https://github.com/Nocturn-App/Nocturn").assertExists()
-        compose.onNodeWithTag("settings-about-github-card").assertExists()
-        compose.onNodeWithTag("settings-about-github-card").performClick()
+            .performScrollToNode(hasTestTag("settings-about-github-card"))
+        compose.onNodeWithText("在 GitHub 上查看源码").assertExists()
+        compose.onNodeWithText("https://github.com/XSong1205/Nocturn").assertExists()
+        compose.onNodeWithText("https://github.com/Nocturn-App/Nocturn").assertDoesNotExist()
+        compose.onNodeWithTag("settings-about-github-card").assertExists().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("https://github.com/XSong1205/Nocturn"), uriHandler.openedUris)
+        }
 
         compose.onNodeWithTag("settings-about-screen")
             .performScrollToNode(hasText("Lyricon"))
         compose.onNodeWithText("Lyricon").assertExists()
+        compose.onNodeWithText("以 MIT 许可证开源").assertExists()
+    }
+
+    @Test
+    fun settingsAboutLogoForwardsEveryTap() {
+        var taps = 0
+        setScreen {
+            SettingsAboutScreen(
+                state = PreviewData.settingsState,
+                onLogoTap = { taps++ },
+            )
+        }
+        compose.waitForIdle()
+
+        val logo = compose.onNodeWithTag("settings-about-logo")
+        repeat(4) { logo.performClick() }
+        compose.runOnIdle { assertEquals(4, taps) }
+
+        logo.performClick()
+        compose.runOnIdle { assertEquals(5, taps) }
+    }
+
+    private class RecordingUriHandler : UriHandler {
+        val openedUris = mutableListOf<String>()
+
+        override fun openUri(uri: String) {
+            openedUris += uri
+        }
     }
 }

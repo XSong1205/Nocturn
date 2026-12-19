@@ -8,15 +8,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
 import dev.nocturn.app.data.model.QrChallenge
 import dev.nocturn.app.data.model.QrLoginState
 import dev.nocturn.app.data.model.ThemeMode
+import dev.nocturn.app.data.model.ColorSchemeKey
+import dev.nocturn.app.ui.adaptive.LocalWindowWidthClass
+import dev.nocturn.app.ui.adaptive.WindowWidthClass
 import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.screens.home.DailySongsScreen
@@ -77,6 +83,9 @@ class ScreenshotGalleryTest {
                     Box(Modifier.fillMaxSize()) {
                         when (target.value) {
                             GalleryTarget.Home -> HomeScreen(state = PreviewData.homeState)
+                            GalleryTarget.HomeUnlocked -> HomeScreen(
+                                state = PreviewData.homeState.copy(freeListenEntryUnlocked = true, isVip = false),
+                            )
                             GalleryTarget.HomeAnonymous -> HomeScreen(state = PreviewData.homeStateAnonymous)
                             GalleryTarget.Search -> SearchScreen(state = PreviewData.searchIdle)
                             GalleryTarget.SearchResults -> SearchScreen(
@@ -113,6 +122,8 @@ class ScreenshotGalleryTest {
                             GalleryTarget.SettingsGeneral -> SettingsGeneralScreen(state = PreviewData.settingsState)
                             GalleryTarget.SettingsStorage -> SettingsStorageScreen(state = PreviewData.settingsState)
                             GalleryTarget.SettingsAbout -> SettingsAboutScreen(state = PreviewData.settingsState)
+                            GalleryTarget.SettingsAboutDark -> SettingsAboutScreen(state = PreviewData.settingsState)
+                            GalleryTarget.SettingsAboutLower -> SettingsAboutScreen(state = PreviewData.settingsState)
                         }
                     }
                 }
@@ -126,8 +137,73 @@ class ScreenshotGalleryTest {
             }
             compose.waitForIdle()
             if (entry == GalleryTarget.PlayerLyrics) waitForLyricRow(compose, 6)
+            if (entry == GalleryTarget.SettingsAboutLower) {
+                compose.onNodeWithTag("settings-about-screen")
+                    .performScrollToNode(hasTestTag("settings-about-disclaimer"))
+                compose.waitForIdle()
+            }
             capture(entry.fileName)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w1024dp-h820dp-xhdpi")
+    fun captureAboutOnExpandedWindow() {
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Light) {
+                NocturnBackdrop {
+                    CompositionLocalProvider(LocalWindowWidthClass provides WindowWidthClass.Expanded) {
+                        Box(Modifier.fillMaxSize()) {
+                            SettingsAboutScreen(state = PreviewData.settingsState)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        capture("settings-about-expanded-light")
+    }
+
+    @Test
+    fun captureAboutWithLargeText() {
+        compose.setContent {
+            val density = LocalDensity.current
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                NocturnBackdrop {
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(density.density, fontScale = 2f),
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            SettingsAboutScreen(state = PreviewData.settingsState)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        capture("settings-about-large-text-dark")
+    }
+
+    @Test
+    fun captureAboutWithNocturnClassicPalette() {
+        val classicDark = mutableStateOf(false)
+        compose.setContent {
+            NocturnTheme(
+                themeMode = if (classicDark.value) ThemeMode.Dark else ThemeMode.Light,
+                colorSchemeKey = ColorSchemeKey.NocturnClassic,
+            ) {
+                NocturnBackdrop {
+                    Box(Modifier.fillMaxSize()) {
+                        SettingsAboutScreen(state = PreviewData.settingsState)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        capture("settings-about-classic-light")
+        compose.runOnIdle { classicDark.value = true }
+        compose.waitForIdle()
+        capture("settings-about-classic-dark")
     }
 
     private fun capture(name: String) {
@@ -144,6 +220,7 @@ class ScreenshotGalleryTest {
 
     private enum class GalleryTarget(val fileName: String, val dark: Boolean) {
         Home("home-light", false),
+        HomeUnlocked("home-free-listen-unlocked-light", false),
         HomeAnonymous("home-anonymous-light", false),
         Search("search-idle-light", false),
         SearchResults("search-results-light", false),
@@ -166,6 +243,8 @@ class ScreenshotGalleryTest {
         SettingsGeneral("settings-general-light", false),
         SettingsStorage("settings-storage-light", false),
         SettingsAbout("settings-about-light", false),
+        SettingsAboutDark("settings-about-dark", true),
+        SettingsAboutLower("settings-about-lower-light", false),
     }
 
     /** Generates a deterministic placeholder QR bitmap so the login sheet render needs no network. */

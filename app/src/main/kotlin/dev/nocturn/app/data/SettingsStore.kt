@@ -221,6 +221,16 @@ class SettingsStore(context: Context) {
             preferences.edit().putBoolean(KEY_AUTO_CLAIM_FREE_LISTEN, value).apply()
         }
 
+    /**
+     * Whether the five-tap gesture on the About page has revealed the free-listen entry on Home.
+     * Hidden on a fresh install; once unlocked it stays revealed across app restarts.
+     */
+    var freeListenEntryUnlocked: Boolean
+        get() = preferences.getBoolean(KEY_FREE_LISTEN_ENTRY_UNLOCKED, false)
+        set(value) {
+            preferences.edit { putBoolean(KEY_FREE_LISTEN_ENTRY_UNLOCKED, value) }
+        }
+
     /** When NetEase has no word-synced lyrics, fetch QQ Music QRC lyrics (with translation/romanization). Off by default. */
     var qqLyricFallbackEnabled: Boolean
         get() = preferences.getBoolean(KEY_QQ_LYRIC_FALLBACK, false)
@@ -264,6 +274,7 @@ class SettingsStore(context: Context) {
         const val KEY_PLAY_INFO_UPLOAD = "play-info-upload-enabled"
         const val KEY_RELAY_PLAY_STATE_ENABLED = "relay-play-state-enabled"
         const val KEY_AUTO_CLAIM_FREE_LISTEN = "auto-claim-free-listen"
+        const val KEY_FREE_LISTEN_ENTRY_UNLOCKED = "free-listen-entry-unlocked"
         const val KEY_QQ_LYRIC_FALLBACK = "qq-lyric-fallback"
         const val KEY_HISTORY = "search-history"
     }

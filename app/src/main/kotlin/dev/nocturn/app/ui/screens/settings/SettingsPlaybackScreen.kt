@@ -64,11 +64,11 @@ fun SettingsPlaybackScreen(
                 modifier = Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("settings-playback-screen"),
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
-                item { SettingsHero("播放与音质", "为不同网络选择音源，调整设备的音频解码方式") }
+                item { SettingsHero("播放与音质") }
                 item {
                     SettingsSection(
                         title = "网络音质",
-                        subtitle = "按编号依次请求音质，不可用时尝试下一项。网络切换后，下次加载歌曲时生效。",
+                        subtitle = "按顺序尝试音质，网络切换后从下一首起生效",
                         modifier = Modifier.testTag("settings-quality-group"),
                     ) {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -95,27 +95,27 @@ fun SettingsPlaybackScreen(
                 item {
                     SettingsSection(
                         title = "ExoPlayer 解码",
-                        subtitle = "重新启动应用后生效",
+                        subtitle = "重启应用后生效",
                         modifier = Modifier.testTag("settings-decoder-group"),
                     ) {
                         EditSetting("音频解码器", state.decoderPreference.label, { showDecoder = true })
                         SettingsDivider()
-                        ToggleSetting("备用解码器", "首选解码器初始化失败时，尝试设备提供的其他解码器",
+                        ToggleSetting("备用解码器", "首选解码器不可用时尝试其他解码器",
                             state.decoderFallback, onDecoderFallbackChange, "settings-decoder-fallback")
                     }
                 }
                 item {
                     SettingsSection(title = "音源与同步", modifier = Modifier.testTag("settings-sync-group")) {
-                        ToggleSetting("第三方音源匹配", "官方音源不可用时，允许匹配其他来源",
+                        ToggleSetting("第三方音源匹配", "官方音源不可用时使用其他来源",
                             state.unblockEnabled, onUnblockEnabledChange, "settings-playback-unblock-switch")
                         SettingsDivider()
-                        ToggleSetting("播放信息上传", "起播时立即把歌曲同步到网易云「最近播放」",
+                        ToggleSetting("播放信息上传", "播放时同步到网易云「最近播放」",
                             state.playInfoUploadEnabled, onPlayInfoUploadChange, "settings-playback-play-info-switch")
                         SettingsDivider()
-                        ToggleSetting("听歌打卡", "自动上报符合时长要求的播放记录",
+                        ToggleSetting("听歌打卡", "自动记录达到时长的播放",
                             state.scrobbleEnabled, onScrobbleEnabledChange, "settings-playback-scrobble-switch")
                         SettingsDivider()
-                        ToggleSetting("同步播放状态", "向网易云同步正在播放的歌曲和进度",
+                        ToggleSetting("同步播放状态", "同步正在播放的歌曲和进度",
                             state.relayPlayStateEnabled, onRelayPlayStateEnabledChange, "settings-playback-relay-switch")
                     }
                 }

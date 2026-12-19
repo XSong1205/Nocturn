@@ -96,11 +96,17 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private val engine: PlaybackEngine = container.playback
     private val settings: SettingsStore = container.settings
 
+    private var freeListenEntryUnlocked = settings.freeListenEntryUnlocked
+    private var aboutLogoTaps = 0
+
     private val mutableNavigation = MutableStateFlow(NavState())
     val navigation: StateFlow<NavState> = mutableNavigation.asStateFlow()
 
     private val mutableHome = MutableStateFlow(
-        HomeUiState(greeting = greetingForHour()),
+        HomeUiState(
+            greeting = greetingForHour(),
+            freeListenEntryUnlocked = freeListenEntryUnlocked,
+        ),
     )
     val home: StateFlow<HomeUiState> = mutableHome.asStateFlow()
 
@@ -476,6 +482,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openSettingsAbout() {
+        // The reveal gesture is five consecutive taps on this visit to About, not an app-wide tally.
+        aboutLogoTaps = 0
         mutableNavigation.update {
             if (it.stack.lastOrNull() == Screen.SettingsAbout) it
             else it.copy(stack = it.stack + Screen.SettingsAbout)
@@ -1451,7 +1459,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openRoaming() {
-        notify("私人漫游功能正在开发中，敬请期待")
+        notify("私人漫游暂未开放")
     }
 
     fun playPlaylist(playlistId: Long, startSongId: Long? = null) {
@@ -1658,7 +1666,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private fun startPlayback(songs: List<Song>, startIndex: Int) {
         requestPlayback(null) {
             if (!playResolvedSongs(songs, startIndex)) {
-                failPlayback("暂时没有可用音源，这首歌可能需要会员或登录。")
+                failPlayback("当前歌曲没有可用音源")
             }
         }
     }
@@ -1676,7 +1684,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val connected = connectEngine()
                 ensureActive()
-                if (connected) load() else failPlayback("播放服务未就绪，请稍后重试。")
+                if (connected) load() else failPlayback("播放服务还没准备好，请稍后再试。")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1764,7 +1772,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     fun togglePlayback() {
         viewModelScope.launch {
             if (!connectEngine()) {
-                notify("播放服务未就绪")
+                notify("播放服务还没准备好")
                 return@launch
             }
             val snapshot = engine.snapshot.value
@@ -1887,7 +1895,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         ensureActive()
                         if (recs.isEmpty()) {
                             cancelHeartbeatPreparation()
-                            notify("心动模式推荐失败，请稍后重试")
+                            notify("心动模式推荐失败，请稍后再试")
                             return@launch
                         }
                         val newQueue = if (recs.any { it.id == current.id }) recs else listOf(current) + recs
@@ -2010,7 +2018,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 val connected = connectEngine()
                 ensureActive()
                 if (!connected) {
-                    notify("播放服务未就绪，请稍后重试。")
+                    notify("播放服务还没准备好，请稍后再试。")
                     return@launch
                 }
                 val playable = resolvePlayableSongs(fullList)
@@ -2019,7 +2027,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 if (snapshot.currentSongId != initialSongId) return@launch
                 val seedIndex = playable.indexOfFirst { it.id == seedSong.id }
                 if (seedIndex < 0) {
-                    notify("心动模式的起始歌曲暂无可用音源")
+                    notify("当前歌曲暂无可用音源")
                     return@launch
                 }
                 activePlaylistId = targetPlaylist.id
@@ -2634,7 +2642,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     /** A deliberate track change replaces the armed track, so the end-of-track timer is dropped. */
     private fun cancelEndOfTrackSleepTimer() {
         if (container.sleepTimer.onDeliberateTrackChange()) {
-            notify("已取消「播完当前歌曲后暂停」")
+            notify("已关闭播完暂停")
         }
     }
 
@@ -2929,6 +2937,23 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         refreshFreeListenRights()
     }
 
+    /**
+     * The Nocturn mark on the About page hides a one-time reveal for the Home free-listen entry.
+     * Taps before the fifth are silent. On the fifth, the reveal is persisted, the home entry is
+     * updated, and the free-listen dialog opens immediately. Once unlocked, further taps are inert
+     * so the dialog is only opened automatically by that single gesture.
+     */
+    fun onAboutLogoTap() {
+        if (freeListenEntryUnlocked) return
+        aboutLogoTaps += 1
+        if (aboutLogoTaps < ABOUT_LOGO_TAPS_TO_UNLOCK) return
+        aboutLogoTaps = 0
+        freeListenEntryUnlocked = true
+        settings.freeListenEntryUnlocked = true
+        mutableHome.update { it.copy(freeListenEntryUnlocked = true) }
+        openFreeListenDialog()
+    }
+
     fun closeFreeListenDialog() {
         mutableShowFreeListenDialog.value = false
     }
@@ -2970,9 +2995,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     if (updatedRights != null) {
                         mutableFreeListenRights.value = updatedRights
                     }
-                    notify(result.message.ifBlank { "免费听时长领取成功！" })
+                    notify("已领取免费听时长")
                 } else {
-                    notify(result.message.ifBlank { "领取失败，请稍后重试" })
+                    notify("领取失败，请稍后再试")
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -2983,7 +3008,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     startLogin()
                 }
             } catch (error: Exception) {
-                notify(error.message ?: "领取失败，请稍后重试")
+                notify("领取失败，请稍后再试")
             } finally {
                 mutableIsFreeListenLoading.value = false
             }
@@ -3017,23 +3042,23 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 if (result.success) {
                     val updated = repository.getFreeListenRights()
                     mutableFreeListenRights.value = updated
-                    notify("自动领取成功：${result.message}")
+                    notify("已自动领取免费听时长")
                 } else if (!isStartup) {
-                    notify("自动领取失败：${result.message}")
+                    notify("未能自动领取免费听时长")
                 }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             if (!isStartup && settings.autoClaimFreeListen) {
-                notify("自动领取异常：${error.message ?: "请检查网络"}")
+                notify("未能自动领取免费听时长")
             }
         }
     }
 
     private fun Throwable.userMessage(): String = when (this) {
-        is MusicRepositoryException -> message ?: "音乐服务暂时不可用，请稍后重试。"
-        else -> "网络似乎开小差了，请检查网络后重试。"
+        is MusicRepositoryException -> message ?: "音乐服务暂时不可用，请稍后再试。"
+        else -> "网络连接失败，请检查后重试。"
     }
 
     override fun onCleared() {
@@ -3057,3 +3082,6 @@ private const val PLAY_STATE_HEARTBEAT_MS = 30_000L
 
 /** Fallback title used while recovering an active session track whose metadata is not yet loaded. */
 private const val UNKNOWN_RECOVERED_TITLE = "未知歌曲"
+
+/** Taps on the About page's Nocturn mark needed to reveal the hidden free-listen entry. */
+private const val ABOUT_LOGO_TAPS_TO_UNLOCK = 5

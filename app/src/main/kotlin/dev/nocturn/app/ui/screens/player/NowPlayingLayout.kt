@@ -7,9 +7,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.expandHorizontally
@@ -22,6 +24,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,9 +61,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -71,6 +76,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -91,7 +97,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.Song
-import dev.nocturn.app.ui.components.CoverArt
+import dev.nocturn.app.ui.components.GeneratedCover
 import dev.nocturn.app.ui.components.LikeButton
 import dev.nocturn.app.ui.components.rememberHaptics
 
@@ -114,6 +120,9 @@ internal fun NowPlayingLayout(
 ) {
     var rootTop by remember { mutableFloatStateOf(0f) }
     var lyricsBodyTop by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+    // Returning from the hidden lyrics controls must reserve the dock before the shared cover
+    // starts growing; animating that space at the same time would drag the target bounds.
+    var snapDockLayout by remember { mutableStateOf(false) }
     BoxWithConstraints(
         modifier.onGloballyPositioned { rootTop = it.positionInRoot().y }
             .revealOnBlankTap(immersion, showLyrics && immersion.eligible && immersion.hidden) { lyricsBodyTop - rootTop },
@@ -122,6 +131,7 @@ internal fun NowPlayingLayout(
         val lyricsBesidePlayback = maxWidth >= 840.dp && maxHeight >= 500.dp
         SideEffect { immersion.eligible = !lyricsBesidePlayback }
         val hidden = showLyrics && !lyricsBesidePlayback && immersion.hidden
+        LaunchedEffect(hidden) { if (hidden) snapDockLayout = false }
         val controlsActivity = Modifier.controlActivity(immersion)
         val landscape = !lyricsBesidePlayback && maxWidth >= 540.dp && maxWidth > maxHeight
         val compact = maxHeight < 500.dp
@@ -154,9 +164,10 @@ internal fun NowPlayingLayout(
                     else -> (maxHeight * 0.045f).coerceIn(28.dp, 40.dp)
                 }
                 // Keep portrait transport anchored until immersion actually hides it.
+                val snapReveal = snapDockLayout && !hidden
                 val lowerInset = animateDpAsState(
                     targetValue = if (hidden || (landscape && showLyrics)) 0.dp else bottomInset,
-                    animationSpec = tween(if (hidden) 400 else 300, easing = ImmersionEasing),
+                    animationSpec = if (snapReveal) snap() else tween(if (hidden) 400 else 300, easing = ImmersionEasing),
                     label = "player-bottom-inset",
                 )
                 val bottomPadding = Modifier.layout { measurable, constraints ->
@@ -213,15 +224,24 @@ internal fun NowPlayingLayout(
                                 lyrics = {
                                     SinglePaneLyrics(
                                         artwork, details, lyrics, captions, compact, dismissDrag,
-                                        onShowLyricsChange, immersion, hidden,
+                                        onArtworkClick = {
+                                            if (hidden) snapDockLayout = true
+                                            onShowLyricsChange(false)
+                                        },
+                                        immersion = immersion, hidden = hidden,
                                         renderWidth = lyricWidth, renderHeight = stageHeight,
                                     ) { lyricsBodyTop = it }
                                 },
                             )
                             AnimatedVisibility(
                                 visible = !hidden,
-                                enter = expandHorizontally(tween(300, easing = ImmersionEasing), expandFrom = Alignment.End) +
-                                    fadeIn(tween(240)) + slideInVertically(tween(300, easing = ImmersionEasing)) { it },
+                                enter = if (snapDockLayout) {
+                                    fadeIn(tween(240)) +
+                                        slideInVertically(tween(300, easing = ImmersionEasing)) { it }
+                                } else {
+                                    expandHorizontally(tween(300, easing = ImmersionEasing), expandFrom = Alignment.End) +
+                                        fadeIn(tween(240)) + slideInVertically(tween(300, easing = ImmersionEasing)) { it }
+                                },
                                 exit = shrinkHorizontally(tween(400, easing = ImmersionEasing), shrinkTowards = Alignment.End) +
                                     fadeOut(tween(240, delayMillis = 40)) +
                                     slideOutVertically(tween(360, delayMillis = 40, easing = ImmersionEasing)) { it },
@@ -260,7 +280,7 @@ internal fun NowPlayingLayout(
                             } else {
                                 scrollStageHeight
                             },
-                            animationSpec = tween(if (hidden) 400 else 300, easing = ImmersionEasing),
+                            animationSpec = if (snapReveal) snap() else tween(if (hidden) 400 else 300, easing = ImmersionEasing),
                             label = "immersive-scroll-stage-height",
                         )
                         val sectionGap = if (compact) 8.dp else 16.dp
@@ -293,7 +313,11 @@ internal fun NowPlayingLayout(
                                 lyrics = {
                                     SinglePaneLyrics(
                                         artwork, details, lyrics, captions, compact, dismissDrag,
-                                        onShowLyricsChange, immersion, hidden,
+                                        onArtworkClick = {
+                                            if (hidden) snapDockLayout = true
+                                            onShowLyricsChange(false)
+                                        },
+                                        immersion = immersion, hidden = hidden,
                                         renderHeight = if (scroll) maxOf(availableStageHeight, scrollStageHeight) else availableStageHeight,
                                         featherHeight = if (compact) 20.dp else 32.dp,
                                     ) { lyricsBodyTop = it }
@@ -301,8 +325,13 @@ internal fun NowPlayingLayout(
                             )
                             AnimatedVisibility(
                                 visible = !hidden,
-                                enter = expandVertically(tween(300, easing = ImmersionEasing), expandFrom = Alignment.Top) +
-                                    fadeIn(tween(240)) + slideInVertically(tween(300, easing = ImmersionEasing)) { it },
+                                enter = if (snapDockLayout) {
+                                    fadeIn(tween(240)) +
+                                        slideInVertically(tween(300, easing = ImmersionEasing)) { it }
+                                } else {
+                                    expandVertically(tween(300, easing = ImmersionEasing), expandFrom = Alignment.Top) +
+                                        fadeIn(tween(240)) + slideInVertically(tween(300, easing = ImmersionEasing)) { it }
+                                },
                                 exit = shrinkVertically(tween(400, easing = ImmersionEasing), shrinkTowards = Alignment.Top) +
                                     fadeOut(tween(240, delayMillis = 40)) +
                                     slideOutVertically(tween(360, delayMillis = 40, easing = ImmersionEasing)) { it },
@@ -337,7 +366,7 @@ private fun SinglePaneLyrics(
     captions: (@Composable () -> Unit)?,
     compact: Boolean,
     dismissDrag: Modifier,
-    onShowLyricsChange: (Boolean) -> Unit,
+    onArtworkClick: () -> Unit,
     immersion: LyricsImmersion,
     hidden: Boolean,
     renderHeight: Dp,
@@ -351,7 +380,7 @@ private fun SinglePaneLyrics(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            artwork(Modifier.size(if (compact) 48.dp else 64.dp), true) { onShowLyricsChange(false) }
+            artwork(Modifier.size(if (compact) 48.dp else 64.dp), true) { onArtworkClick() }
             Box(Modifier.weight(1f)) { details(true) }
         }
         Box(Modifier.weight(1f).padding(top = 8.dp).onGloballyPositioned { onBodyTopChange(it.positionInRoot().y) }) {
@@ -500,7 +529,10 @@ private fun PlayerErrorBanner(message: String) {
 }
 
 private val LocalArtworkTransition = staticCompositionLocalOf<Modifier> { Modifier }
-private val artworkBoundsTransform = BoundsTransform { _, _ -> spring(dampingRatio = 0.80f, stiffness = 380f) }
+// Critically damped: the spatial spring is nonlinear but must never overshoot the cover bounds.
+private val artworkBoundsTransform = BoundsTransform {
+    _, _ -> spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 380f)
+}
 
 @Composable
 private fun PlayerStage(
@@ -573,6 +605,7 @@ private fun CoverAndDetails(
 @Composable
 internal fun PlayerArtwork(
     song: Song,
+    artwork: PlayerArtworkState,
     playing: Boolean,
     buffering: Boolean,
     modifier: Modifier,
@@ -583,46 +616,61 @@ internal fun PlayerArtwork(
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight, 440.dp)
         val shape = RoundedCornerShape(percent = 10)
-        val scale by animateFloatAsState(
-            targetValue = if (playing || buffering || thumbnail) 1f else 0.98f,
-            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        // A lightly under-damped spatial spring makes play/pause feel alive without being noisy.
+        val playbackScale by animateFloatAsState(
+            targetValue = if (playing || buffering || thumbnail) 1f else 0.96f,
+            animationSpec = spring(
+                dampingRatio = 0.68f,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
             label = "artwork-playback-scale",
         )
-        val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-        val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
         val shadow = with(LocalDensity.current) { if (thumbnail) 0f else 4.dp.toPx() }
-        AnimatedContent(
-            targetState = song,
-            contentKey = { it.id },
+        val presentation = artwork.presentation
+        val clickModifier = if (onClick == null) {
+            Modifier
+        } else {
+            Modifier
+                .semantics { contentDescription = "${song.name} 封面" }
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = if (thumbnail) "查看封面" else "查看歌词",
+                ) { haptics.tap(); onClick() }
+        }
+        Box(
             modifier = Modifier
                 .size(side)
                 .then(LocalArtworkTransition.current)
                 .testTag(if (thumbnail) "player-cover-thumbnail" else "player-cover")
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    scaleX = playbackScale * artwork.scale.value
+                    scaleY = playbackScale * artwork.scale.value
+                    alpha = artwork.alpha.value
                     this.shape = shape
                     shadowElevation = shadow
                 }
                 .clip(shape)
-                .then(
-                    if (onClick == null) Modifier else Modifier.clickable(
-                        role = Role.Button,
-                        onClickLabel = if (thumbnail) "查看封面" else "查看歌词",
-                    ) { haptics.tap(); onClick() },
-                ),
-            transitionSpec = {
-                (fadeIn(effects) + scaleIn(spatial, initialScale = 0.975f)) togetherWith fadeOut(effects)
-            },
-            label = "track-artwork",
-        ) { track ->
-            CoverArt(
-                imageUrl = track.cover,
-                modifier = Modifier.fillMaxSize(),
-                shape = shape,
-                seed = track.id.hashCode(),
-                contentDescription = if (onClick != null) "${track.name} 封面".takeIf { track.id == song.id } else null,
-            )
+                .then(clickModifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (presentation != null) {
+                val image = presentation.image
+                if (image != null) {
+                    Image(
+                        bitmap = image,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    GeneratedCover(
+                        seed = presentation.key.songId.hashCode(),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
         }
     }
 }
@@ -789,14 +837,14 @@ private fun PlayerEmptyState(modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "还没有正在播放的歌",
+            text = "还没有正在播放的歌曲",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "去首页挑一首，今晚从这里开始",
+            text = "去首页挑一首歌开始播放",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

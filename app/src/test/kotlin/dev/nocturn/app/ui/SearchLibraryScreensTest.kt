@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -500,15 +501,15 @@ class SearchLibraryScreensTest {
     // ---------------------------------------------------------------------------------------
 
     @Test
-    fun likedSongsRowsReportPlayAndLikeCallbacks() {
+    fun likedSongsRowsReportPlayAndMoreCallbacks() {
         val expectedSong = PreviewData.songs.first()
         var played: Song? = null
-        var liked: Song? = null
+        var more: Song? = null
         setScreen {
             LikedSongsScreen(
                 state = PreviewData.likedSongsState,
                 onSongClick = { song, _ -> played = song },
-                onLikeClick = { liked = it },
+                onSongMore = { more = it },
             )
         }
         compose.waitForIdle()
@@ -517,8 +518,9 @@ class SearchLibraryScreensTest {
         compose.onNodeWithTag("liked-song-row-${expectedSong.id}").performClick()
         assertEquals(expectedSong, played)
 
-        compose.onAllNodesWithContentDescription("取消喜欢")[0].performClick()
-        assertEquals(expectedSong, liked)
+        compose.onAllNodesWithContentDescription("取消喜欢").assertCountEquals(0)
+        compose.onAllNodesWithTag("song-more")[0].performClick()
+        assertEquals(expectedSong, more)
     }
 
     @Test
@@ -537,16 +539,16 @@ class SearchLibraryScreensTest {
     // ---------------------------------------------------------------------------------------
 
     @Test
-    fun recentSongsRowsReportPlayAndLikeCallbacks() {
+    fun recentSongsRowsReportPlayAndMoreCallbacks() {
         val expectedSong = PreviewData.songs.first()
         var played: Song? = null
-        var liked: Song? = null
+        var more: Song? = null
         var allPlayed = false
         setScreen {
             RecentSongsScreen(
-                state = PreviewData.libraryLoggedIn.copy(likedSongIds = setOf(expectedSong.id)),
+                state = PreviewData.libraryLoggedIn,
                 onSongClick = { song, _ -> played = song },
-                onLikeClick = { liked = it },
+                onSongMore = { more = it },
                 onPlayAll = { allPlayed = true },
             )
         }
@@ -559,8 +561,9 @@ class SearchLibraryScreensTest {
         compose.onNodeWithTag("recent-song-row-${expectedSong.id}").performClick()
         assertEquals(expectedSong, played)
 
-        compose.onAllNodesWithContentDescription("取消喜欢")[0].performClick()
-        assertEquals(expectedSong, liked)
+        compose.onAllNodesWithContentDescription("取消喜欢").assertCountEquals(0)
+        compose.onAllNodesWithTag("song-more")[0].performClick()
+        assertEquals(expectedSong, more)
     }
 
     @Test

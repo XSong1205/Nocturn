@@ -87,7 +87,6 @@ import dev.nocturn.app.ui.components.GlassSheetHost
 import dev.nocturn.app.ui.components.LocalShellBackdrop
 import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.PlayerMonetBackdrop
-import dev.nocturn.app.ui.components.rememberPlayerArtworkSeed
 import dev.nocturn.app.ui.components.glass
 import dev.nocturn.app.ui.components.glassHairlineColor
 import androidx.compose.foundation.BorderStroke
@@ -125,7 +124,6 @@ fun PlayerScreen(
     sheetDrag: PlayerSheetDrag? = null,
     artworkColorEngine: ColorEngine = ColorEngine.Default,
     artworkDynamicVariant: DynamicVariant = artworkColorEngine.defaultVariant,
-    artworkSeed: Color = rememberPlayerArtworkSeed(state.song).value,
 ) {
     var showLyrics by rememberSaveable { mutableStateOf(initialLyricsVisible) }
     var queueVisible by rememberSaveable { mutableStateOf(false) }
@@ -134,6 +132,7 @@ fun PlayerScreen(
     val hasTranslation = remember(state.lyrics) { state.lyrics.lines.any { !it.translation.isNullOrBlank() } }
     val hasRomanization = remember(state.lyrics) { state.lyrics.lines.any { !it.romanization.isNullOrBlank() } }
     val song = state.song
+    val artwork = rememberPlayerArtworkState(song)
     var seekPreview by remember(song?.id) { mutableStateOf<Float?>(null) }
     val immersion = rememberLyricsImmersion(
         active = isActive && showLyrics && song != null,
@@ -207,7 +206,7 @@ fun PlayerScreen(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             PlayerMonetBackdrop(
-                seed = artworkSeed,
+                seed = artwork.presentation?.seed ?: Color.Unspecified,
                 engine = artworkColorEngine,
                 variant = artworkDynamicVariant,
             )
@@ -224,7 +223,15 @@ fun PlayerScreen(
                 error = state.error,
                 artwork = { artworkModifier, thumbnail, onClick ->
                     if (song != null) {
-                        PlayerArtwork(song, state.playing, state.buffering, artworkModifier, thumbnail, onClick)
+                        PlayerArtwork(
+                            song = song,
+                            artwork = artwork,
+                            playing = state.playing,
+                            buffering = state.buffering,
+                            modifier = artworkModifier,
+                            thumbnail = thumbnail,
+                            onClick = onClick,
+                        )
                     }
                 },
                 details = { compact ->
@@ -270,8 +277,12 @@ fun PlayerScreen(
                         playing = state.playing,
                         buffering = state.buffering,
                         seeking = seekPreview != null,
-                        playbackMode = state.playbackMode,
-                        heartbeatLoading = state.heartbeatLoading,
+                        modeButton = {
+                            PlayerModeButton(state.playbackMode, state.heartbeatLoading) {
+                                immersion.reveal()
+                                onCyclePlaybackMode()
+                            }
+                        },
                         compact = compact,
                         onSeekPreview = { immersion.reveal(); seekPreview = it },
                         onSeekCommit = {
@@ -282,7 +293,6 @@ fun PlayerScreen(
                         onPrevious = { immersion.reveal(); onPrevious() },
                         onTogglePlay = { immersion.reveal(); onTogglePlay() },
                         onNext = { immersion.reveal(); onNext() },
-                        onCyclePlaybackMode = { immersion.reveal(); onCyclePlaybackMode() },
                         onOpenQueue = { immersion.reveal(); queueVisible = true },
                         lyricsVisible = showLyrics,
                         onLyricsVisibleChange = if (showLyricsToggle) {

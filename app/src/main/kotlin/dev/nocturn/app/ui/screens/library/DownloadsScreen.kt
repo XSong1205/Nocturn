@@ -113,7 +113,7 @@ fun DownloadsScreen(
             ) {
                 EmptyState(
                     title = "还没有下载的歌曲",
-                    message = "在歌曲「更多」中选择下载，即可离线播放。",
+                    message = "在歌曲菜单中选择「下载」即可离线收听",
                     modifier = Modifier.testTag("downloads-empty"),
                 )
             }
@@ -184,7 +184,7 @@ private fun DownloadsHeader(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "$completedCount 首歌曲 · 共 ${formatFileSize(totalBytes)}",
+                    text = "$completedCount 首歌曲，共 ${formatFileSize(totalBytes)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
