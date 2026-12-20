@@ -1,7 +1,7 @@
 # Nocturn
 
 <p align="center">
-  <strong>网易云音乐客户端 · Android 与 Windows x64</strong>
+  <strong>第三方 NCM 客户端，使用 Material 3 Expressive 设计</strong>
 </p>
 
 <p align="center">
