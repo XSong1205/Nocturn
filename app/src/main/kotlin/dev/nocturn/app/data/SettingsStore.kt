@@ -207,7 +207,7 @@ class SettingsStore(context: Context) {
     /**
      * Uploads the desktop `startplay` log entry when playback starts, which fills 最近播放 on the
      * server without using the web-player endpoint. Independent from [scrobbleEnabled]: 打卡
-     * settles play counts/rankings on its own path.
+     * settles NCBL play counts/cross-device state on its own primary path.
      */
     var playInfoUploadEnabled: Boolean
         get() = preferences.getBoolean(KEY_PLAY_INFO_UPLOAD, true)

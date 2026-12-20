@@ -341,6 +341,7 @@ suspend fun LocalApiClient.scrobbleV1(
     bitrate: Int? = null,
     level: AudioQuality? = null,
     vip: Boolean? = null,
+    fee: Int? = null,
     cookie: String? = null,
 ): JsonObject {
     require(id > 0 && time > 0) { "A positive song ID and positive played time are required." }
@@ -355,6 +356,7 @@ suspend fun LocalApiClient.scrobbleV1(
         bitrate?.let { put("bitrate", it) }
         level?.let { put("level", it.value) }
         vip?.let { put("vip", it) }
+        fee?.let { put("fee", it) }
         cookie?.takeIf { it.isNotBlank() }?.let { put("cookie", it) }
     })
 }

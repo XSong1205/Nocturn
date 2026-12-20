@@ -154,11 +154,21 @@ interface MusicRepository {
     suspend fun reportPlayStarted(songId: Long, sourceId: Long? = null): Boolean = false
 
     /**
-     * Settles one listen round with the real played seconds. Uses the documented non-encrypted
-     * desktop `/scrobble` flow (id, sourceid, time); the local service falls back to the official
-     * web-player logs only if that primary upload fails.
+     * Settles one listen round with the real played seconds. NCBL `/scrobble/v1` is the primary
+     * upload because its PLV/PLD payloads support cross-device listening state; a failed NCBL
+     * upload falls back to desktop `/scrobble` and then the official web-player logs.
      */
-    suspend fun scrobble(songId: Long, timeSeconds: Int, sourceId: Long? = null): Boolean = false
+    suspend fun scrobble(
+        songId: Long,
+        timeSeconds: Int,
+        totalSeconds: Int? = null,
+        sourceId: Long? = null,
+        source: String = "list",
+        songName: String? = null,
+        artistName: String? = null,
+        fee: Int? = null,
+        level: AudioQuality? = null,
+    ): Boolean = false
 
     /** Submits real-time play state and maintains playback session tracking. */
     suspend fun submitPlayState(

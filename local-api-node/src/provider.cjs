@@ -92,7 +92,6 @@ module.exports = function createProvider(dataDirectory) {
   'ad/listening/rights/gain': require('@neteasecloudmusicapienhanced/api/module/ad_listening_rights_gain.js'),
   'ad/get': require('@neteasecloudmusicapienhanced/api/module/ad_get.js'),
   'register/checktoken/v3': require('@neteasecloudmusicapienhanced/api/module/register_checktoken_v3.js'),
-  'scrobble/v1': require('@neteasecloudmusicapienhanced/api/module/scrobble_v1.js'),
   scrobble: require('@neteasecloudmusicapienhanced/api/module/scrobble.js'),
   'relay/play/state/submit': require('@neteasecloudmusicapienhanced/api/module/relay_play_state_submit.js'),
   'top/song': require('@neteasecloudmusicapienhanced/api/module/top_song.js'),
@@ -104,6 +103,7 @@ module.exports = function createProvider(dataDirectory) {
   const playStart = require('./play-start.cjs');
   const createWebLog = require('./weblog.cjs');
   const createScrobbleFallback = require('./scrobble-fallback.cjs');
+  const createScrobbleV1 = require('./scrobble-v1.cjs');
   const { cookieToJson } = require('@neteasecloudmusicapienhanced/api/util/index.js');
   const request = require('@neteasecloudmusicapienhanced/api/util/request.js');
   const reportWebLog = createWebLog();
@@ -112,6 +112,7 @@ module.exports = function createProvider(dataDirectory) {
     primary: (params, cookie) => modules.scrobble(providerParameters(params, cookie), request),
     web: reportWebLog,
   });
+  const reportScrobbleV1 = createScrobbleV1();
   const registerXeapi = require('@neteasecloudmusicapienhanced/api/module/register_xeapikey.js');
   let keyPromise;
   let keyDeviceId;
@@ -133,6 +134,7 @@ module.exports = function createProvider(dataDirectory) {
   return async function provider(endpoint, params) {
     if (endpoint === 'qq/lyric/qrc') return qqQrc(params);
     if (endpoint === 'qq/search') return qqSearch(params);
+    if (endpoint === 'scrobble/v1') return reportScrobbleV1(params);
     const cookie = cookieToJson(params.cookie || '');
     // PC-oriented reporting stays on the desktop eapi log route. The web-player uploader is
     // used only inside reportScrobble as the fallback when the non-encrypted scrobble fails.

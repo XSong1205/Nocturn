@@ -74,6 +74,7 @@ enum class LocalApiEndpoint(val path: String) {
     AdListeningRightsGain("ad/listening/rights/gain"),
     AdGet("ad/get"),
     RegisterCheckToken("register/checktoken/v3"),
+    /** NCBL encrypted PLV/PLD logs (primary 听歌打卡 path; supports cross-device listening state). */
     ScrobbleV1("scrobble/v1"),
     Scrobble("scrobble"),
     /** Non-upstream route: desktop `startplay` entry for 最近播放. */

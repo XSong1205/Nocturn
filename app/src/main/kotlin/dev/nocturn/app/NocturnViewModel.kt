@@ -2713,8 +2713,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * Drives the three server-side reporting features from the playback snapshot stream:
-     * 播放信息上传 (desktop `startplay` → 最近播放), 听歌打卡 (non-encrypted desktop `/scrobble`
-     * with web-player fallback) and 播放状态 (session + progress).
+     * 播放信息上传 (desktop `startplay` → 最近播放), 听歌打卡 (NCBL `/scrobble/v1` primary,
+     * desktop `/scrobble` then web-player fallback) and 播放状态 (session + progress).
      *
      * The listen threshold no longer fires locally: each round settles when it ends (track
      * switch, natural end, repeat-one restart or stop) with the actual listened seconds, so the
@@ -2862,9 +2862,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Settles the finished listen round with the actual played time. The local API first calls
-     * the documented non-encrypted desktop `/scrobble` (id, sourceid, time) and only falls back
-     * to the official web-player log on failure.
+     * Settles the finished listen round with the actual played time. NCBL is primary because its
+     * PLV/PLD metadata supports cross-device listening state; the repository falls back to the
+     * desktop `/scrobble` and then official web-player logs only on failure.
      */
     private fun settleListenRound(song: Song) {
         if (roundSettled) return
@@ -2880,7 +2880,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 repository.scrobble(
                     songId = song.id,
                     timeSeconds = safePlayedSec,
+                    totalSeconds = (song.durationMs / 1000L).toInt().takeIf { it > 0 },
                     sourceId = trackedSourceId ?: song.id,
+                    source = if (trackedSourceId != null) "list" else "song",
+                    songName = song.name,
+                    artistName = song.artists.joinToString(" / ") { it.name },
+                    fee = song.fee,
+                    level = container.openedStreams.get(song.id)?.reportedQuality,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -280,6 +280,7 @@ class LocalApiClientTest {
                     assertEquals("周杰伦", body["artist"]?.jsonPrimitive?.content)
                     assertEquals("lossless", body["level"]?.jsonPrimitive?.content)
                     assertEquals("false", body["vip"]?.jsonPrimitive?.content)
+                    assertEquals("1", body["fee"]?.jsonPrimitive?.content)
                     respondJson("""{"code":200,"data":"scrobble_v1 上报成功"}""")
                 }
                 "/api/scrobble" -> {
@@ -326,6 +327,7 @@ class LocalApiClientTest {
                 artist = "周杰伦",
                 level = AudioQuality.Lossless,
                 vip = false,
+                fee = 1,
             )
             assertEquals("200", v1Result["code"]?.jsonPrimitive?.content)
 

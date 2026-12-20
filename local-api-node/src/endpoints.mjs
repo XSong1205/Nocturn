@@ -73,7 +73,9 @@ export const endpoints = Object.freeze({
   'ad/listening/rights/gain': { module: 'ad_listening_rights_gain', params: ['reqUid', 'uid', 'rightsGainMethod', 'type_ids', 'creativeType', 'exposureTime', 'clickTime'], keys: 'xeapi' },
   'ad/get': { module: 'ad_get', params: ['type_ids'], keys: 'xeapi' },
   'register/checktoken/v3': { module: 'register_checktoken_v3', params: ['refresh'] },
-  'scrobble/v1': { module: 'scrobble_v1', params: ['id', 'time', 'total', 'sourceid', 'source', 'name', 'artist', 'bitrate', 'level', 'vip'], required: ['id', 'time'] },
+  // NCBL encrypted PLV + PLD upload, handled by ./scrobble-v1.cjs. `source` names the
+  // playback source type (list/song/album/artist/radio); fee preserves the real track flag.
+  'scrobble/v1': { module: null, params: ['id', 'time', 'total', 'sourceid', 'source', 'name', 'artist', 'bitrate', 'level', 'vip', 'fee'], required: ['id', 'time'] },
   // Non-encrypted desktop scrobble: id + sourceid are required, time is optional. The provider
   // falls back to the official web-player logs only when this primary upload fails.
   scrobble: { module: 'scrobble', params: ['id', 'sourceid', 'time'], required: ['id', 'sourceid'] },
@@ -162,6 +164,7 @@ export function validateParameters(endpoint, body) {
       if (key === 'time' && (endpoint === 'scrobble/v1' || endpoint === 'scrobble') && num <= 0) return 'time must be positive.';
     }
     if (key === 'bitrate' && (!Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 10000000)) return 'Invalid bitrate.';
+    if (key === 'fee' && ![0, 1, 4, 8].includes(Number(value))) return 'fee must be 0, 1, 4 or 8.';
     if (key === 'vip' && ![true, false, 'true', 'false'].includes(value)) return 'vip must be boolean.';
     if (key === 'source' && (typeof value !== 'string' || value.length > 50)) return 'Invalid source.';
     if (key === 'artist' && (typeof value !== 'string' || value.length > 200)) return 'artist must contain at most 200 characters.';

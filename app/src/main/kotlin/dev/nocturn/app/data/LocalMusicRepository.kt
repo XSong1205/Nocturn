@@ -35,6 +35,7 @@ import dev.nocturn.localapi.client.qqSearch
 import dev.nocturn.localapi.client.relayPlayStateSubmit
 import dev.nocturn.localapi.client.playStart
 import dev.nocturn.localapi.client.scrobble
+import dev.nocturn.localapi.client.scrobbleV1
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -1069,21 +1070,69 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
             }
         }
 
-    override suspend fun scrobble(songId: Long, timeSeconds: Int, sourceId: Long?): Boolean =
-        withContext(Dispatchers.IO) {
+    override suspend fun scrobble(
+        songId: Long,
+        timeSeconds: Int,
+        totalSeconds: Int?,
+        sourceId: Long?,
+        source: String,
+        songName: String?,
+        artistName: String?,
+        fee: Int?,
+        level: AudioQuality?,
+    ): Boolean = withContext(Dispatchers.IO) {
         guarded {
             require(songId > 0 && timeSeconds > 0) { "A positive song ID and positive played time are required." }
-            // Non-encrypted desktop scrobble is the primary path for the PC-authorized account.
-            // The Node adapter only falls back to the web-player log domain if it fails.
-            val result = api().scrobble(
-                id = songId,
-                sourceId = sourceId?.takeIf { it > 0 } ?: songId,
-                time = timeSeconds,
-                cookie = cookieOrNull(),
-            )
-            result.int("code") == 200
+            val cookie = cookieOrNull()
+            val resolvedSourceId = sourceId?.takeIf { it > 0 } ?: songId
+            // NCBL is primary: its desktop PLV/PLD logs carry the metadata used for cross-device
+            // listening state. Embedded Node 18 gets a zstd polyfill so the upload is accepted.
+            val encrypted = try {
+                api().scrobbleV1(
+                    id = songId,
+                    time = timeSeconds,
+                    total = totalSeconds?.takeIf { it > 0 } ?: timeSeconds,
+                    sourceId = resolvedSourceId,
+                    source = source,
+                    name = songName,
+                    artist = artistName,
+                    bitrate = level?.let { ncblBitrate(it) },
+                    level = level,
+                    vip = (session.value?.vipLevel ?: 0) > 0,
+                    fee = fee,
+                    cookie = cookie,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (encrypted?.int("code") == 200) return@guarded true
+            // Fallback: documented non-encrypted desktop /scrobble, then (inside Node) web logs.
+            val fallback = try {
+                api().scrobble(
+                    id = songId,
+                    sourceId = resolvedSourceId,
+                    time = timeSeconds,
+                    cookie = cookie,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            fallback?.int("code") == 200
         }
-        }
+    }
+
+    private fun ncblBitrate(quality: AudioQuality): Int = when (quality) {
+        AudioQuality.Standard -> 128
+        AudioQuality.Higher -> 192
+        AudioQuality.Exhigh -> 320
+        AudioQuality.Lossless -> 999
+        AudioQuality.Hires -> 1999
+        AudioQuality.Jyeffect, AudioQuality.Dolby, AudioQuality.Vivid, AudioQuality.Jymaster, AudioQuality.Sky -> 320
+    }
 
     override suspend fun submitPlayState(
         songId: Long,

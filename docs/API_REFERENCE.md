@@ -101,19 +101,19 @@
 | 能力 | 上游接口 | 本地路由 | 触发时机 |
 | --- | --- | --- | --- |
 | 播放信息上传 | `/api/feedback/weblog`（桌面 eapi `startplay`） | `/api/play/start`（本地适配，非上游路由） | 本轮首次真实播放且开启上传时，用于「最近播放」 |
-| 听歌打卡 | 非加密桌面 `/scrobble`（`id`、`sourceid`、`time`）；失败时才回退官方网页 `startPlay` + `play` | `/api/scrobble` | 切歌、自然播完、单曲循环重播或停止时，按实际收听秒数结算一次 |
+| 听歌打卡 | NCBL `/scrobble/v1`（PLV + PLD）；失败时回退非加密桌面 `/scrobble`，再失败才回退官方网页日志 | `/api/scrobble/v1`、`/api/scrobble` | 切歌、自然播完、单曲循环重播或停止时，按实际收听秒数结算一次 |
 | 播放状态 | `/relay/play/state/submit` | `/api/relay/play/state/submit` | 起播、切歌、暂停/继续、跳转、每 30 秒心跳 |
 
 约定与实现要点：
 
-- 账号通过 PC 客户端登录，因此「听歌打卡」优先走文档中的非加密 `/scrobble`（必选 `id`、`sourceid`，可选 `time`；客户端始终附带实际收听秒数）。`sourceid` 取当前队列来源歌单/专辑 id，未知时回退歌曲自身 id。
-- `/api/scrobble` 先调用上游 `/scrobble`（桌面 eapi 的 `startplay` + `play` 日志对）；只有抛异常、业务码非 200，或 `details.startplay` / `details.play` 任一失败时，才回退到官方网页日志：`clientlogusf.music.163.com` 的 weapi `/weapi/feedback/weblog`，带 `x-music-web-os: web3`、`Origin/Referer: https://music.163.com`、`csrf_token` 和 `mainSite/mainSiteWeb = "2"`、`content: ""`，先发 `startPlay` 再发 `play`（`time/wifi/download`）。网页接口仅作备用，避免 PC 登录态直接调用网页接口触发风控。
-- 内置 Node 18 没有原生 `zlib.zstdCompressSync`。LocalAPI 在加载上游模块前注入一个纯 JS 的 RFC 8878 合法 zstd Raw_Block 帧编码器，因此 NCBL `/api/scrobble/v1` 不再错误退回 gzip；该加密路由目前仅保留作兼容/手动能力，客户端自动上报仍按「桌面非加密主路径 → 网页备用」执行。
+- 「听歌打卡」主路径是 NCBL `/scrobble/v1`：Node 适配器按 SPlayer-Next 的 PLV/PLD 字段写入真实 `fee`、`bitrate_level`、`sourceid`、来源类型（歌单 `list`、单曲 `track` 等）、`resource_time` 和实际收听秒数 `time/realtime`，以支持跨端续播状态。`sourceid` 取当前队列来源歌单 id，未知时回退歌曲自身 id。
+- NCBL 失败（未登录/401、PLV 或 PLD 上传失败、业务码非 200、网络异常）时，才回退到文档中的非加密桌面 `/scrobble`（`id`、`sourceid`、`time`）。该路由内部再失败时才回退官方网页日志：`clientlogusf.music.163.com` 的 weapi `/weapi/feedback/weblog`，带 `x-music-web-os: web3`、`Origin/Referer: https://music.163.com`、`csrf_token` 和 `mainSite/mainSiteWeb = "2"`、`content: ""`，先发 `startPlay` 再发 `play`（`time/wifi/download`）。网页接口仅作最后备用，避免 PC 登录态直接调用网页接口触发风控。
+- 内置 Node 18 没有原生 `zlib.zstdCompressSync`。LocalAPI 在加载上游模块前注入一个纯 JS 的 RFC 8878 合法 zstd Raw_Block 帧编码器，因此 NCBL 上传不再错误退回 gzip；`/api/scrobble/v1` 现在是打卡主路径。
 - 客户端把一轮收听建模为「首次真实播放 → 轮次结束」：`播放信息上传` 在首次真实播放时单独发送桌面 `startplay`；`听歌打卡` 只在切歌、自然播完、单曲循环重新开始或停止时按实际累计播放时长结算一次。暂停不结算，暂停恢复不重复发送开始日志，单曲循环每一遍重新开始新轮次。
 - 触发以「已上报的歌曲」为基准（`trackedSong`），不能用 UI 状态推导的换歌标记：`playResolvedSongs` 会在媒体会话确认前把新歌写进 `player.song`，导致首首歌的换歌标记恒为 `false`，整条上报链路不会启动。
 - 只有账号登录态（存在 `MUSIC_U`）才上报；未登录、业务码非 200 或网络失败只放弃当前日志，不做本地重复投递，避免把同一次收听取巧记两次。
 - 播放会话 id（12 位大写字母数字）在一次连续播放内保持不变，队列播完或重新起播时轮换。
-- 两个开关均可在设置「播放与音质 → 音源与同步」独立控制：`播放信息上传` 只负责起播 `startplay`，`听歌打卡` 只负责轮次结束的 `/scrobble` 结算及网页回退。
+- 两个开关均可在设置「播放与音质 → 音源与同步」独立控制：`播放信息上传` 只负责起播桌面 `startplay`，`听歌打卡` 只负责轮次结束的 NCBL 结算及后续回退。
 
 ## 歌词
 
