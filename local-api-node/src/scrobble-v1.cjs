@@ -10,13 +10,6 @@ const {
 } = require('@neteasecloudmusicapienhanced/api/util/ncbl.js');
 const { parseCookie } = require('./weblog.cjs');
 
-function toNcblSourceType(resourceType, sourceType) {
-  if (resourceType === 'dj') return 'djradio';
-  if (sourceType === 'song') return 'track';
-  if (sourceType === 'radio') return 'djradio';
-  return sourceType || 'song';
-}
-
 function buildPlv(ctx, resource, source) {
   return {
     mode: 'circulation',
@@ -97,10 +90,7 @@ function createScrobbleV1({ upload = doUpload } = {}) {
       return { status: 400, body: { code: 400, msg: 'Missing a valid played time.' } };
     }
     const totalTime = Number(query.total) > 0 ? Number(query.total) : playTime;
-    const sourceId = String(query.sourceid || query.sourceId || songId);
     const resourceType = query.resourceType === 'dj' ? 'dj' : 'song';
-    const sourceType = typeof query.source === 'string' ? query.source : 'song';
-    const ncblSourceType = toNcblSourceType(resourceType, sourceType);
     const rawFee = Number(query.fee);
     const fee = rawFee === 1 || rawFee === 4 || rawFee === 8 ? rawFee : 0;
     const cookieObj = parseCookie(query.cookie || '');
@@ -120,11 +110,13 @@ function createScrobbleV1({ upload = doUpload } = {}) {
       fee,
       time: totalTime,
     };
-    const source = {
-      id: sourceId,
-      type: ncblSourceType,
-      name: ncblSourceType,
-    };
+    // NCBL logs describe exactly one played track. Never put the queue playlist id here:
+    // the server may treat a list source as the whole playlist being played, which made one
+    // playback look like uploading a full playlist. Desktop `/scrobble` still receives the
+    // documented playlist/album sourceid on the fallback path.
+    const source = resourceType === 'dj'
+      ? { id: String(songId), type: 'djradio', name: 'list' }
+      : { id: String(songId), type: 'track', name: 'list' };
     const metaJson = buildMetaJson(ctx);
     const cookieStr = buildCookieStr(ctx);
     const ts = Math.floor(Date.now() / 1000);
@@ -182,4 +174,3 @@ function createScrobbleV1({ upload = doUpload } = {}) {
 module.exports = createScrobbleV1;
 module.exports.buildPlv = buildPlv;
 module.exports.buildPld = buildPld;
-module.exports.toNcblSourceType = toNcblSourceType;

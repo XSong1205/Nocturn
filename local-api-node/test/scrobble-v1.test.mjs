@@ -10,7 +10,7 @@ function parseRecord(body) {
   return { time: Number(time), action, json: JSON.parse(json) };
 }
 
-test('scrobble/v1 uploads PLV and PLD with NCBL metadata for cross-device state', async () => {
+test('scrobble/v1 uploads one track (never the queue playlist) with NCBL metadata', async () => {
   const uploads = [];
   const report = createScrobbleV1({
     upload: async (_ctx, _meta, body, cookie, label) => {
@@ -59,8 +59,8 @@ test('scrobble/v1 uploads PLV and PLD with NCBL metadata for cross-device state'
       id: '347230',
       bitrate: 999,
       bitrate_level: 'lossless',
-      sourceId: '12345',
-      sourcetype: 'list',
+      sourceId: '347230',
+      sourcetype: 'track',
       source: 'list',
       fee: 1,
       resource_time: 240,
@@ -72,8 +72,8 @@ test('scrobble/v1 uploads PLV and PLD with NCBL metadata for cross-device state'
   assert.equal(pld.record.json.resource_time, 240);
   assert.equal(pld.record.json.end, 'interrupt');
   assert.equal(pld.record.json.fee, 1);
-  assert.equal(pld.record.json.sourceId, '12345');
-  assert.equal(pld.record.json.sourcetype, 'list');
+  assert.equal(pld.record.json.sourceId, '347230');
+  assert.equal(pld.record.json.sourcetype, 'track');
   assert.match(plv.cookie, /MUSIC_U=token/);
   assert.doesNotMatch(plv.cookie, /HttpOnly|Max-Age/);
 });
@@ -89,7 +89,7 @@ test('scrobble/v1 falls back to track source when no queue source is available',
   await report({ id: '347230', time: 30, source: 'song', cookie: 'MUSIC_U=token' });
   assert.equal(captured.json.sourceId, '347230');
   assert.equal(captured.json.sourcetype, 'track');
-  assert.equal(captured.json.source, 'track');
+  assert.equal(captured.json.source, 'list');
   assert.equal(captured.json.resource_time, 30);
   assert.equal(captured.json.fee, 0);
 });
