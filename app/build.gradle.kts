@@ -214,6 +214,12 @@ val robolectricLegacySdk = configurations.create("robolectricLegacySdk") {
     isTransitive = false
 }
 
+// Android 9 exercises both the legacy lyric renderer and pre-scoped MediaStore writes.
+val robolectricPieSdk = configurations.create("robolectricPieSdk") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(project(":local-api"))
@@ -247,10 +253,11 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     robolectricSdk("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
     robolectricLegacySdk("org.robolectric:android-all-instrumented:11-robolectric-6757853-i7")
+    robolectricPieSdk("org.robolectric:android-all-instrumented:9-robolectric-4913185-2-i7")
 }
 
 val prepareRobolectricSdk = tasks.register<Sync>("prepareRobolectricSdk") {
-    from(robolectricSdk, robolectricLegacySdk)
+    from(robolectricSdk, robolectricLegacySdk, robolectricPieSdk)
     into(layout.buildDirectory.dir("robolectric-sdk"))
 }
 

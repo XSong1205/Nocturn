@@ -57,6 +57,7 @@ internal fun LegacyLyricsView(
     showRomanization: Boolean,
     mainStyle: TextStyle,
     captionStyle: TextStyle,
+    presses: LyricLinePresses? = null,
 ) {
     val activeIndex by remember(lyrics, position) {
         derivedStateOf { lyrics.indexAt(position.intValue.toLong()) }
@@ -92,8 +93,10 @@ internal fun LegacyLyricsView(
                 val onClick = onLineClick?.let { seek ->
                     { haptics.confirm(); seek(line); browsing = false }
                 }
+                val action = presses?.run { Modifier.line(index, line, onClick, showTranslation, showRomanization) }
+                    ?: if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
                 LegacyLyricsRow(
-                    line, active, position, onClick, showTranslation, showRomanization, mainStyle, captionStyle,
+                    line, active, position, action, showTranslation, showRomanization, mainStyle, captionStyle,
                 )
             }
         }
@@ -123,7 +126,7 @@ private fun LegacyLyricsRow(
     line: LyricLine,
     active: Boolean,
     position: IntState,
-    onClick: (() -> Unit)?,
+    modifier: Modifier,
     showTranslation: Boolean,
     showRomanization: Boolean,
     mainStyle: TextStyle,
@@ -147,12 +150,10 @@ private fun LegacyLyricsRow(
             }
         }
     }
-    val action = if (onClick != null) {
-        Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick)
-    } else Modifier
     Column(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .semantics { selected = active }.then(action).padding(vertical = 6.dp),
+            .semantics { selected = active }.clip(MaterialTheme.shapes.small)
+            .then(modifier).padding(vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(

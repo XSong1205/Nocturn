@@ -8,11 +8,14 @@ import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import dev.nocturn.app.data.model.Lyrics
 
 /** Keep ordinary LRC line timing; only real YRC words receive a karaoke sweep. */
-internal fun Lyrics.toAccompanistLyrics(durationMs: Long): SyncedLyrics {
-    val sorted = lines.sortedBy { it.startMs }
-    return SyncedLyrics(sorted.mapIndexed { index, line ->
+internal fun Lyrics.toAccompanistLyrics(
+    durationMs: Long,
+    order: List<Int> = lines.indices.sortedBy { lines[it].startMs },
+): SyncedLyrics {
+    return SyncedLyrics(order.mapIndexed { index, sourceIndex ->
+        val line = lines[sourceIndex]
         val start = line.startMs.coerceIn(0L, Int.MAX_VALUE - 1L)
-        val nextStart = sorted.getOrNull(index + 1)?.startMs
+        val nextStart = order.getOrNull(index + 1)?.let { lines[it].startMs }
         val length = line.durationMs?.takeIf { it > 0L }
             ?: nextStart?.let { (it - start).coerceAtLeast(1L) }
             ?: (durationMs - start).takeIf { it > 0L }

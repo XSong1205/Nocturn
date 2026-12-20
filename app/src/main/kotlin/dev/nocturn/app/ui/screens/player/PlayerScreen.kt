@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,6 +95,8 @@ import androidx.compose.ui.unit.Dp
 import dev.nocturn.app.ui.components.pressScale
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.preview.PreviewData
+import dev.nocturn.app.ui.screens.player.lyricsshare.LyricsShareSheet
+import dev.nocturn.app.ui.screens.player.lyricsshare.LyricsShareState
 import dev.nocturn.app.ui.state.MiniPlayerUiState
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
@@ -133,10 +136,21 @@ fun PlayerScreen(
     val hasRomanization = remember(state.lyrics) { state.lyrics.lines.any { !it.romanization.isNullOrBlank() } }
     val song = state.song
     val artwork = rememberPlayerArtworkState(song)
+    var sharing by retain { mutableStateOf<LyricsShareState?>(null) }
+    val lyrics = state.lyrics
+    val onLyricLineLongClick: ((Int) -> Unit)? = remember(song, lyrics, showTranslation, showRomanization, artwork) {
+        if (song == null) null else { sourceIndex ->
+            if (sharing == null) {
+                sharing = LyricsShareState.open(
+                    song, lyrics, sourceIndex, showTranslation, showRomanization, artwork.presentation,
+                )
+            }
+        }
+    }
     var seekPreview by remember(song?.id) { mutableStateOf<Float?>(null) }
     val immersion = rememberLyricsImmersion(
         active = isActive && showLyrics && song != null,
-        blocked = queueVisible || seekPreview != null,
+        blocked = queueVisible || sharing != null || seekPreview != null,
     )
     val displayedProgress = (seekPreview ?: state.progress).coerceIn(0f, 1f)
     val displayedPositionMs = seekPreview?.let { (it * state.durationMs).toLong() } ?: state.positionMs
@@ -254,6 +268,7 @@ fun PlayerScreen(
                         showRomanization = showRomanization,
                         modifier = if (state.lyrics.isEmpty) Modifier.fillMaxSize() else Modifier.fillMaxSize().then(lyricsModifier),
                         onLineClick = onLyricLineClick,
+                        onLineLongClick = onLyricLineLongClick,
                         songId = song?.id,
                     )
                 },
@@ -304,6 +319,7 @@ fun PlayerScreen(
         }
     }
 
+    sharing?.let { editor -> LyricsShareSheet(editor, onDismiss = { sharing = null }) }
     GlassSheetHost(state.takeIf { queueVisible && song != null }) { queueState ->
         PlayerQueueSheet(
             state = queueState,

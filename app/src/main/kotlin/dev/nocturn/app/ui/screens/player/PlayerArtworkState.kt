@@ -23,6 +23,7 @@ import coil3.BitmapImage
 import coil3.ImageLoader
 import coil3.imageLoader
 import coil3.request.ImageRequest
+import coil3.request.CachePolicy
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
@@ -179,10 +180,11 @@ private suspend fun loadPlayerArtwork(
 }
 
 /** Loads the software bitmap at the size drawn by the Now Playing cover. */
-private suspend fun fetchPlayerArtworkImage(
+internal suspend fun fetchPlayerArtworkImage(
     context: Context,
     imageLoader: ImageLoader,
     imageUrl: String?,
+    cacheOnly: Boolean = false,
 ): ImageBitmap? {
     val resolved = resolvedImageUrl(imageUrl, widthPx = 480) ?: return null
     return try {
@@ -191,6 +193,7 @@ private suspend fun fetchPlayerArtworkImage(
             .size(480, 480)
             .allowHardware(false)
             .bitmapConfig(Bitmap.Config.ARGB_8888)
+            .apply { if (cacheOnly) networkCachePolicy(CachePolicy.DISABLED) }
             .build()
         val result = imageLoader.execute(request) as? SuccessResult ?: return null
         (result.image as? BitmapImage)?.bitmap?.asImageBitmap()

@@ -56,6 +56,16 @@ abstract class PrepareLyricsSources : DefaultTask() {
                         "import com.mocharealm.gaze.capsule.ContinuousRoundedRectangle",
                         "import androidx.compose.material3.MaterialTheme",
                     ).replace("clip(ContinuousRoundedRectangle(8.dp))", "clip(MaterialTheme.shapes.small)")
+                        // The interaction box covers every wrapped row and both captions. Keep
+                        // upstream hit testing, ripple clipping and click-to-follow behavior.
+                        .replace(
+                            "isInteractive: Boolean = true,",
+                            "isInteractive: Boolean = true,\n    interaction: (@Composable (() -> Unit) -> Modifier)? = null,",
+                        )
+                        .replace(
+                            ".combinedClickable(onClick = onLineClicked, onLongClick = onLinePressed)",
+                            ".then(interaction?.invoke(onLineClicked) ?: Modifier.combinedClickable(onClick = onLineClicked, onLongClick = onLinePressed))",
+                        )
                 }
             }
             filesMatching("**/PreparedLineText.kt") {
@@ -84,7 +94,17 @@ abstract class PrepareLyricsSources : DefaultTask() {
                 }
             }
             filesMatching("**/KaraokeLyricsView.kt") {
-                filter { line: String -> line.replace("8f * density.density", "$captionGap * density.density") }
+                filter { line: String ->
+                    line.replace("8f * density.density", "$captionGap * density.density")
+                        .replace(
+                            "scrollChain: LyricsScrollChain? = LyricsScrollChain(),",
+                            "scrollChain: LyricsScrollChain? = LyricsScrollChain(),\n    lineInteraction: (@Composable (Int, () -> Unit) -> Modifier)? = null,",
+                        )
+                        .replace(
+                            "onLinePressed = { onLinePressed(line) },",
+                            "onLinePressed = { onLinePressed(line) },\n                            interaction = lineInteraction?.let { row -> { click -> row(index, click) } },",
+                        )
+                }
             }
         }
     }

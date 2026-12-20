@@ -9,10 +9,11 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -68,9 +69,6 @@ internal fun windowBlurEnabled(): Boolean {
 
 /** Radius of the frosted backdrop behind glass sheets, matching the mini player capsule. */
 private val GlassSheetBlurRadius = 32.dp
-
-/** Top corner radius of a glass sheet, matching the expressive shape scale. */
-private val GlassSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 /**
  * Container tint for a glass sheet: a translucent container tone while the window behind is being
@@ -182,6 +180,8 @@ internal class DialogBlur {
  * @param onDismissRequest called when the sheet or its scrim is dismissed.
  * @param sheetState state of the sheet, normally created with `rememberBottomSheetState`.
  * @param blurRadius radius of the backdrop blur behind the sheet window.
+ * @param sheetMaxWidth maximum width for adaptive, multi-pane sheets.
+ * @param properties modal behavior, including whether a nested preview handles back first.
  */
 @Composable
 fun GlassModalBottomSheet(
@@ -189,6 +189,8 @@ fun GlassModalBottomSheet(
     sheetState: SheetState,
     modifier: Modifier = Modifier,
     blurRadius: Dp = GlassSheetBlurRadius,
+    sheetMaxWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
+    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val blur = windowBlurEnabled()
@@ -197,7 +199,9 @@ fun GlassModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier.then(geometry.modifier),
         sheetState = sheetState,
-        shape = GlassSheetShape,
+        sheetMaxWidth = sheetMaxWidth,
+        properties = properties,
+        shape = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)),
         containerColor = glassSheetContainerColor(blur),
         contentColor = MaterialTheme.colorScheme.onSurface,
         // A lighter scrim lets the frosted page stay visible around the sheet.

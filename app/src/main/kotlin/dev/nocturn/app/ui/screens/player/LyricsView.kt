@@ -104,6 +104,8 @@ internal enum class LyricsStage {
     Content,
 }
 
+internal typealias LyricLineInteraction = @Composable (index: Int, click: () -> Unit) -> Modifier
+
 /** Share loading, empty and playback-clock behavior across both lyrics renderers. */
 @Composable
 internal fun LyricsView(
@@ -121,6 +123,7 @@ internal fun LyricsView(
     playbackSpeed: Float = 1f,
     positionOverride: Boolean = false,
     songId: Long? = null,
+    onLineLongClick: ((Int) -> Unit)? = null,
 ) {
     val currentStage = when {
         lyrics.isEmpty && loading -> LyricsStage.Loading
@@ -156,13 +159,16 @@ internal fun LyricsView(
                         positionMs, durationMs, playing, positionSampledAtNanos,
                         positionDiscontinuity, playbackSpeed, positionOverride,
                     )
-                    PlatformLyricsContent(lyrics, position, onLineClick, showTranslation, showRomanization) {
-                        val synced = remember(lyrics, durationMs) { lyrics.toAccompanistLyrics(durationMs) }
+                    PlatformLyricsContent(
+                        lyrics, position, onLineClick, onLineLongClick, showTranslation, showRomanization,
+                    ) { interaction ->
+                        val order = remember(lyrics) { lyrics.lines.indices.sortedBy { lyrics.lines[it].startMs } }
+                        val synced = remember(lyrics, durationMs) { lyrics.toAccompanistLyrics(durationMs, order) }
                         val listState = rememberLyricsLazyListState(
                             initialFirstVisibleItemIndex = lyrics.indexAt(positionMs).coerceAtLeast(0),
                         )
                         LyricsRenderer(
-                            lyrics, synced, listState, position, onLineClick,
+                            lyrics, synced, order, listState, position, onLineClick, interaction,
                             showTranslation, showRomanization, positionOverride, Modifier.fillMaxSize(),
                         )
                     }
@@ -177,9 +183,11 @@ internal fun LyricsView(
 private fun LyricsRenderer(
     lyrics: Lyrics,
     synced: SyncedLyrics,
+    order: List<Int>,
     listState: LyricsLazyListState,
     position: IntState,
     onLineClick: ((LyricLine) -> Unit)?,
+    interaction: LyricLineInteraction?,
     showTranslation: Boolean,
     showRomanization: Boolean,
     scrubbing: Boolean,
@@ -208,9 +216,9 @@ private fun LyricsRenderer(
     }
     val timeProvider = remember(position) { { position.intValue } }
     val typography = MaterialTheme.typography
-    val onClick = remember(lyrics, synced, onLineClick, haptics) {
+    val onClick = remember(lyrics, synced, order, onLineClick, haptics) {
         { clicked: ISyncedLine ->
-            val index = synced.lines.indexOf(clicked)
+            val index = order.getOrNull(synced.lines.indexOfFirst { it === clicked }) ?: -1
             if (index in lyrics.lines.indices) {
                 if (index < previousIndexRef[0]) {
                     isBackward = true
@@ -235,6 +243,7 @@ private fun LyricsRenderer(
             currentPosition = timeProvider,
             onLineClicked = onClick,
             onLinePressed = {},
+            lineInteraction = interaction?.let { row -> { index, click -> row(order[index], click) } },
             modifier = Modifier.fillMaxSize().testTag("player-lyrics-list").semantics {
                 currentLine?.let { line ->
                     text = AnnotatedString(listOfNotNull(

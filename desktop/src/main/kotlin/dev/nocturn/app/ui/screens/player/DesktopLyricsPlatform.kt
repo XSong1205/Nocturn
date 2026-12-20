@@ -13,7 +13,8 @@ internal fun PlatformLyricsContent(
     lyrics: Lyrics,
     position: IntState,
     onLineClick: ((LyricLine) -> Unit)?,
+    onLineLongClick: ((Int) -> Unit)?,
     showTranslation: Boolean,
     showRomanization: Boolean,
-    content: @Composable () -> Unit,
-) = content()
+    content: @Composable (LyricLineInteraction?) -> Unit,
+) = content(null)
