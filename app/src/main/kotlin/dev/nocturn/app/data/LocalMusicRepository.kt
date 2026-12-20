@@ -1092,8 +1092,11 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                     id = songId,
                     time = timeSeconds,
                     total = totalSeconds?.takeIf { it > 0 } ?: timeSeconds,
-                    sourceId = resolvedSourceId,
-                    source = source,
+                    // NCBL logs a single played track. Passing the playlist id here made the
+                    // server treat one listen as the whole playlist; keep the queue source only
+                    // for the documented non-encrypted fallback below.
+                    sourceId = songId,
+                    source = "song",
                     name = songName,
                     artist = artistName,
                     bitrate = level?.let { ncblBitrate(it) },

@@ -106,7 +106,7 @@
 
 约定与实现要点：
 
-- 「听歌打卡」主路径是 NCBL `/scrobble/v1`：Node 适配器按 SPlayer-Next 的 PLV/PLD 字段写入真实 `fee`、`bitrate_level`、`sourceid`、来源类型（歌单 `list`、单曲 `track` 等）、`resource_time` 和实际收听秒数 `time/realtime`，以支持跨端续播状态。`sourceid` 取当前队列来源歌单 id，未知时回退歌曲自身 id。
+- 「听歌打卡」主路径是 NCBL `/scrobble/v1`：Node 适配器写入真实 `fee`、`bitrate_level`、`resource_time` 和实际收听秒数 `time/realtime`，以支持跨端续播状态。NCBL 的 PLV/PLD 始终只描述当前单曲：`sourceId` 使用歌曲自身 id、`sourcetype = "track"`、`source = "list"`；**不能把队列歌单 id 写进 NCBL 来源**，否则一次播放会被服务端当成整张歌单上传。队列来源歌单 id 只在第二层非加密桌面 `/scrobble` 回退时按文档传入。
 - NCBL 失败（未登录/401、PLV 或 PLD 上传失败、业务码非 200、网络异常）时，才回退到文档中的非加密桌面 `/scrobble`（`id`、`sourceid`、`time`）。该路由内部再失败时才回退官方网页日志：`clientlogusf.music.163.com` 的 weapi `/weapi/feedback/weblog`，带 `x-music-web-os: web3`、`Origin/Referer: https://music.163.com`、`csrf_token` 和 `mainSite/mainSiteWeb = "2"`、`content: ""`，先发 `startPlay` 再发 `play`（`time/wifi/download`）。网页接口仅作最后备用，避免 PC 登录态直接调用网页接口触发风控。
 - 内置 Node 18 没有原生 `zlib.zstdCompressSync`。LocalAPI 在加载上游模块前注入一个纯 JS 的 RFC 8878 合法 zstd Raw_Block 帧编码器，因此 NCBL 上传不再错误退回 gzip；`/api/scrobble/v1` 现在是打卡主路径。
 - 客户端把一轮收听建模为「首次真实播放 → 轮次结束」：`播放信息上传` 在首次真实播放时单独发送桌面 `startplay`；`听歌打卡` 只在切歌、自然播完、单曲循环重新开始或停止时按实际累计播放时长结算一次。暂停不结算，暂停恢复不重复发送开始日志，单曲循环每一遍重新开始新轮次。
