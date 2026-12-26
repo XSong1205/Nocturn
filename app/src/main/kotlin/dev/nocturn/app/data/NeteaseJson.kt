@@ -76,6 +76,7 @@ internal object NeteaseJson {
             fee = value.int("fee"),
             coverUrl = value.string("picUrl")?.trim()?.takeIf { it.isNotEmpty() },
             alias = parseAlias(value),
+            loudnessGainDb = parseLoudnessGainDb(value),
         )
     }
 
@@ -102,7 +103,8 @@ internal object NeteaseJson {
             val id = entry.long("id")?.takeIf { it > 0 && it in requested } ?: continue
             val url = sanitizeStreamUrl(entry.string("url")) ?: continue
             val level = entry.string("level")
-            urls[id] = AudioStream(url, AudioQuality.entries.find { it.value == level }, quality)
+            val peak = entry.double("peak")?.takeIf { it.isFinite() && it > 0.0 }
+            urls[id] = AudioStream(url, AudioQuality.entries.find { it.value == level }, quality, peak)
         }
         return urls
     }
@@ -898,6 +900,16 @@ internal object NeteaseJson {
     }
 
     private val DATA_URL_PREFIX = Regex("^data:[^,]*;base64,", RegexOption.IGNORE_CASE)
+    private val LOUDNESS_QUALITY_KEYS = listOf("hr", "sq", "h", "m", "l")
+
+    /** Highest-quality rendition's `vd` gives the per-track gain to NetEase's -14 LUFS target. */
+    private fun parseLoudnessGainDb(song: JsonObject): Double? {
+        val vd = LOUDNESS_QUALITY_KEYS.firstNotNullOfOrNull { quality ->
+            song.obj(quality)?.long("vd")
+        } ?: song.long("vd")
+        return TrackLoudness.gainDbFromVd(vd)
+    }
+
     private const val MAX_SUGGESTIONS = 10
     private const val MAX_HOT_SEARCHES = 20
 }
@@ -933,6 +945,8 @@ internal fun JsonObject.string(key: String): String? =
 internal fun JsonObject.long(key: String): Long? = content(key)?.trim()?.toLongOrNull()
 
 internal fun JsonObject.int(key: String): Int? = content(key)?.trim()?.toIntOrNull()
+
+internal fun JsonObject.double(key: String): Double? = content(key)?.trim()?.toDoubleOrNull()
 
 internal fun JsonObject.bool(key: String): Boolean? {
     val primitive = this[key] as? JsonPrimitive ?: return null

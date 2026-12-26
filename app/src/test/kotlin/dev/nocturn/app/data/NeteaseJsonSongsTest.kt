@@ -131,4 +131,52 @@ class NeteaseJsonSongsTest {
         assertEquals(setOf(7L, 8L), urls.keys)
         assertTrue(urls.values.all { it == null })
     }
+
+    @Test
+    fun songLoudnessUsesTheBestAvailableQualityVd() {
+        val song = NeteaseJson.parseSong(
+            json(
+                """
+                {
+                  "id": 1357375695,
+                  "name": "海阔天空",
+                  "l": {"vd": 8220},
+                  "m": {"vd": 6570},
+                  "h": {"vd": 3991},
+                  "sq": {"vd": 4001}
+                }
+                """.trimIndent(),
+            ),
+        )
+        // -14 LUFS corresponds to 0 dB, so vd / 10000 is the per-track balance gain.
+        assertEquals(0.4001, song?.loudnessGainDb!!, 1e-9)
+
+        val quieter = NeteaseJson.parseSong(
+            json("""{"id":2,"name":"轻音乐","h":{"vd":95615},"l":{"vd":100000}}"""),
+        )
+        assertEquals(9.5615, quieter?.loudnessGainDb!!, 1e-9)
+
+        val unknown = NeteaseJson.parseSong(json("""{"id":3,"name":"无响度元数据"}"""))
+        assertNull(unknown?.loudnessGainDb)
+    }
+
+    @Test
+    fun streamCandidatesCarryTheReportedLinearPeakAndIgnoreMissingPeaks() {
+        val streams = NeteaseJson.parseStreamCandidates(
+            json(
+                """
+                {"data":[
+                  {"id":1,"url":"https://example.test/1","level":"exhigh","peak":0.7162},
+                  {"id":2,"url":"https://example.test/2","level":"exhigh","peak":null},
+                  {"id":3,"url":"https://example.test/3","level":"exhigh","peak":0}
+                ]}
+                """.trimIndent(),
+            ),
+            listOf(1L, 2L, 3L),
+            AudioQuality.Exhigh,
+        )
+        assertEquals(0.7162, streams.getValue(1L).peakLinear!!, 0.0)
+        assertNull(streams.getValue(2L).peakLinear)
+        assertNull(streams.getValue(3L).peakLinear)
+    }
 }

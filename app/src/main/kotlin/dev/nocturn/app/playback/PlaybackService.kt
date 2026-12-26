@@ -63,6 +63,7 @@ class PlaybackService : MediaSessionService() {
     private val currentMediaId = MutableStateFlow<String?>(null)
     private var favoriteSync: Job? = null
     private var mediaItemListener: Player.Listener? = null
+    private var trackGainListener: Player.Listener? = null
     private var volumeBalanceSetting: AutoCloseable? = null
 
     override fun onCreate() {
@@ -77,8 +78,8 @@ class PlaybackService : MediaSessionService() {
         val container = (application as NocturnApplication).container
         val upstreamFactory = DefaultDataSource.Factory(this)
         val settings = container.settings
-        val volumeBalance = VolumeBalanceAudioProcessor(settings.volumeBalanceEnabled)
-        volumeBalanceSetting = settings.observeVolumeBalanceEnabled { volumeBalance.enabled = it }
+        val trackGain = TrackGainAudioProcessor(settings.volumeBalanceEnabled)
+        volumeBalanceSetting = settings.observeVolumeBalanceEnabled { trackGain.enabled = it }
         val streamFactory = RefreshingStreamDataSource.Factory(
             upstreamFactory,
             selectStream = { seed ->
@@ -106,7 +107,7 @@ class PlaybackService : MediaSessionService() {
                 MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedByDescending { it.hardwareAccelerated }
             }
         }
-        val renderers = VolumeBalanceRenderersFactory(this, volumeBalance)
+        val renderers = DspRenderersFactory(this, listOf(trackGain))
             .setMediaCodecSelector(selector)
             .setEnableDecoderFallback(settings.decoderFallback)
         val exoPlayer = ExoPlayer.Builder(this, renderers)
@@ -124,6 +125,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player = exoPlayer
+        startTrackGainSync(exoPlayer, trackGain)
 
         val contentIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -141,6 +143,18 @@ class PlaybackService : MediaSessionService() {
         mediaSession = session
         startFavoriteSync(session, exoPlayer, container.favorites)
         container.lyriconManager.start()
+    }
+
+    /** Feeds each queue item's static balance gain to the DSP chain as playback moves between songs. */
+    private fun startTrackGainSync(exoPlayer: ExoPlayer, processor: TrackGainAudioProcessor) {
+        processor.setTrackGainDb(MediaItemMapping.playbackGainDbOf(exoPlayer.currentMediaItem))
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                processor.setTrackGainDb(MediaItemMapping.playbackGainDbOf(mediaItem))
+            }
+        }
+        trackGainListener = listener
+        exoPlayer.addListener(listener)
     }
 
     /** Keeps the heart button's icon and enabled state in step with the shared favorite state. */
@@ -202,6 +216,8 @@ class PlaybackService : MediaSessionService() {
         favoriteSync = null
         volumeBalanceSetting?.close()
         volumeBalanceSetting = null
+        trackGainListener?.let { player?.removeListener(it) }
+        trackGainListener = null
         mediaItemListener?.let { player?.removeListener(it) }
         mediaItemListener = null
         serviceScope.cancel()

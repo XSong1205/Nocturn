@@ -1687,7 +1687,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 PlayableSong.from(song, Uri.fromFile(File(local)).toString())
             } else {
                 val stream = streams[song.id] ?: return@mapNotNull null
-                PlayableSong.from(song, stream.url).copy(
+                PlayableSong.from(song, stream.url, stream.peakLinear).copy(
                     streamRequest = StreamRequest(
                         song.id,
                         stream.reportedQuality ?: stream.requestedQuality,

@@ -100,7 +100,7 @@ fun SettingsPlaybackScreen(
                     ) {
                         ToggleSetting(
                             "音量平衡",
-                            "实时均衡歌曲响度，减小不同歌曲之间的音量落差",
+                            "按每首歌的响度自动调整增益，减小歌曲之间的音量落差",
                             state.volumeBalanceEnabled,
                             onVolumeBalanceChange,
                             "settings-volume-balance-switch",

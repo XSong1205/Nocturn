@@ -28,6 +28,8 @@ data class Song(
     val fee: Int? = null,
     val coverUrl: String? = null,
     val alias: String? = null,
+    /** Static gain to the -14 LUFS balance target, decoded from NetEase's per-quality `vd`. */
+    val loudnessGainDb: Double? = null,
 ) {
     val artistText: String
         get() = artists.joinToString(" / ") { it.name }.ifBlank { "未知歌手" }

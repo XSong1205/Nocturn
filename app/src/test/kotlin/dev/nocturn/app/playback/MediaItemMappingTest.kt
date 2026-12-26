@@ -1,5 +1,8 @@
 package dev.nocturn.app.playback
 
+import dev.nocturn.app.data.TrackLoudness
+import dev.nocturn.app.data.model.ArtistRef
+import dev.nocturn.app.data.model.Song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -63,6 +66,44 @@ class MediaItemMappingTest {
         assertNull(MediaItemMapping.buildMediaItem(playableSong(url = "")))
         assertNull(MediaItemMapping.buildMediaItem(playableSong(url = "   ")))
         assertNull(MediaItemMapping.buildMediaItem(playableSong(url = "ftp://example.com/a.mp3")))
+    }
+
+    @Test
+    fun staticBalanceGainTravelsWithTheQueueItemAndIsCappedByTheStreamPeak() {
+        val song = Song(
+            id = 42L,
+            name = "夜航星",
+            artists = listOf(ArtistRef(1L, "测试歌手")),
+            album = null,
+            durationMs = 245_000L,
+            loudnessGainDb = 9.5615,
+        )
+        val playable = PlayableSong.from(song, "https://m701.music.126.net/stream.mp3", peakLinear = 0.7162)
+        val expected = TrackLoudness.peakSafeGainDb(9.5615, 0.7162)
+        assertEquals(expected, playable.playbackGainDb!!, 0.0)
+        assertTrue("The known peak must cap the boost below the raw vd gain", expected < 9.5615)
+
+        val item = requireNotNull(MediaItemMapping.buildMediaItem(playable))
+
+        assertEquals(expected, MediaItemMapping.playbackGainDbOf(item)!!, 0.0)
+        assertNull("Tracks without loudness metadata must not carry a gain", MediaItemMapping.playbackGainDbOf(MediaItemMapping.buildMediaItem(playableSong())))
+    }
+
+    @Test
+    fun localDownloadWithoutStreamPeakKeepsTheDesiredGainForTheFallbackLimiter() {
+        val song = Song(
+            id = 7L,
+            name = "下载歌曲",
+            artists = listOf(ArtistRef(1L, "歌手")),
+            album = null,
+            durationMs = 100_000L,
+            loudnessGainDb = -4.5,
+        )
+        val playable = PlayableSong.from(song, "file:///data/user/0/dev.nocturn.app/files/downloads/7.flac")
+
+        assertEquals(-4.5, playable.playbackGainDb!!, 0.0)
+        val item = requireNotNull(MediaItemMapping.buildMediaItem(playable))
+        assertEquals(-4.5, MediaItemMapping.playbackGainDbOf(item)!!, 0.0)
     }
 
     @Test

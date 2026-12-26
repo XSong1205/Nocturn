@@ -1,6 +1,7 @@
 package dev.nocturn.app.playback
 
 import dev.nocturn.app.data.model.Song
+import dev.nocturn.app.data.TrackLoudness
 import kotlinx.coroutines.flow.StateFlow
 
 enum class RepeatMode { Off, All, One }
@@ -15,9 +16,11 @@ data class PlayableSong(
     val durationMs: Long,
     val url: String,
     val streamRequest: StreamRequest? = null,
+    /** Constant gain for this song's volume balance, already capped by any known stream peak. */
+    val playbackGainDb: Double? = null,
 ) {
     companion object {
-        fun from(song: Song, url: String) = PlayableSong(
+        fun from(song: Song, url: String, peakLinear: Double? = null) = PlayableSong(
             id = song.id,
             title = song.name,
             artist = song.artistText,
@@ -25,6 +28,7 @@ data class PlayableSong(
             coverUrl = song.cover,
             durationMs = song.durationMs,
             url = url,
+            playbackGainDb = song.loudnessGainDb?.let { TrackLoudness.peakSafeGainDb(it, peakLinear) },
         )
     }
 }

@@ -1,34 +1,49 @@
 # 音量平衡（ExoPlayer）
 
-`PlaybackService` 的 ExoPlayer 音频管线通过 `VolumeBalanceRenderersFactory` 安装
-`VolumeBalanceAudioProcessor`。处理发生在解码后的 PCM 阶段，因此对在线流、下载文件和
-第三方匹配音源同样有效，也不依赖歌曲元数据。
+当前的「音量平衡」是**逐曲静态增益**：每首歌开播前根据网易云提供的响度数据算出固定增益，整首歌
+保持这个增益不变，不做实时 RMS 跟踪，也不改变歌曲的动态。目标是让不同歌曲的听感音量更一致。
 
-## 处理流程
+## 数据来源与计算
 
-1. 以 10 ms 为一个分析块计算所有声道合起来的 RMS，静音或低于 -55 dBFS 的段落不参与增益决策。
-2. 以 -12 dBFS RMS 为目标，得到每块期望增益，并限制在 -12 dB 到 +12 dB 之间。
-   - 需要压小时使用 30 ms 的快速 attack；
-   - 需要提升时使用 350 ms 的慢速 release，避免呼吸感与抽吸感。
-3. 峰值限制器在施加增益前先更新峰值包络（120 ms 释放）。增益最多把峰值推到 0.98（约 -0.2 dBFS），
-   并且不会把原始峰值压到单位增益以下，所以原始满刻度素材不会被二次衰减或削波。
-4. 每个新的曲目或 seek 都会在 `flush` 时把增益重置为单位增益。
+1. `song/detail`、搜索等歌曲响应里的分音质对象（`hr`/`sq`/`h`/`m`/`l`）带有 `vd` 字段。
+   `NeteaseJson.parseSong` 取最高可用音质的 `vd`，按 `loudness = -14 - vd / 10000` LUFS
+   换算，并存为 `Song.loudnessGainDb = vd / 10000`（dB），即到 -14 LUFS 目标所需的增益，
+   限制在 ±24 dB 内。`TrackLoudness` 集中实现这两个公式。
+2. `song/url/v1` 返回的 `peak` 是实际交付码流的线性峰值。`AudioStream.peakLinear` 将它带到
+   `PlayableSong.from`；对需要提升的歌曲，静态增益不会超过
+   `20 * log10(0.98 / peak)`（且不低于 0 dB），避免把已知峰值推过 0.98 造成削波。
+   原本就放得较响、需要衰减的歌曲完整保留负增益。
+3. 最终增益写入 `MediaItem` 的 `MediaMetadata.extras`，`PlaybackService` 在
+   `onMediaItemTransition` 时读回并调用 `TrackGainAudioProcessor.setTrackGainDb`。
+   切歌时每首歌用自己的固定增益；某个来源没有可用 `vd` 时增益为 0 dB（不处理）。
 
-这是实时 RMS 响度均衡，不是经过认证的 EBU R128 / ITU-R BS.1770 积分响度测量，也不改写原始文件。
-由于提升幅度受到峰值余量限制，高动态、峰值接近满刻度的安静素材不会像压缩器那样被强行拉平。
+下载文件会把 `loudnessGainDb` 一并持久化到下载索引。旧版本已下载且索引里没有该字段的条目
+在重新下载或元数据刷新前按 0 dB 播放。
 
-## 开关
+## 峰值保护
 
-设置持久化键为 `volume-balance-enabled`，默认开启。`PlaybackService` 订阅该偏好变化并直接更新处理器的
-`enabled` 标志：关闭时在约 50 ms 内平滑回到单位增益，开启时重新进入上述均衡过程。处理器的输出格式与输入
-一致，始终处于激活状态，因此切换开关不需要重建 ExoPlayer 的 AudioSink。
+正常情况下 `peak` 已经在选增益时预留了余量。若某个来源没有返回 `peak`，而 `vd` 给出了正增益，
+`TrackGainAudioProcessor` 会启用零延迟峰值限制器：峰值包络（120 ms 释放）只限制提升量，
+不会把原始满刻度素材压到单位增益以下；负增益不走限制器。增益在 `flush` 或切歌时重置峰值包络。
 
-为让自定义处理器链参与处理，Float PCM 输出在该 RenderersFactory 中关闭；Media3 的默认处理器链仍会在
-音量平衡之后追加静音跳过与倍速处理。
+## 开关与 DSP 扩展
+
+设置持久化键为 `volume-balance-enabled`，默认开启。`PlaybackService` 订阅它并直接更新
+`TrackGainAudioProcessor.enabled`：关闭时所有歌曲立即回到单位增益，开启时重新应用当前歌曲的
+静态增益，不需要重建 ExoPlayer。
+
+`DspRenderersFactory` 接收一个 `AudioProcessor` 列表并关闭 Float PCM 输出，使自定义处理器链
+生效；Media3 默认的静音跳过与倍速处理仍排在其后。以后要加其他 DSP，只需把处理器追加到
+`PlaybackService` 传给工厂的列表。
+
+上一版的实时响度均衡器 `VolumeBalanceAudioProcessor` 及其实验测试仍然保留在源码中，方便后续
+做 DSP 扩展，但当前播放管线**不会安装它**。
 
 ## 验证
 
-`VolumeBalanceAudioProcessorTest` 使用内存中合成的 PCM 覆盖：关闭时逐位透传、偏小与偏大的稳态信号收敛到
-目标、瞬态峰值限制、安静段落后突然出现满刻度的防溢出、关闭时的淡出、`flush` 重置、格式切换等到
-`flush` 后才生效，以及 Float PCM 路径。
-Android 主机单元测试不需要真实音频输出设备；真机听感与不同输出设备上的增益仍需设备验证。
+- `TrackLoudnessTest`：`vd` 换算、边界、峰值余量封顶、负增益保留。
+- `NeteaseJsonSongsTest` / `MediaItemMappingTest`：歌曲与码流元数据解析、增益随队列项传递。
+- `TrackGainAudioProcessorTest`：固定增益、静音/关闭透传、衰减、未知峰值时的限制器、切歌切换
+  增益、格式切换等。
+- `SettingsStoreTest` / `SettingsViewModelTest` / `SettingsScreensTest`：开关持久化与界面。
+- 这些都是主机端确定性测试；不同手机、蓝牙耳机与系统音效下的实际听感仍需真机对比。

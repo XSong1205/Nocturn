@@ -104,6 +104,7 @@ internal class DownloadStore(context: Context) {
         song.fee?.let { put(KEY_FEE, it) }
         song.coverUrl?.let { put(KEY_COVER_URL, it) }
         song.alias?.let { put(KEY_ALIAS, it) }
+        song.loudnessGainDb?.takeIf { it.isFinite() }?.let { put(KEY_LOUDNESS_GAIN_DB, it) }
     }
 
     private fun parseEntry(json: JSONObject): DownloadEntry? {
@@ -153,6 +154,11 @@ internal class DownloadStore(context: Context) {
             fee = if (json.has(KEY_FEE) && !json.isNull(KEY_FEE)) json.optInt(KEY_FEE) else null,
             coverUrl = json.stringOrNull(KEY_COVER_URL),
             alias = json.stringOrNull(KEY_ALIAS),
+            loudnessGainDb = if (json.has(KEY_LOUDNESS_GAIN_DB) && !json.isNull(KEY_LOUDNESS_GAIN_DB)) {
+                json.optDouble(KEY_LOUDNESS_GAIN_DB).takeIf { it.isFinite() }
+            } else {
+                null
+            },
         )
     }
 
@@ -203,6 +209,7 @@ internal class DownloadStore(context: Context) {
         const val KEY_FEE = "fee"
         const val KEY_COVER_URL = "coverUrl"
         const val KEY_ALIAS = "alias"
+        const val KEY_LOUDNESS_GAIN_DB = "loudnessGainDb"
         const val KEY_QUALITY = "quality"
         const val KEY_SIZE_BYTES = "sizeBytes"
         const val KEY_CREATED_AT = "createdAt"

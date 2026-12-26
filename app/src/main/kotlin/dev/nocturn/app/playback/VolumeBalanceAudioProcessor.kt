@@ -26,6 +26,9 @@ import kotlin.math.roundToInt
  * The processor is always active once configured (it passes audio through at unity when disabled)
  * so the user-facing switch can take effect immediately, with a short fade, instead of requiring
  * ExoPlayer to tear down and rebuild its audio sink.
+ *
+ * This is an experimental real-time leveller kept for future DSP work. The shipped volume balance
+ * uses the per-song static gain in [TrackGainAudioProcessor] instead.
  */
 @OptIn(UnstableApi::class)
 internal class VolumeBalanceAudioProcessor(enabled: Boolean = true) : BaseAudioProcessor() {

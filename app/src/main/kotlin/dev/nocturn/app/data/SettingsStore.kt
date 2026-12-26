@@ -63,7 +63,7 @@ class SettingsStore(context: Context) {
         get() = preferences.getBoolean("decoder-fallback", true)
         set(value) { preferences.edit { putBoolean("decoder-fallback", value) } }
 
-    /** Real-time ExoPlayer loudness levelling; on by default so song-to-song volume stays even. */
+    /** Per-song ExoPlayer loudness balancing; on by default so song-to-song volume stays even. */
     var volumeBalanceEnabled: Boolean
         get() = preferences.getBoolean(KEY_VOLUME_BALANCE_ENABLED, true)
         set(value) { preferences.edit { putBoolean(KEY_VOLUME_BALANCE_ENABLED, value) } }

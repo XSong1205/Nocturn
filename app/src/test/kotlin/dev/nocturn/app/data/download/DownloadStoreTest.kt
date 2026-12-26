@@ -54,6 +54,7 @@ class DownloadStoreTest {
                 fee = 1,
                 coverUrl = "https://example.invalid/cover.jpg",
                 alias = "Nocturne",
+                loudnessGainDb = 3.25,
             ),
             quality = AudioQuality.Lossless,
             filePath = payload.absolutePath,

@@ -3,7 +3,13 @@ package dev.nocturn.app.data
 import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.localapi.client.ImmerseType
 
-data class AudioStream(val url: String, val reportedQuality: AudioQuality?, val requestedQuality: AudioQuality)
+data class AudioStream(
+    val url: String,
+    val reportedQuality: AudioQuality?,
+    val requestedQuality: AudioQuality,
+    /** Linear sample peak reported for this exact rendition, when the provider supplies it. */
+    val peakLinear: Double? = null,
+)
 
 internal suspend fun MusicRepository.rankedStreams(
     ids: List<Long>,
