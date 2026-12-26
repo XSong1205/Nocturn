@@ -1,6 +1,7 @@
 package dev.nocturn.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.core.content.edit
@@ -61,6 +62,20 @@ class SettingsStore(context: Context) {
     var decoderFallback: Boolean
         get() = preferences.getBoolean("decoder-fallback", true)
         set(value) { preferences.edit { putBoolean("decoder-fallback", value) } }
+
+    /** Real-time ExoPlayer loudness levelling; on by default so song-to-song volume stays even. */
+    var volumeBalanceEnabled: Boolean
+        get() = preferences.getBoolean(KEY_VOLUME_BALANCE_ENABLED, true)
+        set(value) { preferences.edit { putBoolean(KEY_VOLUME_BALANCE_ENABLED, value) } }
+
+    /** Observes changes to [volumeBalanceEnabled] so a running player can apply them immediately. */
+    fun observeVolumeBalanceEnabled(listener: (Boolean) -> Unit): AutoCloseable {
+        val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_VOLUME_BALANCE_ENABLED) listener(volumeBalanceEnabled)
+        }
+        preferences.registerOnSharedPreferenceChangeListener(preferencesListener)
+        return AutoCloseable { preferences.unregisterOnSharedPreferenceChangeListener(preferencesListener) }
+    }
 
     var themeMode: ThemeMode
         get() = runCatching { ThemeMode.valueOf(preferences.getString(KEY_THEME, null) ?: "") }
@@ -282,6 +297,7 @@ class SettingsStore(context: Context) {
         const val KEY_QUALITY = "audio-quality"
         const val KEY_IMMERSE_TYPE = "audio-immerse-type"
         const val KEY_UNBLOCK_ENABLED = "audio-unblock-enabled"
+        const val KEY_VOLUME_BALANCE_ENABLED = "volume-balance-enabled"
         const val KEY_HAPTICS = "haptics-enabled"
         const val KEY_PLAYBACK_SPEED = "playback-speed"
         const val KEY_PLAYBACK_MODE = "playback-mode"

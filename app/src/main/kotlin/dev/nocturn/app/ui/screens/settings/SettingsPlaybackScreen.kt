@@ -39,6 +39,7 @@ fun SettingsPlaybackScreen(
     onQualityOrderChange: (StreamingNetwork, List<AudioQuality>) -> Unit = { _, _ -> },
     onDecoderPreferenceChange: (DecoderPreference) -> Unit = {},
     onDecoderFallbackChange: (Boolean) -> Unit = {},
+    onVolumeBalanceChange: (Boolean) -> Unit = {},
     onImmerseTypeChange: (ImmerseType) -> Unit = {},
     onUnblockEnabledChange: (Boolean) -> Unit = {},
     onPlayInfoUploadChange: (Boolean) -> Unit = {},
@@ -90,6 +91,20 @@ fun SettingsPlaybackScreen(
                             SettingsDivider()
                             EditSetting("沉浸环绕声类型", state.immerseType.displayName(), { showImmersion = true })
                         }
+                    }
+                }
+                item {
+                    SettingsSection(
+                        title = "声音",
+                        modifier = Modifier.testTag("settings-sound-group"),
+                    ) {
+                        ToggleSetting(
+                            "音量平衡",
+                            "实时均衡歌曲响度，减小不同歌曲之间的音量落差",
+                            state.volumeBalanceEnabled,
+                            onVolumeBalanceChange,
+                            "settings-volume-balance-switch",
+                        )
                     }
                 }
                 item {

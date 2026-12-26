@@ -692,6 +692,7 @@ private fun SettingsPlaybackRoute(model: NocturnViewModel) {
         onQualityOrderChange = model::setQualityOrder,
         onDecoderPreferenceChange = model::setDecoderPreference,
         onDecoderFallbackChange = model::setDecoderFallback,
+        onVolumeBalanceChange = model::setVolumeBalanceEnabled,
         onImmerseTypeChange = model::setImmerseType,
         onUnblockEnabledChange = model::setUnblockEnabled,
         onPlayInfoUploadChange = model::setPlayInfoUploadEnabled,

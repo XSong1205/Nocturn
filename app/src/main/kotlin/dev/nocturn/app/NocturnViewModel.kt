@@ -133,6 +133,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             mobileOrder = settings.qualityOrder(StreamingNetwork.Mobile),
             decoderPreference = settings.decoderPreference,
             decoderFallback = settings.decoderFallback,
+            volumeBalanceEnabled = settings.volumeBalanceEnabled,
             immerseType = settings.immerseType,
             unblockEnabled = settings.unblockEnabled,
             themeMode = settings.themeMode,
@@ -1375,6 +1376,11 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     fun setDecoderFallback(enabled: Boolean) {
         settings.decoderFallback = enabled
         mutableSettings.update { it.copy(decoderFallback = enabled) }
+    }
+
+    fun setVolumeBalanceEnabled(enabled: Boolean) {
+        settings.volumeBalanceEnabled = enabled
+        mutableSettings.update { it.copy(volumeBalanceEnabled = enabled) }
     }
 
     fun setImmerseType(type: ImmerseType) {

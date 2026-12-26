@@ -161,6 +161,25 @@ class SettingsScreensTest {
         assertEquals(listOf(AudioQuality.Hires, AudioQuality.Jymaster), saved?.second?.take(2))
     }
 
+    @Test
+    fun playbackSettingsToggleVolumeBalance() {
+        var toggled: Boolean? = null
+        setScreen {
+            SettingsPlaybackScreen(
+                state = PreviewData.settingsState,
+                onVolumeBalanceChange = { toggled = it },
+            )
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("settings-playback-screen")
+            .performScrollToNode(hasTestTag("settings-volume-balance-switch"))
+        compose.onNodeWithText("音量平衡").assertExists()
+        compose.onNodeWithTag("settings-volume-balance-switch").performClick()
+
+        assertEquals(false, toggled)
+    }
+
     // ---------------------------------------------------------------------------------------
     // Appearance & Display Sub-Menu
     // ---------------------------------------------------------------------------------------

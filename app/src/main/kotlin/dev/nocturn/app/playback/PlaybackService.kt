@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import dev.nocturn.app.data.model.DecoderPreference
 import dev.nocturn.app.data.rankedStreams
@@ -64,6 +63,7 @@ class PlaybackService : MediaSessionService() {
     private val currentMediaId = MutableStateFlow<String?>(null)
     private var favoriteSync: Job? = null
     private var mediaItemListener: Player.Listener? = null
+    private var volumeBalanceSetting: AutoCloseable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -77,6 +77,8 @@ class PlaybackService : MediaSessionService() {
         val container = (application as NocturnApplication).container
         val upstreamFactory = DefaultDataSource.Factory(this)
         val settings = container.settings
+        val volumeBalance = VolumeBalanceAudioProcessor(settings.volumeBalanceEnabled)
+        volumeBalanceSetting = settings.observeVolumeBalanceEnabled { volumeBalance.enabled = it }
         val streamFactory = RefreshingStreamDataSource.Factory(
             upstreamFactory,
             selectStream = { seed ->
@@ -104,7 +106,7 @@ class PlaybackService : MediaSessionService() {
                 MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedByDescending { it.hardwareAccelerated }
             }
         }
-        val renderers = DefaultRenderersFactory(this)
+        val renderers = VolumeBalanceRenderersFactory(this, volumeBalance)
             .setMediaCodecSelector(selector)
             .setEnableDecoderFallback(settings.decoderFallback)
         val exoPlayer = ExoPlayer.Builder(this, renderers)
@@ -198,6 +200,8 @@ class PlaybackService : MediaSessionService() {
         (application as NocturnApplication).container.lyriconManager.stop()
         favoriteSync?.cancel()
         favoriteSync = null
+        volumeBalanceSetting?.close()
+        volumeBalanceSetting = null
         mediaItemListener?.let { player?.removeListener(it) }
         mediaItemListener = null
         serviceScope.cancel()

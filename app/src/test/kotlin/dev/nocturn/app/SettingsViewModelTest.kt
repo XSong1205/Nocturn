@@ -260,6 +260,21 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun settingVolumeBalanceUpdatesSettingsStateAndPersists() {
+        val app = RuntimeEnvironment.getApplication() as NocturnApplication
+        val model = createViewModel()
+        assertTrue(model.settingsUi.value.volumeBalanceEnabled)
+
+        model.setVolumeBalanceEnabled(false)
+        assertFalse(model.settingsUi.value.volumeBalanceEnabled)
+        assertFalse(SettingsStore(app).volumeBalanceEnabled)
+
+        model.setVolumeBalanceEnabled(true)
+        assertTrue(model.settingsUi.value.volumeBalanceEnabled)
+        assertTrue(SettingsStore(app).volumeBalanceEnabled)
+    }
+
+    @Test
     fun settingDynamicColorUpdatesSettingsStateAndLibraryState() {
         val model = createViewModel()
 

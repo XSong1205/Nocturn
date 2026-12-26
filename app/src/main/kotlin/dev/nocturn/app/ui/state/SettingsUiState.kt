@@ -17,6 +17,7 @@ data class SettingsUiState(
     val mobileOrder: List<AudioQuality> = StreamingNetwork.Mobile.defaultOrder,
     val decoderPreference: DecoderPreference = DecoderPreference.System,
     val decoderFallback: Boolean = true,
+    val volumeBalanceEnabled: Boolean = true,
     val immerseType: ImmerseType = ImmerseType.C51,
     val unblockEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.System,

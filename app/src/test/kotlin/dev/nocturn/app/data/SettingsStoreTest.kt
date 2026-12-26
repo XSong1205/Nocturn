@@ -67,6 +67,24 @@ class SettingsStoreTest {
         assertEquals(StreamingNetwork.Mobile, store.activeStreamingNetwork())
     }
 
+    @Test
+    fun volumeBalanceDefaultsOnPersistsAndNotifiesARunningPlayer() {
+        val store = SettingsStore(context)
+        assertTrue("Volume balance should be on for a fresh install", store.volumeBalanceEnabled)
+
+        var observed: Boolean? = null
+        val registration = store.observeVolumeBalanceEnabled { observed = it }
+        store.volumeBalanceEnabled = false
+
+        assertFalse("The choice must survive a new SettingsStore instance", SettingsStore(context).volumeBalanceEnabled)
+        assertEquals(false, observed)
+
+        registration.close()
+        store.volumeBalanceEnabled = true
+        assertEquals("A closed registration must stop receiving updates", false, observed)
+        assertTrue(SettingsStore(context).volumeBalanceEnabled)
+    }
+
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
