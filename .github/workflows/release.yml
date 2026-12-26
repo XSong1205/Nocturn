@@ -18,7 +18,40 @@ permissions:
   contents: write
 
 jobs:
+  windows:
+    name: Package Windows x64
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: x64
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build portable Windows app
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\desktop\package.ps1
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $source = (Resolve-Path -LiteralPath 'desktop/build/windows-x64/Nocturn').ProviderPath
+          $zip = Join-Path $env:RUNNER_TEMP 'Nocturn-windows-x64.zip'
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($source, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: ${{ runner.temp }}/Nocturn-windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+
   release:
+    needs: windows
     name: Build & Publish Release
     runs-on: ubuntu-latest
     outputs:
@@ -149,6 +182,17 @@ jobs:
           path: release-apks/*.apk
           if-no-files-found: error
 
+      - name: Download Windows package
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: release-windows
+
+      - name: Name Windows ZIP for this release
+        run: |
+          VERSION="${TAG_NAME#v}"
+          mv release-windows/Nocturn-windows-x64.zip "release-windows/Nocturn-${VERSION//+/_}-windows-x64.zip"
+
       - name: Find Release Notes
         id: notes
         run: |
@@ -177,7 +221,10 @@ jobs:
         with:
           tag_name: ${{ env.TAG_NAME }}
           name: "Nocturn ${{ env.TAG_NAME }}"
-          files: release-apks/*.apk
+          files: |
+            release-apks/*.apk
+            release-windows/*.zip
+          fail_on_unmatched_files: true
           body_path: ${{ steps.notes.outputs.path }}
           generate_release_notes: true
           draft: false
