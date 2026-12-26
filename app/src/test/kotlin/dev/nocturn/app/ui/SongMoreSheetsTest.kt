@@ -366,6 +366,7 @@ class SongMoreSheetsTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun playerMoreSheetSwitchesToAManualQuality() {
         var quality: AudioQuality? = AudioQuality.Standard
@@ -387,6 +388,7 @@ class SongMoreSheetsTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun svipCanSelectEveryQualityWithoutSwitchingTabs() {
         val choices = mutableListOf<AudioQuality?>()
@@ -401,6 +403,7 @@ class SongMoreSheetsTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun freeAccountOnlyShowsStandardAndExhighBesidesAutomatic() {
         setScreen { MoreSheet(state = playerState().copy(membership = MusicMembership.Free)) }
@@ -420,6 +423,7 @@ class SongMoreSheetsTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun qualityTitleAndOptionsTrackAccountChangesWhileOpen() {
         val state = mutableStateOf(playerState())

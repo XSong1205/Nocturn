@@ -23,11 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -172,16 +170,14 @@ private fun QualityMembership(membership: MusicMembership, loggedIn: Boolean, mo
             modifier = modifier,
         )
         MusicMembership.Vip -> Image(
-            bitmap = ImageBitmap.imageResource(R.drawable.netease_vip),
-            filterQuality = FilterQuality.Medium,
+            painter = painterResource(R.drawable.netease_vip),
             contentDescription = "当前身份：黑胶 VIP",
-            modifier = modifier.size(width = 40.dp, height = 22.dp),
+            modifier = modifier.size(width = 43.5.dp, height = 24.dp),
         )
         MusicMembership.Svip -> Image(
-            bitmap = ImageBitmap.imageResource(R.drawable.netease_svip),
-            filterQuality = FilterQuality.Medium,
+            painter = painterResource(R.drawable.netease_svip),
             contentDescription = "当前身份：黑胶 SVIP",
-            modifier = modifier.size(width = 40.dp, height = 25.dp),
+            modifier = modifier.size(width = 44.dp, height = 27.5.dp),
         )
     }
 }
