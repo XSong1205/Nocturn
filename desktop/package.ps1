@@ -32,7 +32,7 @@ function New-NocturnIcon([string]$Destination) {
     $visual = [System.Windows.Media.DrawingVisual]::new()
     $drawing = $visual.RenderOpen()
     $drawing.DrawRoundedRectangle($night, $null, [System.Windows.Rect]::new(0, 0, 256, 256), 65, 65)
-    $drawing.PushTransform([System.Windows.Media.MatrixTransform]::new(4, 0, 0, 4, -81, -91))
+    $drawing.PushTransform([System.Windows.Media.MatrixTransform]::new(4, 0, 0, 4, -88, -88))
     foreach ($path in $xml.vector.path) {
         $geometry = [System.Windows.Media.Geometry]::Parse($path.pathData)
         $pen = [System.Windows.Media.Pen]::new($coral, [double]$path.strokeWidth)
