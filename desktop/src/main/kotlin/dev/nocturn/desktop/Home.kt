@@ -22,10 +22,13 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun Home(ui: DesktopState) {
     val songs = ui.discovery.tracks
-    val hero = listOf(
+    val signedIn = ui.music.profile != null
+    val hero = listOfNotNull(
         Playlist(DesktopState.DAILY, "每日推荐", songs.getOrNull(1)?.cover,
-            if (ui.music.profile == null) "登录后查看专属推荐" else "今天为你精选"),
-        Playlist(DesktopState.NEW, "新歌速递", songs.firstOrNull()?.cover, "今日上新 · " + songs.size + " 首"),
+            if (signedIn) "今天为你精选" else "登录后查看专属推荐"),
+        songs.firstOrNull()?.let {
+            Playlist(DesktopState.DISCOVERY, if (signedIn) "猜你喜欢" else "歌曲推荐", it.cover, "${songs.size} 首")
+        },
     ) + ui.charts.take(4)
     val scroll = ui.lists.getValue(Destination.Home)
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -38,11 +41,8 @@ internal fun Home(ui: DesktopState) {
                 Shelf(1, hero, ui, featured = true)
                 Row(Modifier.padding(start = 20.dp, top = 18.dp, end = 12.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("新歌推荐", style = MaterialTheme.typography.titleLarge)
-                        Text("为你精选的新歌", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text(if (signedIn) "根据你喜欢的内容推荐" else "歌曲推荐",
+                        Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     if (pages > 1) {
                         ActionIcon(Icons.Outlined.ChevronLeft, "上一组", page > 0) { page-- }
                         Text("${page + 1} / $pages", style = MaterialTheme.typography.labelMedium)
@@ -50,7 +50,7 @@ internal fun Home(ui: DesktopState) {
                     }
                 }
             }
-            if (songs.isEmpty()) item { PageStatus(ui.discovery, "暂无新歌", ui::reload) }
+            if (songs.isEmpty()) item { PageStatus(ui.discovery, "暂无推荐歌曲", ui::reload) }
             else items(3) { row ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     repeat(columns) { col ->

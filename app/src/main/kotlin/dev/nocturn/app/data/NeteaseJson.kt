@@ -685,40 +685,9 @@ internal object NeteaseJson {
         }.distinctBy { it.id }
     }
 
-    /**
-     * Parses personalized songs from `/homepage/block/page` block `HOMEPAGE_BLOCK_STYLE_RCMD`.
-     * Upstream nests each song in `creatives[].resources[].resourceExtInfo.song`.
-     */
-    fun parseHomepageStyleSongs(body: JsonObject): List<Song> {
-        val blocks = body.obj("data")?.array("blocks") ?: return emptyList()
-        val styleBlock = blocks.filterIsInstance<JsonObject>().firstOrNull { block ->
-            val code = block.string("blockCode") ?: ""
-            code == "HOMEPAGE_BLOCK_STYLE_RCMD" || code.contains("STYLE_RCMD")
-        } ?: return emptyList()
-
-        val creatives = styleBlock.array("creatives")?.filterIsInstance<JsonObject>() ?: return emptyList()
-        val songs = mutableListOf<Song>()
-        for (creative in creatives) {
-            val resources = creative.array("resources")?.filterIsInstance<JsonObject>() ?: continue
-            for (resource in resources) {
-                if (resource.string("resourceType") != "song") continue
-                val extInfo = resource.obj("resourceExtInfo")
-                val songObj = extInfo?.obj("song")
-                val song = if (songObj != null) {
-                    parseSong(songObj)
-                } else {
-                    val songData = extInfo?.obj("songData")
-                    if (songData != null) parseSong(songData) else parseSong(resource)
-                } ?: continue
-
-                val ui = resource.obj("uiElement")
-                val cover = ui?.obj("image")?.string("imageUrl")?.trim()?.takeIf { it.isNotEmpty() }
-                val resolvedSong = if (song.coverUrl == null && cover != null) song.copy(coverUrl = cover) else song
-                songs.add(resolvedSong)
-            }
-        }
-        return songs.distinctBy { it.id }
-    }
+    /** The shared client unwraps and deduplicates the style shelf or FM response. */
+    fun parseHomeSongs(songs: List<JsonObject>): List<Song> =
+        songs.asSequence().mapNotNull(::parseSong).take(12).toList()
 
     /**
      * Parses radar playlists from `/homepage/block/page` block `HOMEPAGE_BLOCK_MGC_PLAYLIST`.

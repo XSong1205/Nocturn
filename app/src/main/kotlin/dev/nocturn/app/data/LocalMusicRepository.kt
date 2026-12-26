@@ -30,6 +30,7 @@ import dev.nocturn.localapi.client.LocalApiClient
 import dev.nocturn.localapi.client.LocalApiEndpoint
 import dev.nocturn.localapi.client.LocalApiException
 import dev.nocturn.localapi.client.createLocalApi
+import dev.nocturn.localapi.client.homeRecommendations
 import dev.nocturn.localapi.client.qqLyricQrc
 import dev.nocturn.localapi.client.qqSearch
 import dev.nocturn.localapi.client.relayPlayStateSubmit
@@ -88,29 +89,21 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
 
     override suspend fun homeFeed(): HomeFeed = withContext(Dispatchers.IO) {
         guarded {
-            val cookie = cookieOrNull()
-            val sessionActive = session.value != null
-            val loggedIn = cookie != null && sessionActive
+            val accountCookie = sessionStore.accountIdentity()?.first
+            val cookie = accountCookie ?: sessionStore.anonymousCookie()
+            val loggedIn = accountCookie != null
             coroutineScope {
                 val playlistJob = async { attempt { fetchRecommendedPlaylists(cookie, loggedIn) } }
                 val chartJob = async { attempt { fetchToplists() } }
-                val dailyJob = if (cookie != null && sessionActive) {
-                    async { attempt { fetchDailySongs(cookie) } }
-                } else {
-                    null
+                val dailyJob = accountCookie?.let {
+                    async { attempt { fetchDailySongs(it) } }
                 }
-                val homepageJob = async { attempt { fetchHomepageBlocks(cookie) } }
-                val songJob = async {
-                    attempt {
-                        val homepageResult = homepageJob.await().getOrNull()
-                        fetchPersonalizedSongs(cookie, loggedIn, homepageResult)
-                    }
-                }
+                val homepageJob = async { attempt { api().homeRecommendations(accountCookie) } }
                 val playlists = playlistJob.await()
                 val charts = chartJob.await()
                 val daily = dailyJob?.await()
-                val songs = songJob.await()
-                val homepageBlocks = homepageJob.await().getOrNull()
+                val recommendations = homepageJob.await()
+                val homepageBlocks = recommendations.getOrNull()?.homepage
 
                 // Resolve radar playlist:
                 // 1) From recommended playlists whose name contains "雷达"
@@ -127,24 +120,9 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                 }
 
                 // Degrade block by block, but never show an empty home page as "success".
-                val attempted = listOfNotNull(
-                    playlists.isSuccess,
-                    charts.isSuccess,
-                    songs.isSuccess,
-                    daily?.isSuccess,
-                )
-                if (attempted.isNotEmpty() && attempted.all { !it }) {
-                    throw listOfNotNull(
-                        playlists.exceptionOrNull(),
-                        charts.exceptionOrNull(),
-                        songs.exceptionOrNull(),
-                        daily?.exceptionOrNull(),
-                    ).first()
-                }
-
                 val chartList = charts.getOrElse { emptyList() }
                 val dailyList = daily?.getOrElse { emptyList() } ?: emptyList()
-                val songList = songs.getOrElse { emptyList() }
+                val songList = NeteaseJson.parseHomeSongs(recommendations.getOrNull()?.songs.orEmpty())
 
                 val hasAnyContent = recommendedList.isNotEmpty() ||
                     chartList.isNotEmpty() ||
@@ -156,7 +134,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                     val firstFailure = listOfNotNull(
                         playlists.exceptionOrNull(),
                         charts.exceptionOrNull(),
-                        songs.exceptionOrNull(),
+                        recommendations.exceptionOrNull(),
                         daily?.exceptionOrNull(),
                     ).firstOrNull()
                     if (firstFailure != null) {
@@ -175,15 +153,6 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
             }
         }
     }
-
-    private suspend fun fetchHomepageBlocks(cookie: String?): JsonObject =
-        requestOk(
-            LocalApiEndpoint.Homepage,
-            buildJsonObject {
-                put("refresh", true)
-                cookie?.let { put("cookie", it) }
-            },
-        )
 
     /**
      * "为你推荐" playlists.
@@ -227,35 +196,6 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
 
     private suspend fun fetchToplists(): List<Toplist> =
         NeteaseJson.parseToplists(requestOk(LocalApiEndpoint.Toplist))
-
-    /**
-     * "根据你喜爱的歌曲推荐" / "新歌推荐" songs.
-     *
-     * In logged-in state, we parse the real personalized style recommendation block (`HOMEPAGE_BLOCK_STYLE_RCMD`)
-     * from `/homepage/block/page` so it NEVER duplicates `dailySongs`.
-     * If unavailable or logged out, it falls back to `/personalized/newsong` (推荐新音乐).
-     */
-    private suspend fun fetchPersonalizedSongs(
-        cookie: String?,
-        loggedIn: Boolean = false,
-        homepageBlocks: JsonObject? = null,
-    ): List<Song> {
-        if (homepageBlocks != null) {
-            val styleSongs = NeteaseJson.parseHomepageStyleSongs(homepageBlocks)
-            if (styleSongs.isNotEmpty()) {
-                return styleSongs.take(PERSONALIZED_SONG_LIMIT)
-            }
-        }
-        return NeteaseJson.parsePersonalizedSongs(
-            requestOk(
-                LocalApiEndpoint.PersonalizedNewSongs,
-                buildJsonObject {
-                    put("limit", PERSONALIZED_SONG_LIMIT)
-                    cookie?.let { put("cookie", it) }
-                },
-            ),
-        ).take(PERSONALIZED_SONG_LIMIT)
-    }
 
     private suspend fun fetchDailySongs(cookie: String): List<Song> =
         NeteaseJson.parseRecommendSongs(
@@ -907,10 +847,8 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
 
     override suspend fun personalizedSongs(): List<Song> = withContext(Dispatchers.IO) {
         guarded {
-            val cookie = cookieOrNull()
-            val loggedIn = cookie != null && session.value != null
-            val homepage = runCatching { fetchHomepageBlocks(cookie) }.getOrNull()
-            fetchPersonalizedSongs(cookie, loggedIn, homepage)
+            val accountCookie = sessionStore.accountIdentity()?.first
+            NeteaseJson.parseHomeSongs(api().homeRecommendations(accountCookie).songs)
         }
     }
 
@@ -1229,7 +1167,6 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         const val MAX_PLAYLIST_PAGES = 10
         const val ARTIST_ALBUM_LIMIT = 30
         const val RECENT_LIMIT = 100
-        const val PERSONALIZED_SONG_LIMIT = 12
         const val RECOMMENDED_PLAYLIST_LIMIT = 12
     }
 }

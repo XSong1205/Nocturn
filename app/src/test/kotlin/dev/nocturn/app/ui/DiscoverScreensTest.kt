@@ -164,7 +164,7 @@ class DiscoverScreensTest {
         compose.onNodeWithTag("home-daily-song-0").assertDoesNotExist()
         compose.onNodeWithTag("daily-song-0").assertDoesNotExist()
         compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-song-grid"))
-        compose.onNodeWithText("新歌推荐").assertExists()
+        compose.onNodeWithText("根据你喜欢的内容推荐").assertExists()
     }
 
     @Test
@@ -285,7 +285,9 @@ class DiscoverScreensTest {
         }
 
         compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-song-grid"))
-        compose.onNodeWithText("新歌推荐").assertExists()
+        compose.onNodeWithText("根据你喜欢的内容推荐").assertExists()
+        compose.onNodeWithText("新歌推荐").assertDoesNotExist()
+        compose.onNodeWithText("近期新歌").assertDoesNotExist()
         compose.onNodeWithText("热歌速递").assertDoesNotExist()
         compose.onNodeWithTag("song-tile-${recommended.first().id}").performClick()
 
@@ -293,6 +295,16 @@ class DiscoverScreensTest {
             assertEquals(recommended.first().id, clickedSong?.id)
             assertEquals(recommended.map { it.id }, queue.map { it.id })
         }
+    }
+
+    @Test
+    fun restoredGuestPicksKeepTheirPublicHeadingAfterLogin() {
+        val guestFeed = PreviewData.homeStateAnonymous.copy(personalizedSongs = PreviewData.personalizedSongs)
+        setScreen { HomeScreen(state = guestFeed.copy(isLoggedIn = true)) }
+
+        compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-song-grid"))
+        compose.onNodeWithText("歌曲推荐").assertExists()
+        compose.onNodeWithText("根据你喜欢的内容推荐").assertDoesNotExist()
     }
 
     @Test
@@ -308,7 +320,7 @@ class DiscoverScreensTest {
 
         compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-song-grid"))
         compose.onNodeWithText("热歌速递").assertExists()
-        compose.onNodeWithText("新歌推荐").assertDoesNotExist()
+        compose.onNodeWithText("根据你喜欢的内容推荐").assertDoesNotExist()
         compose.onNodeWithTag("song-tile-${hot.first().id}").performClick()
 
         compose.runOnIdle { assertEquals(hot.map { it.id }, queue.map { it.id }) }

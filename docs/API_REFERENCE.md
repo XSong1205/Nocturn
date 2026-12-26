@@ -60,7 +60,9 @@
 - 文档称 `/playlist/track/all` 默认取歌单歌曲数量，但固定 npm `4.41.1` 的模块实际默认 `limit=1000`。`playlistSongs` 现已显式传入 `ApiPage`，不依赖默认值。
 - `/toplist` 获取榜单，榜单内容复用歌单详情；文档已废弃旧 `/top/list` 方案。当前实现方向一致。
 - `/recommend/resource`、`/recommend/songs` 与私人 FM 需要登录；未登录的发现页应优先使用 `/personalized`、榜单等公开内容。本地白名单已把 `/recommend/resource` 的 `cookie` 标为必填；宿主在已登录时用它填充首页“为你推荐”歌单（账号相关的每日推荐歌单），仅当失败或结果为空时才回退到公开的 `/personalized`，回退请求同样携带 Cookie。
-- 推荐新音乐 `/personalized/newsong` 已封装为 `personalizedNewSongs`：文档只列可选 `limit`（默认 10，不支持 `offset`），本地白名单同样只开放 `limit`（1–200）与可选 `cookie`，上游模块固定 `type=recommend`、`areaId=0`。未登录可用，携带 Cookie 时按账号偏好推荐。响应为 `result[]`，每项外层带 `picUrl` 封面，歌曲字段在嵌套的旧版 `song`（`artists/album/duration`）中。宿主应用以此填充首页“根据你喜爱的歌曲推荐”网格，结果为空或失败时回退到榜单热歌；Cookie 会随请求传入上游模块，Node 契约测试已覆盖。
+- Android 和 Windows 首页共用 `homeRecommendations`。登录后携带账号 Cookie 并行请求 `/personal/fm` 和 `/homepage/block/page`（`refresh=true`）。先取私人 FM 的 `data[]`，再接入首页 `HOMEPAGE_BLOCK_STYLE_RCMD` 中的 `creatives[].resources[].resourceExtInfo.song` 或 `songData`，按歌曲 ID 保序去重。Android 最多显示 12 首，Windows 最多 24 首。任一来源失败可继续使用另一路，雷达歌单复用同一份首页响应。每日推荐仍单独请求 `/recommend/songs`。
+- 游客仅请求公开首页的风格推荐，标题为「歌曲推荐」。登录后的「根据你喜欢的内容推荐」只用于账号请求返回的歌曲。没有推荐时，Android 若有榜单曲目则显示「热歌速递」。
+- 推荐新音乐 `/personalized/newsong` 仍可通过 `personalizedNewSongs` 单独调用，首页不再使用。白名单支持 `limit`（1–200，默认 10）与可选 `cookie`，不支持 `offset`。响应为 `result[]`，每项外层带 `picUrl` 封面，歌曲字段在嵌套的旧版 `song`（`artists/album/duration`）中。
 - 首页“编辑精选”横幅已移除：Android banner 的跳转目标（网页/活动/MV）在当前宿主内不可达，接口仍保留在白名单中但不再被首页调用。
 - `/recommend/songs` 已支持布尔 `afresh`；`dailySongs` 默认 false。
 - `/like` 的 `like` 已改为可选并遵循默认 true；新版 `/song/like` 已支持 `id/uid/like`。适配层修复了上游把 JSON false 误当作喜欢的问题：只将 like 转换成上游比较所需的字符串，不影响其他布尔参数。

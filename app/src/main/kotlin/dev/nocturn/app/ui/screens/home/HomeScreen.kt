@@ -106,7 +106,7 @@ import kotlinx.coroutines.launch
  * 首页发现页。
  *
  * 结构：毛玻璃顶栏（问候 + 日期 + 搜索/账号）→ 竖版 Hero 卡片行（每日推荐 + 各排行榜）→
- * “根据你喜爱的歌曲推荐”分页歌曲网格（无数据时以榜单热歌“热歌速递”兜底）→ 推荐歌单轮播。
+ * “根据你喜欢的内容推荐”分页歌曲网格（无数据时以榜单热歌“热歌速递”兜底）→ 推荐歌单轮播。
  * 每日推荐只占一张卡片，点开进入独立页面。外层是 [PullToRefreshBox]，所有数据来自
  * [HomeUiState]，页面本身不发网络请求。
  */
@@ -208,9 +208,7 @@ private fun HomeFeed(
     val greeting = state.greeting.ifBlank { greetingForHour() }
     val refreshState = rememberPullToRefreshState()
     val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
-    // "根据你喜爱的歌曲推荐" fills the paged grid; without it, de-duplicated chart tracks stand in
-    // under the honest "热歌速递" title. Daily songs live behind their own hero card.
-    val personalizedGrid = state.personalizedSongs.isNotEmpty()
+    val showChartTracks = state.personalizedSongs.isEmpty()
     val gridSongs = remember(state.personalizedSongs, state.charts) {
         state.personalizedSongs.ifEmpty { state.charts.flatMap { it.tracks } }
             .distinctBy { it.id }
@@ -268,11 +266,13 @@ private fun HomeFeed(
 
                 if (gridSongs.isNotEmpty()) {
                     item(key = "song-grid-header") {
-                        // The generic shelf must not promise personalisation when the account
-                        // cookie has not personalised `/personalized/newsong`.
                         SectionHeader(
-                            title = if (personalizedGrid) "新歌推荐" else "热歌速递",
-                            subtitle = if (personalizedGrid) "近期新歌" else "近期热门",
+                            title = when {
+                                showChartTracks -> "热歌速递"
+                                state.isLoggedIn && state.songsFromAccount -> "根据你喜欢的内容推荐"
+                                else -> "歌曲推荐"
+                            },
+                            subtitle = if (showChartTracks) "近期热门" else null,
                             modifier = Modifier.padding(top = 28.dp, bottom = 8.dp),
                         )
                     }

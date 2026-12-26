@@ -140,6 +140,7 @@ internal class DesktopState(
     val focus = FocusRequester()
     var editing by mutableStateOf(false)
     private var shelves: Job? = null
+    private var homeAccountId: Long? = null
     var loadingCard by mutableStateOf<Long?>(null)
     private var playListRequest: Job? = null
     val player = DesktopPlayer(scope, music, notify) { tracks }.apply {
@@ -215,7 +216,7 @@ internal class DesktopState(
         detail.load(scope) {
             when (item.id) {
                 DAILY -> music.daily()
-                NEW -> discovery.tracks.ifEmpty { music.discover() }
+                DISCOVERY -> discovery.tracks
                 else -> {
                     val page = music.playlist(item.id, offset)
                     currentCoroutineContext().ensureActive()
@@ -237,7 +238,7 @@ internal class DesktopState(
             try {
                 val tracks = when (item.id) {
                     DAILY -> music.daily()
-                    NEW -> discovery.tracks.ifEmpty { music.discover() }
+                    DISCOVERY -> discovery.tracks
                     else -> music.playlist(item.id, 0).songs.map { Track.online(it) }
                 }
                 ensureActive()
@@ -264,6 +265,13 @@ internal class DesktopState(
     }
 
     fun reload() {
+        val accountId = music.profile?.id
+        if (homeAccountId != accountId) {
+            homeAccountId = accountId
+            discovery.clear()
+            recommended = emptyList()
+            if (playlist?.id == DISCOVERY) navigate(selected)
+        }
         discovery.load(scope, music::discover)
         shelves?.cancel()
         shelves = scope.launch {
@@ -277,7 +285,6 @@ internal class DesktopState(
         playListRequest?.cancel()
         if (!music.logout()) notify("已退出，但无法清除本地登录记录，请检查目录权限")
         mine = emptyList()
-        recommended = emptyList()
         navigate(Destination.Mine)
         results.clear()
         submitted = ""
@@ -306,7 +313,7 @@ internal class DesktopState(
 
     companion object {
         const val DAILY = -1L
-        const val NEW = -2L
+        const val DISCOVERY = -2L
     }
 }
 

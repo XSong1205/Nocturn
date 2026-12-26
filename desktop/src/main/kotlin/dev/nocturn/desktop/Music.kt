@@ -46,15 +46,13 @@ internal fun mediaUri(value: String?): URI? {
         ?.takeIf { it.scheme == "https" && it.host != null && it.userInfo == null }
 }
 
-internal fun parseNewSongs(response: JsonObject): List<Track> {
-    check((response["code"] as? JsonPrimitive)?.intOrNull == 200)
-    val results = (response["result"] ?: response["data"]) as JsonArray
-    return results.mapNotNull { entry ->
-        val item = entry as? JsonObject ?: return@mapNotNull null
-        val song = Song.fromJson(item["song"] as? JsonObject ?: item) ?: return@mapNotNull null
-        Track.online(song, (item["picUrl"] as? JsonPrimitive)?.contentOrNull)
-    }.distinctBy { it.key }
-}
+internal fun homeTracks(songs: List<JsonObject>): List<Track> = songs.asSequence()
+    .mapNotNull { item ->
+        val song = Song.fromJson(item) ?: return@mapNotNull null
+        Track.online(song, item.string("picUrl")?.takeIf { it.isNotBlank() })
+    }
+    .take(24)
+    .toList()
 
 internal class AudioSource(val uri: URI, val trial: Boolean = false)
 
@@ -152,7 +150,7 @@ internal class Music(
         return result.state
     }
 
-    suspend fun discover() = parseNewSongs(start().personalizedNewSongs(24, cookie))
+    suspend fun discover() = homeTracks(start().homeRecommendations(cookie).songs)
 
     suspend fun daily(): List<Track> = start().dailySongs(requireNotNull(cookie)).success()
         .payload().objects("dailySongs").mapNotNull(Song::fromJson).map { Track.online(it) }

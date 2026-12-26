@@ -127,7 +127,7 @@ interface MusicRepository {
 
     suspend fun dailySongs(): List<Song>
 
-    /** `personalized/newsong`: "根据你喜爱的歌曲推荐". Anonymous-friendly; personalised when logged in. */
+    /** Private FM and homepage style picks, separate from daily picks. */
     suspend fun personalizedSongs(): List<Song>
 
     suspend fun recentSongs(): List<Song>

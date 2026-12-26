@@ -15,6 +15,8 @@ data class HomeUiState(
     val personalizedSongs: List<Song> = emptyList(),
     val radarPlaylist: PlaylistSummary? = null,
     val isLoggedIn: Boolean = false,
+    /** A guest feed can be restored with Undo while the listener is signed in. */
+    val songsFromAccount: Boolean = isLoggedIn && personalizedSongs.isNotEmpty(),
     val isVip: Boolean = false,
     val likedSongIds: Set<Long> = emptySet(),
     val nowPlayingSongId: Long? = null,

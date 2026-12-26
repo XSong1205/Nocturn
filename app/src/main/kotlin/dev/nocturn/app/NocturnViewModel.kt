@@ -265,6 +265,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         val charts: List<Toplist>,
         val dailySongs: List<Song>,
         val personalizedSongs: List<Song>,
+        val songsFromAccount: Boolean,
         val radarPlaylist: PlaylistSummary?,
     ) {
         val hasContent: Boolean
@@ -278,6 +279,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             recommendedPlaylists.map { it.id } != other.recommendedPlaylists.map { it.id } ||
                 dailySongs.map { it.id } != other.dailySongs.map { it.id } ||
                 personalizedSongs.map { it.id } != other.personalizedSongs.map { it.id } ||
+                songsFromAccount != other.songsFromAccount ||
                 radarPlaylist?.id != other.radarPlaylist?.id ||
                 charts.map { it.id } != other.charts.map { it.id }
     }
@@ -347,7 +349,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                             likedCount = null,
                         )
                     }
-                    mutableHome.update { it.copy(isLoggedIn = false, isVip = false, dailySongs = emptyList()) }
+                    mutableHome.update { it.copy(isLoggedIn = false, isVip = false) }
                     applyLikedState()
                     clearHomeUndoSnapshots()
                     syncHomeAccount()
@@ -563,8 +565,23 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 existing.cancel()
             }
         }
+        val accountId = repository.session.value?.id
+        val leavingAccount = homeAccountId != null && homeAccountId != accountId
+        if (leavingAccount) {
+            // A failed refresh must not leave the previous account's picks on screen or in Undo.
+            clearHomeUndoSnapshots()
+            mutableHome.update {
+                it.copy(
+                    recommendedPlaylists = emptyList(),
+                    dailySongs = emptyList(),
+                    personalizedSongs = emptyList(),
+                    songsFromAccount = false,
+                    radarPlaylist = null,
+                )
+            }
+        }
         homeLoaded = true
-        homeAccountId = repository.session.value?.id
+        homeAccountId = accountId
         val job = viewModelScope.launch {
             mutableHome.update {
                 it.copy(
@@ -578,7 +595,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 val previousSnapshot = mutableHome.value.toFeedSnapshot()
                 val nextSnapshot = feed.toSnapshot()
                 applyHomeFeed(feed)
-                if (allowUndo && previousSnapshot.hasContent && nextSnapshot.hasContent &&
+                if (allowUndo && !leavingAccount && previousSnapshot.hasContent && nextSnapshot.hasContent &&
                     previousSnapshot.contentDiffersFrom(nextSnapshot)
                 ) {
                     undoHomeFeedSnapshot = previousSnapshot
@@ -656,6 +673,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         charts = charts,
         dailySongs = dailySongs,
         personalizedSongs = personalizedSongs,
+        songsFromAccount = songsFromAccount,
         radarPlaylist = radarPlaylist,
     )
 
@@ -664,6 +682,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         charts = charts,
         dailySongs = dailySongs,
         personalizedSongs = personalizedSongs,
+        songsFromAccount = isLoggedIn && personalizedSongs.isNotEmpty(),
         radarPlaylist = radarPlaylist,
     )
 
@@ -678,6 +697,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 charts = snapshot.charts,
                 dailySongs = snapshot.dailySongs,
                 personalizedSongs = snapshot.personalizedSongs,
+                songsFromAccount = snapshot.songsFromAccount,
                 radarPlaylist = snapshot.radarPlaylist,
                 isLoggedIn = profile != null || it.isLoggedIn,
                 isVip = (profile?.vipLevel ?: 0) > 0,
@@ -697,6 +717,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 charts = feed.charts,
                 dailySongs = feed.dailySongs,
                 personalizedSongs = feed.personalizedSongs,
+                songsFromAccount = feed.isLoggedIn && feed.personalizedSongs.isNotEmpty(),
                 radarPlaylist = feed.radarPlaylist,
                 isLoggedIn = feed.isLoggedIn,
                 isVip = (repository.session.value?.vipLevel ?: 0) > 0,
@@ -1348,7 +1369,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     error = null,
                 )
             }
-            mutableHome.update { it.copy(isLoggedIn = false, dailySongs = emptyList()) }
+            mutableHome.update { it.copy(isLoggedIn = false, isVip = false) }
             applyLikedState()
             cachedPlaylists = null
             mutableSongActions.update {

@@ -39,6 +39,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -134,6 +135,7 @@ class HomeRefreshUndoViewModelTest {
 
             assertEquals(listOf(1L), model.home.value.recommendedPlaylists.map { it.id })
             assertEquals(listOf(10L), model.home.value.personalizedSongs.map { it.id })
+            assertFalse(model.home.value.songsFromAccount)
             assertTrue(model.home.value.isLoggedIn)
             assertTrue(model.home.value.isVip)
             assertEquals("已恢复之前的推荐", received.last().message)
@@ -145,6 +147,8 @@ class HomeRefreshUndoViewModelTest {
 
             assertEquals(listOf(2L), model.home.value.recommendedPlaylists.map { it.id })
             assertEquals(listOf(20L), model.home.value.dailySongs.map { it.id })
+            assertEquals(listOf(21L), model.home.value.personalizedSongs.map { it.id })
+            assertTrue(model.home.value.songsFromAccount)
             assertEquals("主页推荐已更新", received.last().message)
             assertEquals("撤销", received.last().actionLabel)
 
@@ -177,6 +181,33 @@ class HomeRefreshUndoViewModelTest {
     }
 
     @Test
+    fun leavingAccountClearsPicksEvenIfTheNextRefreshFails() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val profile = AccountProfile(id = 77L, nickname = "Tester", avatarUrl = null, vipLevel = 0)
+            val feed = HomeFeed(
+                personalizedSongs = listOf(song(21L, "账号推荐")),
+                dailySongs = listOf(song(22L, "每日推荐")),
+                isLoggedIn = true,
+            )
+            val repo = ScriptedHomeRepository(profile, ArrayDeque(listOf(feed)))
+            val model = createViewModel(repo)
+            runCurrent()
+            assertTrue(model.home.value.songsFromAccount)
+            repo.offline = true
+            repo.emitSession(profile.copy(id = 78L))
+            runCurrent()
+            model.undoHomeRefresh()
+            assertTrue(model.home.value.error != null)
+            assertTrue(model.home.value.personalizedSongs.isEmpty())
+            assertTrue(model.home.value.dailySongs.isEmpty())
+            assertFalse(model.home.value.songsFromAccount)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun logoutClearsUndoSnapshotAndDoesNotOfferUndo() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
@@ -185,6 +216,7 @@ class HomeRefreshUndoViewModelTest {
             val loggedInFeed = HomeFeed(
                 playlists = listOf(playlist(10L, "登录推荐")),
                 dailySongs = listOf(song(100L, "私密日推")),
+                personalizedSongs = listOf(song(101L, "账号推荐")),
                 isLoggedIn = true,
             )
             val guestFeed = HomeFeed(
@@ -206,6 +238,7 @@ class HomeRefreshUndoViewModelTest {
             runCurrent()
 
             assertEquals(listOf(20L), model.home.value.recommendedPlaylists.map { it.id })
+            assertTrue(model.home.value.personalizedSongs.isEmpty())
             assertTrue(received.none { it.actionLabel == "撤销" })
             // Calling undoHomeRefresh after logout must be a no-op.
             model.undoHomeRefresh()
@@ -257,9 +290,11 @@ class HomeRefreshUndoViewModelTest {
         }
 
         val homeAccounts = mutableListOf<Long?>()
+        var offline = false
 
         override suspend fun homeFeed(): HomeFeed {
             homeAccounts += session.value?.id
+            if (offline) throw java.io.IOException("offline")
             return if (feeds.size > 1) feeds.removeFirst() else feeds.firstOrNull() ?: HomeFeed()
         }
 

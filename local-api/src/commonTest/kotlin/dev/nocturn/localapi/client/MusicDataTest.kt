@@ -214,6 +214,117 @@ class MusicDataTest {
     }
 
     @Test
+    fun homeRecommendationsKeepStyleSongsInOrderAndPreserveTheHomepage() = runTest {
+        val homepage = """
+            {"code":200,"data":{"blocks":[
+              {"blockCode":"HOMEPAGE_BLOCK_MGC_PLAYLIST","creatives":[{"resources":[
+                {"resourceType":"song","resourceExtInfo":{"song":{"id":5,"name":"Outside style block"}}}
+              ]}]},
+              {"blockCode":"HOMEPAGE_BLOCK_STYLE_RCMD","creatives":[
+                {"resources":[
+                  {"resourceType":"playlist","resourceExtInfo":{"song":{"id":6,"name":"Not a song"}}},
+                  {"resourceType":"song","resourceExtInfo":{"song":{"id":0,"name":"Invalid"}}},
+                  {"resourceType":"song","resourceExtInfo":{"song":{"id":"9007199254740993","name":"First"}},
+                   "uiElement":{"image":{"imageUrl":"https://example.test/art"}}}
+                ]},
+                {"resources":[{"resourceType":"SONG","resourceExtInfo":{"songData":{"id":2,"name":"Second"}}}]}
+              ]},
+              {"blockCode":"HOMEPAGE_BLOCK_STYLE_RCMD","creatives":[{"resources":[
+                {"resourceExtInfo":{"song":{"id":"2","name":"Duplicate"}}},
+                {"resourceExtInfo":{"song":{"id":3,"name":"Third"}}}
+              ]}]}
+            ]}}
+        """.trimIndent()
+        val routes = mutableListOf<String>()
+        withApi({ route, body ->
+            routes += route
+            assertEquals(json("""{"refresh":true}"""), body)
+            homepage
+        }) { api ->
+            val result = api.homeRecommendations()
+            assertEquals(json(homepage), result.homepage)
+            assertEquals(listOf("First", "Second", "Third"), result.songs.map { it["name"]!!.jsonPrimitive.content })
+            assertEquals("9007199254740993", result.songs.first()["id"]!!.jsonPrimitive.content)
+            assertEquals("https://example.test/art", result.songs.first()["picUrl"]!!.jsonPrimitive.content)
+        }
+        assertEquals(listOf("homepage/block/page"), routes)
+    }
+
+    @Test
+    fun homeLeadsWithPrivateFmThenFillsWithDistinctStyleSongsEvenIfFmFails() = runTest {
+        val homepage = """
+            {"code":200,"data":{"blocks":[
+              {"blockCode":"HOMEPAGE_BLOCK_STYLE_RCMD","creatives":[{"resources":[
+                {"resourceType":"song","resourceExtInfo":{"song":{"id":1,"name":"Style"}}},
+                {"resourceType":"song","resourceExtInfo":{"song":{"id":"2","name":"Also in FM"}}}
+              ]}]}
+            ]}}
+        """.trimIndent()
+        val fm = """{"code":200,"data":[{"id":2,"name":"FM"},{"id":3,"name":"Next"}]}"""
+        for (response in listOf(fm, """{"code":503}""")) {
+            withApi({ route, body ->
+                when (route) {
+                    "homepage/block/page" -> {
+                        assertEquals(json("""{"refresh":true,"cookie":"session"}"""), body)
+                        homepage
+                    }
+                    "personal/fm" -> {
+                        assertEquals(json("""{"cookie":"session"}"""), body)
+                        response
+                    }
+                    else -> error("Unexpected request: $route")
+                }
+            }) { api ->
+                val result = api.homeRecommendations("session")
+                val expected = if (response == fm) listOf("FM", "Next", "Style") else listOf("Style", "Also in FM")
+                assertEquals(expected, result.songs.map { it["name"]!!.jsonPrimitive.content })
+            }
+        }
+    }
+
+    @Test
+    fun homeRecommendationsUseAccountFmWhenStyleSongsAreMissingOrHomepageFails() = runTest {
+        val radar = """{"code":200,"data":{"blocks":[{"blockCode":"HOMEPAGE_BLOCK_MGC_PLAYLIST"}]}}"""
+        for (homepage in listOf(radar, """{"code":503}""", "invalid response")) {
+            withApi({ route, body ->
+                when (route) {
+                    "homepage/block/page" -> homepage
+                    "personal/fm" -> {
+                        assertEquals(json("""{"cookie":"session"}"""), body)
+                        """{"code":200,"data":[{"id":7,"name":"FM"},{"id":7,"name":"Duplicate"},{"id":-1,"name":"Invalid"}]}"""
+                    }
+                    else -> error("Unexpected request: $route")
+                }
+            }) { api ->
+                val result = api.homeRecommendations("session")
+                assertEquals(json("""{"id":7,"name":"FM"}"""), result.songs.single())
+                if (homepage == radar) assertEquals(json(radar), result.homepage)
+            }
+        }
+    }
+
+    @Test
+    fun guestHomeRequestsOnlyPublicHomepageBlocksEvenWhenEmpty() = runTest {
+        val routes = mutableListOf<String>()
+        withApi({ route, body ->
+            routes += route
+            assertEquals(json("""{"refresh":true}"""), body)
+            """{"code":200,"data":{"blocks":[]}}"""
+        }) { api ->
+            assertTrue(api.homeRecommendations().songs.isEmpty())
+        }
+        assertEquals(listOf("homepage/block/page"), routes)
+    }
+
+    @Test
+    fun unavailableHomeSourcesAllowTheClientToOfferRetry() = runTest {
+        withApi({ _, _ -> """{"code":503}""" }) { api ->
+            assertFailsWith<MusicServiceException> { api.homeRecommendations("session") }
+            assertFailsWith<MusicServiceException> { api.homeRecommendations() }
+        }
+    }
+
+    @Test
     fun personalizedNewSongsSendOnlyAnExplicitLimitAndOptionalCookie() = runTest {
         val bodies = mutableListOf<JsonObject>()
         withApi({ route, body ->

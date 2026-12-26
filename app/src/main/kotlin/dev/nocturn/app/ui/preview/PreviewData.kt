@@ -158,7 +158,7 @@ object PreviewData {
         ),
     )
 
-    /** "根据你喜爱的歌曲推荐": deliberately a different order from the chart tracks. */
+    /** "根据你喜欢的内容推荐": deliberately a different order from the chart tracks. */
     val personalizedSongs: List<Song> = songs.reversed().take(6)
 
     val lyrics: Lyrics = Lyrics(

@@ -69,7 +69,7 @@ class LocalApiClientTest {
     }
 
     @Test
-    fun personalizedNewSongsKeepTheCookieThatPersonalisesTheGrid() = runTest {
+    fun personalizedNewSongsKeepTheOptionalAccountCookieInTheBody() = runTest {
         withClient({ request ->
             assertEquals("/api/personalized/newsong", request.url.encodedPath)
             val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()) as JsonObject

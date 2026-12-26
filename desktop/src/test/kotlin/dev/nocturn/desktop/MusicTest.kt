@@ -17,17 +17,21 @@ class MusicTest {
     @get:Rule val files = TemporaryFolder()
 
     @Test
-    fun newSongsUseWrapperArtworkLegacyMetadataAndStringIds() {
-        val item = """{"picUrl":"http://p3.music.126.net/a.jpg","song":{
+    fun homeTracksKeepRecommendationOrderArtworkAndStringIdsUpTo24Songs() {
+        val first = Json.parseToJsonElement("""{"picUrl":"http://example.org/a.jpg",
             "id":"9007199254740993","name":"夜曲","duration":197000,"artists":[{"name":"钢琴"}]
-        }}"""
-        val body = Json.parseToJsonElement("""{"code":200,"result":[null,$item,$item]}""").jsonObject
-        val track = parseNewSongs(body).single()
+        }""").jsonObject
+        val others = (1..30).map {
+            Json.parseToJsonElement("""{"id":$it,"name":"歌曲$it","al":{"picUrl":"https://example.org/$it.jpg"}}""").jsonObject
+        }
+        val tracks = homeTracks(listOf(first) + others)
+        val track = tracks.first()
         assertEquals("夜曲", track.title)
-        assertEquals(9_007_199_254_740_993L, track.id)
+        assertEquals(listOf(9_007_199_254_740_993L) + (1L..23L), tracks.map { it.id })
         assertEquals("钢琴", track.artist)
         assertEquals("3:17", formatDuration(track.durationMs))
-        assertEquals("https://p3.music.126.net/a.jpg", track.cover)
+        assertEquals("https://example.org/a.jpg", track.cover)
+        assertEquals("https://example.org/1.jpg", tracks[1].cover)
     }
 
     @Test

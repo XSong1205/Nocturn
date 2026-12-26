@@ -166,46 +166,27 @@ class NeteaseJsonHomeTest {
     }
 
     @Test
-    fun homepageStyleSongsExtractsPersonalizedBlock() {
-        val body = json(
+    fun homeSongsKeepFmAndStyleMetadataInQueueOrderUpToTwelve() {
+        val fm = json("""{"id":"9007199254740993","name":"FM","artists":[{"name":"歌手"}],"duration":23456}""")
+        val style = json(
             """
             {
-              "code": 200,
-              "data": {
-                "blocks": [
-                  {
-                    "blockCode": "HOMEPAGE_BLOCK_STYLE_RCMD",
-                    "creatives": [
-                      {
-                        "resources": [
-                          {
-                            "resourceType": "song",
-                            "resourceId": "27562048",
-                            "resourceExtInfo": {
-                              "song": {
-                                "id": 27562048,
-                                "name": "You Are All I Need",
-                                "ar": [{"id": 816008, "name": "FLY COAST"}],
-                                "al": {"id": 2639006, "name": "Flight Number 001", "picUrl": "https://example.test/c1.jpg"},
-                                "dt": 239813
-                              }
-                            }
-                          }
-                        ]
-                      }
-                    ]
-                  }
-                ]
-              }
+              "id": 27562048,
+              "name": "You Are All I Need",
+              "ar": [{"id": 816008, "name": "FLY COAST"}],
+              "al": {"id": 2639006, "name": "Flight Number 001", "picUrl": "https://example.test/c1.jpg"},
+              "dt": 239813
             }
             """.trimIndent(),
         )
-        val songs = NeteaseJson.parseHomepageStyleSongs(body)
-        assertEquals(1, songs.size)
-        assertEquals(27562048L, songs[0].id)
-        assertEquals("You Are All I Need", songs[0].name)
-        assertEquals("FLY COAST", songs[0].artistText)
-        assertEquals("https://example.test/c1.jpg", songs[0].cover)
+        val more = (1..12).map { json("""{"id":$it,"name":"歌曲$it"}""") }
+        val songs = NeteaseJson.parseHomeSongs(listOf(fm, style) + more)
+        assertEquals(listOf(9007199254740993L, 27562048L) + (1L..10L), songs.map { it.id })
+        assertEquals("歌手", songs[0].artistText)
+        assertEquals(23456L, songs[0].durationMs)
+        assertEquals("You Are All I Need", songs[1].name)
+        assertEquals("FLY COAST", songs[1].artistText)
+        assertEquals("https://example.test/c1.jpg", songs[1].cover)
     }
 
     @Test
