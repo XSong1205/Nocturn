@@ -14,6 +14,7 @@ import dev.nocturn.app.data.model.DefaultSearchKeyword
 import dev.nocturn.app.data.model.LyricLine
 import dev.nocturn.app.data.model.LyricWord
 import dev.nocturn.app.data.model.Lyrics
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.app.data.model.PlaylistDetail
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.Song
@@ -364,6 +365,7 @@ object PreviewData {
     )
 
     val settingsState = SettingsUiState(
+        membership = MusicMembership.Svip,
         dynamicColor = true,
         hapticsEnabled = true,
         scrobbleEnabled = true,

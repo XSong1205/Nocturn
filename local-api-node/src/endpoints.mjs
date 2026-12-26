@@ -46,6 +46,7 @@ export const endpoints = Object.freeze({
   'playlist/desc/update': { module: 'playlist_desc_update', params: ['id', 'desc'], required: ['id', 'desc', 'cookie'], allowEmpty: ['desc'] },
   'playlist/tags/update': { module: 'playlist_tags_update', params: ['id', 'tags'], required: ['id', 'tags', 'cookie'], allowEmpty: ['tags'] },
   'user/detail': { module: 'user_detail', params: ['uid'], required: ['uid'] },
+  'vip/info/v2': { module: 'vip_info_v2', params: [], required: ['cookie'] },
   'user/account': { module: 'user_account', params: [] },
   'user/subcount': { module: 'user_subcount', params: [] },
   'user/level': { module: 'user_level', params: [] },
@@ -90,7 +91,7 @@ export const endpoints = Object.freeze({
 });
 
 export const audioQualities = Object.freeze([
-  'standard', 'higher', 'exhigh', 'lossless', 'hires',
+  'standard', 'exhigh', 'lossless', 'hires',
   'jyeffect', 'dolby', 'vivid', 'jymaster', 'sky'
 ]);
 export const immerseTypes = Object.freeze(['c512', 'ste2', 'aac2', 'c51', 'ste', 'aac']);

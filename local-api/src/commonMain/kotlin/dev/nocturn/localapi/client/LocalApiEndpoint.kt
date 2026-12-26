@@ -48,6 +48,7 @@ enum class LocalApiEndpoint(val path: String) {
     PlaylistTagsUpdate("playlist/tags/update"),
     UserDetail("user/detail"),
     UserAccount("user/account"),
+    VipInfoV2("vip/info/v2"),
     UserSubcount("user/subcount"),
     UserLevel("user/level"),
     ListenDataTotal("listen/data/total"),

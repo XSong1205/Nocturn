@@ -1,6 +1,6 @@
 # Nocturn LocalAPI — Node 层
 
-独立实现的 loopback HTTP 服务与 Android 资源打包工具；未复制 SPlayer 的实现。通过精选模块使用 `@neteasecloudmusicapienhanced/api@4.41.1`，共 65 个白名单端点（含 2 个非上游的 QQ 音乐路由 `qq/search`、`qq/lyric/qrc`：匿名、目标主机写死，前者返回规范化歌曲列表，后者返回未解密的 QRC 密文）。2026-11-01 Docs 重抓时参考服务已从此前 `4.36.2` 升为 `4.41.1`，但新版搜索与 banner 模块仍缺于锁定 npm 包；公开契约需单独核对。运行时只需要 Node.js 18+；此前已在 **Node.js 18.20.4** 上实际执行测试与在线调用。
+独立实现的 loopback HTTP 服务与 Android 资源打包工具；未复制 SPlayer 的实现。通过精选模块使用 `@neteasecloudmusicapienhanced/api@4.41.1`，共 80 个白名单端点（含 2 个非上游的 QQ 音乐路由 `qq/search`、`qq/lyric/qrc`：匿名、目标主机写死，前者返回规范化歌曲列表，后者返回未解密的 QRC 密文）。2026-11-01 Docs 重抓时参考服务已从此前 `4.36.2` 升为 `4.41.1`，但新版搜索与 banner 模块仍缺于锁定 npm 包；公开契约需单独核对。运行时只需要 Node.js 18+；此前已在 **Node.js 18.20.4** 上实际执行测试与在线调用。
 
 ## 开发与构建
 
@@ -118,7 +118,9 @@ Content-Type: application/json
 
 精确参数白名单见 `src/endpoints.mjs`。分页 `limit` 为 1–200，`offset` 为 0–100000，正文上限 64 KiB。未知字段、`proxy`、`domain`、`crypto`、`headers`、`unblock` 等均拒绝。
 
-当前实现接受九档音质 `standard/higher/exhigh/lossless/hires/jyeffect/sky/dolby/jymaster`。最新 Docs 已加入 `vivid` 和仅在 sky 生效的 `immerseType`，本地尚未开放，具体缺口见 [Docs 重抓记录](../docs/DOCS_REFRESH_2026-11-01.md)。数字形式 ID 必须为安全整数；大 ID 与批量 ID 应传字符串。适配层只把 `like` 转成上游需要的字符串形式，避免 JSON `false` 被上游误当作喜欢；`afresh/refresh/qrimg` 保留布尔语义。
+`vip/info/v2` 仅接受当前账号的非空 cookie，不接受其他账号的 uid。
+
+当前实现接受九档音质 `standard/exhigh/lossless/hires/jyeffect/sky/dolby/vivid/jymaster`，仅 sky 使用 `immerseType`。数字形式 ID 必须为安全整数；大 ID 与批量 ID 应传字符串。适配层只把 `like` 转成上游需要的字符串形式，避免 JSON `false` 被上游误当作喜欢；`afresh/refresh/qrimg` 保留布尔语义。
 
 游客注册会轮换上游设备标识，适配层将新标识写回私有目录，并在后续需要时更新对应的 xeapi 密钥。所有登录及账号写操作均为显式调用，不会在服务启动时执行。
 

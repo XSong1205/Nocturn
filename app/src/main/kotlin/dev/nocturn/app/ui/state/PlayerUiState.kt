@@ -3,6 +3,7 @@ package dev.nocturn.app.ui.state
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.playback.RepeatMode
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.localapi.client.AudioQuality
 
 typealias PlaybackMode = dev.nocturn.app.data.model.PlaybackMode
@@ -15,6 +16,7 @@ data class MiniPlayerUiState(
 )
 
 data class PlayerUiState(
+    val membership: MusicMembership = MusicMembership.Free,
     val visible: Boolean = false,
     val song: Song? = null,
     val playing: Boolean = false,
@@ -42,10 +44,6 @@ data class PlayerUiState(
     val sleepTimerRemainingMs: Long = 0L,
     /** Sleep timer armed to pause after the current track finishes. */
     val sleepTimerEndOfTrack: Boolean = false,
-    /** True when the device/ROM exposes 小米妙播 (MiPlay) so the cast entry is actionable. */
-    val miPlaySupported: Boolean = false,
-    /** True while the system reports an active MiPlay cast (`miplay_audio_cast_state` = 1). */
-    val miPlayCasting: Boolean = false,
 ) {
     val isHeartbeatMode: Boolean
         get() = playbackMode == PlaybackMode.Heartbeat

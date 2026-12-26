@@ -1,6 +1,8 @@
 package dev.nocturn.app.data
 
 import dev.nocturn.app.data.model.AccountProfile
+import dev.nocturn.app.data.model.MusicMembership
+import dev.nocturn.app.data.model.initialMembership
 import dev.nocturn.app.data.model.AccountStats
 import dev.nocturn.app.data.model.AlbumDetail
 import dev.nocturn.app.data.model.ArtistDetail
@@ -108,6 +110,9 @@ interface MusicRepository {
 
     /** Restores and validates the stored account session. Null means anonymous. */
     suspend fun restoreSession(): AccountProfile?
+
+    /** Current account's streaming rights. Offline repositories can use the login profile. */
+    suspend fun musicMembership(): MusicMembership = session.value.initialMembership()
 
     suspend fun logout()
 

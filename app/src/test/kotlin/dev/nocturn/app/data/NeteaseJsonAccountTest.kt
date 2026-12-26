@@ -1,6 +1,7 @@
 package dev.nocturn.app.data
 
 import dev.nocturn.app.data.model.QrLoginState
+import dev.nocturn.app.data.model.MusicMembership
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,6 +10,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NeteaseJsonAccountTest {
+    @Test
+    fun membershipUsesCurrentRightsAndServerTimeInsteadOfGrowthLevel() {
+        fun tier(rights: String) = NeteaseJson.parseMusicMembership(
+            json("""{"code":200,"data":{"now":100,"userId":"123",$rights}}"""), 123L,
+        )
+        assertEquals(MusicMembership.Free, tier(""""redVipLevel":9,"associator":{"expireTime":100}"""))
+        assertEquals(MusicMembership.Vip, tier(""""associator":{"expireTime":101},"redplus":{"expireTime":99}"""))
+        assertEquals(MusicMembership.Svip, tier(""""redplus":{"expireTime":"101"}"""))
+        assertEquals(MusicMembership.Free, NeteaseJson.parseMusicMembership(json("""{"code":301}"""), 123L))
+        assertThrows(MalformedResponseException::class.java) {
+            NeteaseJson.parseMusicMembership(json("""{"code":200,"data":{"userId":456}}"""), 123L)
+        }
+    }
+
     @Test
     fun loginStatusParsesWrappedProfileAndKeepsVipBackground() {
         val profile = NeteaseJson.parseLoginStatus(

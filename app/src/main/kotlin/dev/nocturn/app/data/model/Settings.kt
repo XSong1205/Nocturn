@@ -118,7 +118,6 @@ fun DynamicVariant.description(): String = summary
 
 fun AudioQuality.displayName(): String = when (this) {
     AudioQuality.Standard -> "标准"
-    AudioQuality.Higher -> "较高"
     AudioQuality.Exhigh -> "极高"
     AudioQuality.Lossless -> "无损"
     AudioQuality.Hires -> "Hi-Res"
@@ -141,7 +140,6 @@ fun ImmerseType.displayName(): String = when (this) {
 /** The quality choices offered in settings, best-effort: availability depends on the account and device. */
 val selectableQualities: List<AudioQuality> = listOf(
     AudioQuality.Standard,
-    AudioQuality.Higher,
     AudioQuality.Exhigh,
     AudioQuality.Lossless,
     AudioQuality.Hires,

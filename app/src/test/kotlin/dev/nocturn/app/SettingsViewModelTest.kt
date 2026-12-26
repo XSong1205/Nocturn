@@ -3,6 +3,7 @@ package dev.nocturn.app
 import android.content.Context
 import android.os.Looper
 import dev.nocturn.app.data.model.StreamingNetwork
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.app.data.AudioStream
 import dev.nocturn.app.data.rankedStreams
 import dev.nocturn.app.data.MusicRepository
@@ -223,12 +224,66 @@ class SettingsViewModelTest {
         }
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun membershipRefreshTracksTheActiveUserAndInvalidatesUnavailableChoices() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val account = MutableStateFlow<AccountProfile?>(null)
+            var checks = 0
+            var tier = MusicMembership.Svip
+            val repository = object : FakeMusicRepository() {
+                override val session = account
+                override suspend fun restoreSession() = account.value
+                override suspend fun musicMembership(): MusicMembership {
+                    checks++
+                    return tier
+                }
+            }
+            val model = createViewModel(repository)
+            runCurrent()
+            assertEquals(0, checks)
+            model.setPlaybackQuality(AudioQuality.Lossless)
+            assertEquals(null, model.player.value.qualityOverride)
+            account.value = AccountProfile(7, "User", null)
+            runCurrent()
+            assertEquals(1, checks)
+            assertEquals(MusicMembership.Svip, model.player.value.membership)
+            model.setPlaybackQuality(AudioQuality.Jymaster)
+            assertEquals(AudioQuality.Jymaster, model.player.value.qualityOverride)
+            tier = MusicMembership.Vip
+            advanceTimeBy(15 * 60 * 1000L)
+            runCurrent()
+            assertEquals(2, checks)
+            assertEquals(MusicMembership.Vip, model.settingsUi.value.membership)
+            assertEquals(null, model.player.value.qualityOverride)
+            assertEquals(
+                setOf(AudioQuality.Standard, AudioQuality.Exhigh, AudioQuality.Lossless, AudioQuality.Hires, AudioQuality.Jyeffect),
+                model.player.value.membership.qualities.toSet(),
+            )
+            model.setPlaybackQuality(AudioQuality.Standard)
+            account.value = AccountProfile(8, "Other", null)
+            runCurrent()
+            assertEquals(3, checks)
+            assertEquals(null, model.player.value.qualityOverride)
+            account.value = null
+            runCurrent()
+            advanceTimeBy(15 * 60 * 1000L)
+            runCurrent()
+            assertEquals(3, checks)
+            assertEquals(MusicMembership.Free, model.player.value.membership)
+            assertEquals(listOf(AudioQuality.Exhigh, AudioQuality.Standard), model.settingsUi.value.wifiOrder)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun editingWifiQualityLeavesMobileAndThePlayingRenditionAlone() {
-        val model = createViewModel()
+        val model = createViewModel(streamingRepository())
         val mobile = model.settingsUi.value.mobileOrder
         val playing = model.player.value.qualityLabel
-        val wifi = listOf(AudioQuality.Hires, AudioQuality.Jymaster, AudioQuality.Vivid)
+        val wifi = listOf(AudioQuality.Hires, AudioQuality.Lossless, AudioQuality.Exhigh)
         model.setQualityOrder(StreamingNetwork.Wifi, wifi)
         assertEquals(wifi, model.settingsUi.value.wifiOrder)
         assertEquals(mobile, model.settingsUi.value.mobileOrder)
@@ -1033,6 +1088,10 @@ class SettingsViewModelTest {
     }
 
     private fun streamingRepository(): MusicRepository = object : FakeMusicRepository() {
+        override val session: StateFlow<AccountProfile?> =
+            MutableStateFlow(AccountProfile(1, "VIP", null, vipLevel = 11))
+        override suspend fun restoreSession() = session.value
+
         override suspend fun streamCandidates(
             ids: List<Long>,
             quality: AudioQuality,

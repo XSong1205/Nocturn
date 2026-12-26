@@ -26,7 +26,7 @@ Closing a client releases its HTTP engine; it does not stop the embedded Node pr
 Node must run for the lifetime of the Android process.
 
 The low-level `request(LocalApiEndpoint, JsonObject)` method supports the server's curated
-65-route registry. It returns the provider JSON object unchanged, including QR polling
+80-route registry. It returns the provider JSON object unchanged, including QR polling
 states and music-service business errors. HTTP transport errors throw `LocalApiException`
 with a stable code and optional status. Server message text and response bodies are omitted
 from exception messages to avoid exposing credentials. Callers remain responsible for
@@ -45,7 +45,8 @@ Run the shared contract tests with `./gradlew :local-api:hostTest`.
 ## Typed operations
 
 - `search` supports all documented search types, including combined search 1018, and uses cloudsearch by default. `searchSuggestions` defaults to mobile results. Existing `searchSongs` retains its legacy search behavior.
-- `songUrls` accepts 1–200 positive IDs. IDs are sent as strings so Kotlin Long values cannot lose precision in JavaScript. `AudioQuality` includes all ten values (standard, higher, exhigh, lossless, hires, jyeffect, dolby, vivid, jymaster, sky), with support for the sky-only `immerseType` parameter and `unblock` parameter. Dolby requests automatically append `os=pc` to the cookie if not already specified. The actual URL and quality remain subject to upstream permissions and device support. See the [Docs refresh audit](../docs/DOCS_REFRESH_2026-11-01.md).
+- `vipInfoV2(cookie)` reads the current account’s music membership. Only the account cookie is accepted.
+- `songUrls` accepts 1–200 positive IDs. IDs are sent as strings so Kotlin Long values cannot lose precision in JavaScript. `AudioQuality` includes nine values (standard, exhigh, lossless, hires, jyeffect, dolby, vivid, jymaster, sky), with support for the sky-only `immerseType` parameter and `unblock` parameter. Dolby requests automatically append `os=pc` to the cookie if not already specified. The actual URL and quality remain subject to upstream permissions and device support. See the [Docs refresh audit](../docs/DOCS_REFRESH_2026-11-01.md).
 - `playlistSongs` always sends an explicit bounded `ApiPage`. `playlistSongPage` reads the complete trackIds and fetches a selected batch of details, preserves order, and reports `nextOffset`. It does not use the possibly truncated tracks preview.
 - `Song` normalizes legacy artists/album/duration and newer ar/al/dt shapes. `searchSongPage` and `playlistSongPage` throw `MusicServiceException` for upstream business failures.
 - `songLyrics` parses YRC word timing and falls back to LRC; it aligns translations/romanization, skips JSON credits, and distinguishes instrumental tracks from uncollected lyrics. `LyricParser.parseLrc` and `parseYrc` are also available for local text.

@@ -1,5 +1,7 @@
 package dev.nocturn.app.data
 
+import dev.nocturn.app.data.model.MusicMembership
+import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.localapi.client.AudioQuality
 
 /**
@@ -13,14 +15,32 @@ import dev.nocturn.localapi.client.AudioQuality
  * Both the view model (initial queue resolution) and the playback service (URL renewal) read the
  * same instance, so a refreshed URL can never silently fall back to a different quality profile.
  */
-class StreamQualityProfile(private val settings: SettingsStore) {
-    /** Session-only manual quality pick; null means "follow the network profile". */
+class StreamQualityProfile(
+    private val settings: SettingsStore,
+    initialMembership: MusicMembership = MusicMembership.Free,
+) {
+    @Volatile
+    var membership = initialMembership
+        private set
+
+    /** Session-only manual quality pick. Null follows the network profile. */
     @Volatile
     var override: AudioQuality? = null
+        set(value) {
+            field = value?.takeIf { it in membership.qualities }
+        }
+
+    fun updateMembership(value: MusicMembership, accountChanged: Boolean = false) {
+        membership = value
+        if (accountChanged || override !in value.qualities) override = null
+    }
+
+    fun networkOrder(network: StreamingNetwork): List<AudioQuality> =
+        membership.filterOrder(settings.qualityOrder(network))
 
     fun order(): List<AudioQuality> {
-        val base = settings.qualityOrder(settings.activeStreamingNetwork())
-        val pinned = override ?: return base
-        return (listOf(pinned) + base.filter { it != pinned }).distinct()
+        val base = networkOrder(settings.activeStreamingNetwork())
+        val pinned = override?.takeIf { it in membership.qualities } ?: return base
+        return listOf(pinned) + (base - pinned)
     }
 }

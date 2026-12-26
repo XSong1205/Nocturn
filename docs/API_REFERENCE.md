@@ -4,7 +4,7 @@
 
 来源：[部署服务文档](https://ncmapi.rpixel.online/docs/)；Docsify 页面实际加载 [home.md](https://ncmapi.rpixel.online/docs/home.md)。2026-11-01 19:21 重新抓取完整正文，发现相较上次快照新增 41 个正式接口声明，以及仅在示例中新增的 `/comment/add`，共 42 个新文档路径。完整目录、响应核对和证据见 [Docs 重抓记录](DOCS_REFRESH_2026-11-01.md)。本文保留现有实现对照。
 
-参考服务此前返回 `4.36.2`，本次重抓时 `/inner/version` 已返回 `4.41.1`，与当前内置 npm 版本号相同。但新文档中的新版搜索、banner v3 等模块仍不在锁定 npm 包中，不能只按版本号推断模块集合。当前白名单共 65 个接口（其中 `qq/search`、`qq/lyric/qrc` 是非上游的 QQ 音乐路由：匿名、目标主机写死、不转发 Cookie；前者返回规范化歌曲列表，后者返回未解密的 QRC 密文，由 Kotlin 侧解密转换）；上轮新增的 16 个接口重点覆盖歌单发现、歌单维护及收藏库，本轮新增首页用的 `/personalized/newsong`。
+参考服务此前返回 `4.36.2`，本次重抓时 `/inner/version` 已返回 `4.41.1`，与当前内置 npm 版本号相同。但新文档中的新版搜索、banner v3 等模块仍不在锁定 npm 包中，不能只按版本号推断模块集合。当前白名单共 80 个接口（其中 `qq/search`、`qq/lyric/qrc` 是非上游的 QQ 音乐路由：匿名、目标主机写死、不转发 Cookie；前者返回规范化歌曲列表，后者返回未解密的 QRC 密文，由 Kotlin 侧解密转换）；上轮新增的 16 个接口重点覆盖歌单发现、歌单维护及收藏库，本轮新增首页用的 `/personalized/newsong`。
 
 ## 通用调用规则
 
@@ -33,6 +33,8 @@
 
 `pollQrLogin` 返回类型化扫码状态，只有 803 才接受 Cookie，toString 会脱敏。`restoreSession` 验证已有 Cookie，不重新登录或自动刷新；安全持久化凭证由宿主应用负责。
 
+`/vip/info/v2` 使用锁定的 `vip_info_v2.js` 模块，仅接受当前账号的非空 `cookie`，不开放查询其他用户的 `uid` 参数。Android 登录或切换账号后立即检查，之后每 15 分钟检查一次。以 `data.now` 对照 `redplus` 和 `associator` 的到期时间。网络失败保留同账号最近一次结果，退出账号后恢复非会员音质。
+
 ## 找歌、歌曲与播放地址
 
 | 文档接口 | 关键约定 | 当前 Nocturn 情况 |
@@ -43,14 +45,14 @@
 | `/search/default` | 默认关键词 | 已封装 |
 | `/search/hot/detail` | 详细热搜 | 已封装 |
 | `/song/detail` | `ids` 支持逗号分隔多个 ID | 已封装，客户端每批最多 200 个 |
-| `/song/url/v1` | `id`、`level`、可选 `immerseType` 与 `unblock`；支持多个 ID | 已支持 1–200 个 ID；Kotlin 使用字符串传输 ID；已完整支持十档音质（包含 `vivid`）、沉浸声类型 `immerseType`、第三方解锁 `unblock` 以及杜比音质时自动附加 `os=pc` Cookie |
+| `/song/url/v1` | `id`、`level`、可选 `immerseType` 与 `unblock`；支持多个 ID | 已支持 1–200 个 ID；Kotlin 使用字符串传输 ID；支持九档音质（包含 `vivid`）、沉浸声类型 `immerseType`、第三方解锁 `unblock` 以及杜比音质时自动附加 `os=pc` Cookie |
 | `/check/music` | `id` 与可选码率 `br`，返回可用性结果 | 已封装 |
 | `/song/music/detail` | 各种音质的文件参数 | 已封装 |
 | `/song/download/url/v1` | 下载链接，与试听链接接口不同 | 尚未封装；客户端离线下载复用 `/song/url/v1` 的鉴权流地址并写入应用私有目录 |
 
-最新文档列出十档音质：`standard`、`higher`、`exhigh`、`lossless`、`hires`、`jyeffect`（高清臻音）、`dolby`（杜比全景声）、`vivid`（臻音全景声）、`jymaster`（超清母带）、`sky`（沉浸环绕声）。文档还新增仅对 `level=sky` 生效的 `immerseType=c512/ste2/aac2/c51/ste/aac`，默认 `c51`，以及 `unblock` 歌曲解锁支持。Dolby 涉及设备能力和 Cookie 中的 `os=pc`，LocalAPI 适配层在 `level=dolby` 时自动注入；`vivid` 音质由上游模块配置为 `os=android, appver=9.5.61`。
+本地可选九档音质为 `standard`、`exhigh`、`lossless`、`hires`、`jyeffect`（高清臻音）、`dolby`（杜比全景声）、`vivid`（臻音全景声）、`jymaster`（超清母带）、`sky`（沉浸环绕声）。文档还新增仅对 `level=sky` 生效的 `immerseType=c512/ste2/aac2/c51/ste/aac`，默认 `c51`，以及 `unblock` 歌曲解锁支持。Dolby 涉及设备能力和 Cookie 中的 `os=pc`，LocalAPI 适配层在 `level=dolby` 时自动注入；`vivid` 音质由上游模块配置为 `os=android, appver=9.5.61`。
 
-当前全栈（Node 适配层、Kotlin KMP 客户端、Android UI 与设置）已完整支持全部十档音质、`immerseType` 偏好与 `unblock` 歌曲解锁控制。各端参数白名单与离线/在线测试均已严格校验。
+Android 播放器、网络设置和新音源请求共用会员限制。非会员可选标准、极高，VIP 增加无损、Hi-Res、高清臻音，SVIP 可选全部九档。已下载的本地文件不受影响。
 
 搜索类型白名单已加入综合搜索 `1018`。共享 `Song` 模型统一 `artists/album/duration` 与 `ar/al/dt` 等字段，`searchSongPage` 返回类型化分页数据。原有 `searchSongs` 保留旧 search 调用行为。
 

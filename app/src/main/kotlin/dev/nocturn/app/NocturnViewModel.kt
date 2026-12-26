@@ -13,6 +13,8 @@ import dev.nocturn.app.data.download.DownloadEntry
 import dev.nocturn.app.data.rankedStreams
 import dev.nocturn.app.data.model.DecoderPreference
 import dev.nocturn.app.data.model.StreamingNetwork
+import dev.nocturn.app.data.model.MusicMembership
+import dev.nocturn.app.data.model.initialMembership
 import dev.nocturn.app.data.model.AlbumDetail
 import dev.nocturn.app.data.model.AlbumRef
 import dev.nocturn.app.data.model.ArtistDetail
@@ -37,7 +39,6 @@ import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.data.model.Toplist
 import dev.nocturn.app.data.model.displayName
 import dev.nocturn.app.data.model.isDynamic
-import dev.nocturn.app.playback.MiPlayController
 import dev.nocturn.app.playback.PlayableSong
 import dev.nocturn.app.playback.PlaybackEngine
 import dev.nocturn.app.playback.PlaybackQueueItem
@@ -81,6 +82,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -129,8 +131,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     private val mutableSettings = MutableStateFlow(
         SettingsUiState(
-            wifiOrder = settings.qualityOrder(StreamingNetwork.Wifi),
-            mobileOrder = settings.qualityOrder(StreamingNetwork.Mobile),
+            membership = container.qualityProfile.membership,
+            wifiOrder = container.qualityProfile.networkOrder(StreamingNetwork.Wifi),
+            mobileOrder = container.qualityProfile.networkOrder(StreamingNetwork.Mobile),
             decoderPreference = settings.decoderPreference,
             decoderFallback = settings.decoderFallback,
             volumeBalanceEnabled = settings.volumeBalanceEnabled,
@@ -177,8 +180,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             repeatMode = currentPlaybackMode.toEngineRepeatMode(),
             playbackMode = currentPlaybackMode,
             playbackSpeed = settings.playbackSpeed,
+            membership = container.qualityProfile.membership,
             qualityOverride = container.qualityProfile.override,
-            miPlaySupported = container.miPlay.supported,
         ),
     )
     val player: StateFlow<PlayerUiState> = mutablePlayer.asStateFlow()
@@ -308,12 +311,12 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         observeFavoriteState()
         observePlayback()
         connectPlayback()
-        observeMiPlay()
         observeDownloads()
         observeSleepTimer()
         refreshLibrary()
         loadSearchLanding()
         startFreeListenMonitor()
+        observeMusicMembership()
         viewModelScope.launch {
             repository.session.collect { profile ->
                 favorites.syncAccount()
@@ -1382,7 +1385,46 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun observeMusicMembership() {
+        viewModelScope.launch {
+            var previousId = repository.session.value?.id
+            repository.session.collectLatest { account ->
+                val changed = previousId != account?.id
+                previousId = account?.id
+                if (changed || account == null) {
+                    applyMembership(account.initialMembership(), accountChanged = true)
+                }
+                if (account == null) return@collectLatest
+                while (isActive) {
+                    try {
+                        val membership = repository.musicMembership()
+                        if (isActive && repository.session.value?.id == account.id) applyMembership(membership)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Keep the last result for this account while offline.
+                    }
+                    delay(15 * 60 * 1000L)
+                }
+            }
+        }
+    }
+
+    private fun applyMembership(membership: MusicMembership, accountChanged: Boolean = false) {
+        val quality = container.qualityProfile
+        quality.updateMembership(membership, accountChanged)
+        mutablePlayer.update { it.copy(membership = membership, qualityOverride = quality.override) }
+        mutableSettings.update {
+            it.copy(
+                membership = membership,
+                wifiOrder = quality.networkOrder(StreamingNetwork.Wifi),
+                mobileOrder = quality.networkOrder(StreamingNetwork.Mobile),
+            )
+        }
+    }
+
     fun setQualityOrder(network: StreamingNetwork, order: List<AudioQuality>) {
+        if (order.any { it !in container.qualityProfile.membership.qualities }) return
         settings.setQualityOrder(network, order)
         mutableSettings.update {
             if (network == StreamingNetwork.Wifi) it.copy(wifiOrder = order) else it.copy(mobileOrder = order)
@@ -2262,7 +2304,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ---------------------------------------------------------------------------------------
-    // Now Playing "更多": quality, speed, sleep timer and MiPlay
+    // Now Playing "更多": quality, speed and sleep timer
     // ---------------------------------------------------------------------------------------
 
     fun openPlayerMore() {
@@ -2289,6 +2331,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
      * of only changing the label.
      */
     fun setPlaybackQuality(quality: AudioQuality?) {
+        if (quality != null && quality !in container.qualityProfile.membership.qualities) return
         if (container.qualityProfile.override == quality) return
         container.qualityProfile.override = quality
         mutablePlayer.update { it.copy(qualityOverride = quality) }
@@ -2378,25 +2421,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun cancelSleepTimer() {
         if (container.sleepTimer.cancel()) notify("已关闭定时播放")
-    }
-
-    /** Opens the Xiaomi MiPlay device picker when the ROM exposes it, with plain-language fallbacks. */
-    fun openMiPlayPicker() {
-        val message = when (container.miPlay.openRoutePicker()) {
-            MiPlayController.Result.Opened -> "已打开小米妙播设备选择"
-            MiPlayController.Result.PermissionDenied -> "小米妙播无权限，请在系统设置中允许本应用"
-            MiPlayController.Result.Unsupported -> "当前设备或系统不支持小米妙播，可在系统控制中心尝试投射"
-            MiPlayController.Result.NoSdk -> "系统未提供妙播选择器，请在控制中心使用小米妙播"
-        }
-        notify(message)
-    }
-
-    private fun observeMiPlay() {
-        viewModelScope.launch {
-            container.miPlay.casting.collect { casting ->
-                mutablePlayer.update { it.copy(miPlayCasting = casting) }
-            }
-        }
     }
 
     /**

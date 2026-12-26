@@ -1,5 +1,7 @@
 package dev.nocturn.app.ui
 
+import android.graphics.Bitmap
+import android.provider.Settings
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -7,28 +9,31 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.download.DownloadEntry
 import dev.nocturn.app.data.download.DownloadState
 import dev.nocturn.app.data.model.AlbumRef
 import dev.nocturn.app.data.model.ArtistRef
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.Song
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.app.data.model.ThemeMode
+import dev.nocturn.app.data.model.selectableQualities
 import dev.nocturn.app.ui.components.DialogBlur
 import dev.nocturn.app.ui.components.GlassModalBottomSheet
 import dev.nocturn.app.ui.components.GlassSheetHost
@@ -36,17 +41,22 @@ import dev.nocturn.app.ui.components.SheetBlurGeometry
 import dev.nocturn.app.ui.components.SongActionsSheet
 import dev.nocturn.app.ui.components.rememberDialogBlur
 import dev.nocturn.app.ui.screens.player.PlayerMoreSheet
+import dev.nocturn.app.ui.screens.player.rememberMediaOutputLauncher
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.state.SongActionsUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
 import dev.nocturn.localapi.client.AudioQuality
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Robolectric/Compose coverage for the two new "更多" surfaces: the shared song actions sheet and
@@ -306,8 +316,8 @@ class SongMoreSheetsTest {
     private fun playerState(
         speed: Float = 1f,
         qualityOverride: AudioQuality? = null,
-        supported: Boolean = true,
     ) = PlayerUiState(
+        membership = MusicMembership.Svip,
         visible = true,
         song = song,
         playing = true,
@@ -315,7 +325,6 @@ class SongMoreSheetsTest {
         qualityLabel = "极高",
         qualityOverride = qualityOverride,
         playbackSpeed = speed,
-        miPlaySupported = supported,
     )
 
     @Composable
@@ -325,7 +334,7 @@ class SongMoreSheetsTest {
         onSetSpeed: (Float) -> Unit = {},
         onStartSleepTimer: (Int) -> Unit = {},
         onStartSleepTimerEndOfTrack: () -> Unit = {},
-        onOpenMiPlay: () -> Unit = {},
+        onOpenMediaOutput: () -> Boolean = { true },
     ) {
         PlayerMoreSheet(
             state = state,
@@ -336,7 +345,7 @@ class SongMoreSheetsTest {
             onStartSleepTimer = onStartSleepTimer,
             onStartSleepTimerEndOfTrack = onStartSleepTimerEndOfTrack,
             onCancelSleepTimer = {},
-            onOpenMiPlay = onOpenMiPlay,
+            onOpenMediaOutput = onOpenMediaOutput,
             onToggleLike = {},
             onRetryPlaylists = {},
             onAddToPlaylist = { _, _ -> },
@@ -348,53 +357,139 @@ class SongMoreSheetsTest {
         )
     }
 
+    private fun screenshot(name: String) {
+        val image = compose.onNodeWithTag("player-more-sheet").captureToImage().asAndroidBitmap()
+        val dir = File("build/screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun playerMoreSheetSwitchesToAManualQuality() {
         var quality: AudioQuality? = AudioQuality.Standard
-        setScreen { MoreSheet(onSetQuality = { quality = it }) }
+        setScreen { MoreSheet(state = playerState().copy(membership = MusicMembership.Vip), onSetQuality = { quality = it }) }
         compose.waitForIdle()
 
         compose.onNodeWithTag("player-more-sheet").assertIsDisplayed()
+        screenshot("player-more")
         compose.onNodeWithTag("player-more-quality").performClick()
-        compose.onNodeWithTag("player-more-list")
-            .performScrollToNode(hasTestTag("player-more-quality-${AudioQuality.Lossless.name}"))
-        compose.onNodeWithTag("player-more-quality-${AudioQuality.Lossless.name}")
-            .performSemanticsAction(SemanticsActions.OnClick)
+        screenshot("player-quality")
+        compose.onNodeWithTag("player-more-quality-follow").assertIsSelected()
+        compose.onNodeWithTag("player-more-quality-Dolby").assertDoesNotExist()
+        compose.onNodeWithTag("player-more-speed").assertDoesNotExist()
+        compose.onNodeWithTag("player-more-quality-Lossless").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("player-more-quality").assertIsDisplayed()
+        compose.onNodeWithTag("player-more-quality-follow").assertDoesNotExist()
         assertEquals(AudioQuality.Lossless, quality)
     }
 
     @Test
-    fun playerMoreSheetSetsSpeedSleepTimerAndMiPlay() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun svipCanSelectEveryQualityWithoutSwitchingTabs() {
+        val choices = mutableListOf<AudioQuality?>()
+        setScreen { MoreSheet(onSetQuality = { choices.add(it) }) }
+        selectableQualities.forEach { quality ->
+            compose.onNodeWithTag("player-more-quality").performClick()
+            if (choices.isEmpty()) screenshot("player-quality-svip")
+            val tag = "player-more-quality-${quality.name}"
+            compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+        }
+        assertEquals(selectableQualities, choices)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun freeAccountOnlyShowsStandardAndExhighBesidesAutomatic() {
+        setScreen { MoreSheet(state = playerState().copy(membership = MusicMembership.Free)) }
+        compose.onNodeWithTag("player-more-quality").performClick()
+        screenshot("player-quality-free")
+        compose.onNodeWithTag("player-more-quality-follow").assertIsSelected()
+        selectableQualities.forEach { quality ->
+            val option = compose.onNodeWithTag("player-more-quality-${quality.name}")
+            if (quality == AudioQuality.Standard || quality == AudioQuality.Exhigh) {
+                option.assertIsDisplayed()
+            } else {
+                option.assertDoesNotExist()
+            }
+        }
+        compose.onNodeWithText("较高").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun legacyAndroidOffersAnExplicitBluetoothShortcut() {
+        setScreen { MoreSheet(onOpenMediaOutput = rememberMediaOutputLauncher()) }
+        compose.onNodeWithTag("player-more-output").performClick()
+        compose.onNodeWithText("打开蓝牙设置").performClick()
+        val intent = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+        assertEquals(Settings.ACTION_BLUETOOTH_SETTINGS, intent.action)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h480dp-mdpi")
+    fun compactWindowAndDoubleFontSizeKeepLastQualityReachable() {
+        var quality: AudioQuality? = null
+        setScreen {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                MoreSheet(onSetQuality = { quality = it })
+            }
+        }
+        compose.onNodeWithTag("player-more-quality").performScrollTo().performClick()
+        compose.onNodeWithTag("player-more-quality-Sky").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(AudioQuality.Sky, quality)
+    }
+
+    @Test
+    fun advancedQualityCanBeChosenAndBackLeavesSelectionUntouched() {
+        val selections = mutableListOf<AudioQuality?>()
+        setScreen { MoreSheet(onSetQuality = { selections.add(it) }) }
+        compose.onNodeWithTag("player-more-quality").performClick()
+        compose.onNodeWithTag("player-more-quality-Hires").assertIsDisplayed()
+        compose.onNodeWithTag("player-more-back").performClick()
+        compose.onNodeWithTag("player-more-quality").performClick()
+        assertTrue(selections.isEmpty())
+        compose.onNodeWithTag("player-more-quality-Dolby").performClick()
+        compose.onNodeWithTag("player-more-output").assertIsDisplayed()
+        assertEquals(listOf(AudioQuality.Dolby), selections)
+    }
+
+    @Test
+    fun playerMoreReturnsToActionsAfterSpeedAndSleepSelection() {
         var speed = 0f
         var sleepMinutes = 0
-        var miPlayClicks = 0
+        var outputClicks = 0
         setScreen {
             MoreSheet(
                 onSetSpeed = { speed = it },
                 onStartSleepTimer = { sleepMinutes = it },
-                onOpenMiPlay = { miPlayClicks += 1 },
+                onOpenMediaOutput = {
+                    outputClicks++
+                    true
+                },
             )
         }
-        compose.waitForIdle()
 
-        compose.onNodeWithTag("player-more-sheet").assertIsDisplayed()
-
-        // Speed and sleep options expand in place from their setting rows.
-        compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-speed"))
-        compose.onNodeWithTag("player-more-speed").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-speed-0.5×"))
-        compose.onNodeWithTag("player-more-speed-0.5×").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("player-more-speed").performClick()
+        compose.onNodeWithTag("player-more-speed-1.0×").assertIsSelected()
+        compose.onNodeWithTag("player-more-speed-0.5×").performClick()
         assertEquals(0.5f, speed)
-
-        compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-sleep"))
-        compose.onNodeWithTag("player-more-sleep").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-sleep-15"))
-        compose.onNodeWithTag("player-more-sleep-15").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("player-more-sleep").performClick()
+        compose.onNodeWithTag("player-more-sleep-15").performClick()
         assertEquals(15, sleepMinutes)
+        compose.onNodeWithTag("player-more-output").performClick()
+        compose.onNodeWithText("打开蓝牙设置").assertDoesNotExist()
+        assertEquals(1, outputClicks)
+    }
 
-        compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-miplays"))
-        compose.onNodeWithTag("player-more-miplays").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(1, miPlayClicks)
+    @Test
+    fun mediaOutputOffersBluetoothFallbackOnlyWhenSwitcherIsUnavailable() {
+        var available = false
+        setScreen { MoreSheet(onOpenMediaOutput = { available }) }
+        compose.onNodeWithTag("player-more-output").performClick()
+        compose.onNodeWithText("打开蓝牙设置").assertIsDisplayed()
+        available = true
+        compose.onNodeWithTag("player-more-output").performClick()
+        compose.onNodeWithText("打开蓝牙设置").assertDoesNotExist()
     }
 
     @Test
@@ -425,17 +520,14 @@ class SongMoreSheetsTest {
     }
 
     @Test
-    fun miPlayIsDisabledOnUnsupportedDevicesButFollowNetworkOptionClearsTheOverride() {
-        setScreen { MoreSheet(state = playerState(supported = false, qualityOverride = AudioQuality.Hires)) }
-        compose.waitForIdle()
-
-        compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-miplays"))
-        compose.onNodeWithTag("player-more-miplays").assertIsNotEnabled()
-
-        compose.onNodeWithTag("player-more-list").performScrollToNode(hasTestTag("player-more-quality"))
-        compose.onNodeWithTag("player-more-quality").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithTag("player-more-list")
-            .performScrollToNode(hasTestTag("player-more-quality-follow"))
-        compose.onNodeWithTag("player-more-quality-follow").assertExists()
+    fun currentQualityIsVisibleAndFollowNetworkClearsOverride() {
+        var quality: AudioQuality? = AudioQuality.Sky
+        setScreen { MoreSheet(state = playerState(qualityOverride = quality), onSetQuality = { quality = it }) }
+        compose.onNodeWithTag("player-more-quality").performClick()
+        compose.onNodeWithText("特色音质").assertDoesNotExist()
+        compose.onNodeWithTag("player-more-quality-Sky").assertIsSelected()
+        compose.onNodeWithTag("player-more-quality-follow").performClick()
+        compose.onNodeWithTag("player-more-quality").assertIsDisplayed()
+        assertEquals(null, quality)
     }
 }

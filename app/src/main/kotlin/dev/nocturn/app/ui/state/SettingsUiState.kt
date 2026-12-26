@@ -6,6 +6,7 @@ import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.model.DecoderPreference
 import dev.nocturn.app.data.model.ThemeMode
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.localapi.client.ImmerseType
 
@@ -13,6 +14,7 @@ import dev.nocturn.localapi.client.ImmerseType
  * State representing settings across both the root settings menu and all secondary sub-menus.
  */
 data class SettingsUiState(
+    val membership: MusicMembership = MusicMembership.Free,
     val wifiOrder: List<AudioQuality> = StreamingNetwork.Wifi.defaultOrder,
     val mobileOrder: List<AudioQuality> = StreamingNetwork.Mobile.defaultOrder,
     val decoderPreference: DecoderPreference = DecoderPreference.System,

@@ -36,8 +36,10 @@ class SettingsStoreTest {
         val store = SettingsStore(context)
         assertEquals(StreamingNetwork.Wifi.defaultOrder, store.qualityOrder(StreamingNetwork.Wifi))
         assertEquals(StreamingNetwork.Mobile.defaultOrder, store.qualityOrder(StreamingNetwork.Mobile))
-        store.quality = AudioQuality.Higher
-        val legacy = listOf(AudioQuality.Higher, AudioQuality.Standard)
+        context.getSharedPreferences("nocturn-settings", Context.MODE_PRIVATE)
+            .edit().putString("audio-quality", "Higher").apply()
+        assertEquals(AudioQuality.Standard, store.quality)
+        val legacy = listOf(AudioQuality.Standard)
         assertEquals(legacy, store.qualityOrder(StreamingNetwork.Wifi))
         store.setQualityOrder(StreamingNetwork.Wifi, listOf(AudioQuality.Sky, AudioQuality.Hires))
         store.decoderPreference = DecoderPreference.Software
@@ -47,6 +49,17 @@ class SettingsStoreTest {
         assertEquals(listOf(AudioQuality.Sky, AudioQuality.Hires), restored.qualityOrder(StreamingNetwork.Wifi))
         assertEquals(DecoderPreference.Software, restored.decoderPreference)
         assertFalse(restored.decoderFallback)
+    }
+
+    @Test
+    fun removedQualityIsDroppedFromExistingOrdersWithoutRaisingTheCeiling() {
+        context.getSharedPreferences("nocturn-settings", Context.MODE_PRIVATE).edit()
+            .putString("quality-order-Wifi", "Hires,Higher,Standard")
+            .putString("quality-order-Mobile", "Higher")
+            .apply()
+        val store = SettingsStore(context)
+        assertEquals(listOf(AudioQuality.Hires, AudioQuality.Standard), store.qualityOrder(StreamingNetwork.Wifi))
+        assertEquals(listOf(AudioQuality.Standard), store.qualityOrder(StreamingNetwork.Mobile))
     }
 
     @Test

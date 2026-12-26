@@ -462,7 +462,6 @@ fun NocturnApp(model: NocturnViewModel) {
                         onStartSleepTimer = model::startSleepTimer,
                         onStartSleepTimerEndOfTrack = model::startSleepTimerEndOfTrack,
                         onCancelSleepTimer = model::cancelSleepTimer,
-                        onOpenMiPlay = model::openMiPlayPicker,
                         onToggleLike = model::toggleLike,
                         onRetryPlaylists = model::retrySongActionPlaylists,
                         onAddToPlaylist = model::addSongToPlaylist,

@@ -2,6 +2,7 @@ package dev.nocturn.app.data
 
 import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.app.data.model.AccountProfile
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.app.data.model.AccountStats
 import dev.nocturn.app.data.model.AlbumDetail
 import dev.nocturn.app.data.model.AlbumRef
@@ -530,6 +531,28 @@ internal object NeteaseJson {
             ?: data.obj("account")?.obj("profile")
             ?: return null
         return parseProfile(profile) ?: throw MalformedResponseException("登录状态响应缺少用户信息。")
+    }
+
+    /** User growth level and automatic renewal flags do not imply an active subscription. */
+    fun parseMusicMembership(body: JsonObject, accountId: Long): MusicMembership {
+        val code = body.int("code") ?: throw MalformedResponseException("会员信息缺少状态码。")
+        if (code == 301) return MusicMembership.Free
+        if (code != 200) throw NeteaseBusinessException(code)
+        val data = body.obj("data") ?: throw MalformedResponseException("会员信息缺失。")
+        if (data.long("userId")?.let { it != accountId } == true) {
+            throw MalformedResponseException("会员信息与当前账号不符。")
+        }
+        val now = data.long("now")?.takeIf { it > 0 } ?: System.currentTimeMillis()
+        fun active(key: String): Boolean {
+            val right = data.obj(key) ?: return false
+            val expires = right.long("expireTime")
+            return if (expires != null) expires > now else (right.int("vipLevel") ?: 0) > 0
+        }
+        return when {
+            active("redplus") -> MusicMembership.Svip
+            active("associator") -> MusicMembership.Vip
+            else -> MusicMembership.Free
+        }
     }
 
     fun parseProfile(value: JsonObject): AccountProfile? {

@@ -17,18 +17,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.StreamingNetwork
 import dev.nocturn.app.data.model.displayName
-import dev.nocturn.app.data.model.selectableQualities
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.localapi.client.AudioQuality
 
 @Composable
 internal fun QualityOrderDialog(
     network: StreamingNetwork,
     saved: List<AudioQuality>,
+    membership: MusicMembership,
     onDismiss: () -> Unit,
     onSave: (List<AudioQuality>) -> Unit,
 ) {
-    var draft by rememberSaveable(network) { mutableStateOf<List<String>>(saved.map { it.name }) }
-    val enabled = draft.map(AudioQuality::valueOf)
+    var draft by rememberSaveable(network, membership) { mutableStateOf<List<String>>(saved.map { it.name }) }
+    val enabled = membership.filterOrder(draft.mapNotNull { name -> AudioQuality.entries.find { it.name == name } })
     fun change(order: List<AudioQuality>) { draft = order.map { it.name } }
     fun move(index: Int, offset: Int) {
         val next = enabled.toMutableList()
@@ -48,7 +49,7 @@ internal fun QualityOrderDialog(
                         .testTag("quality-order-list"),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    (enabled + selectableQualities.filterNot { it in enabled }).forEach { quality ->
+                    (enabled + membership.qualities.filterNot { it in enabled }).forEach { quality ->
                         val index = enabled.indexOf(quality)
                         val label = quality.displayName()
                         Surface(
@@ -81,7 +82,7 @@ internal fun QualityOrderDialog(
                             }
                         }
                     }
-                    TextButton(onClick = { change(network.defaultOrder) }) { Text("恢复默认顺序") }
+                    TextButton(onClick = { change(membership.filterOrder(network.defaultOrder)) }) { Text("恢复默认顺序") }
                 }
             }
         },

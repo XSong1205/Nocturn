@@ -20,7 +20,20 @@ import kotlin.test.assertTrue
 
 class MusicDataTest {
     @Test
-    fun batchUrlsPreserveLongIdsAndAllDocumentedQualities() = runTest {
+    fun membershipUsesTheCurrentAccountOnly() = runTest {
+        withApi({ route, body ->
+            assertEquals("vip/info/v2", route)
+            assertEquals(setOf("cookie"), body.keys)
+            assertEquals("session", body["cookie"]?.jsonPrimitive?.content)
+            """{"code":200,"data":{}}"""
+        }) { api ->
+            api.vipInfoV2("session")
+            assertFailsWith<IllegalArgumentException> { api.vipInfoV2(" ") }
+        }
+    }
+
+    @Test
+    fun batchUrlsPreserveLongIdsAndAllSupportedQualities() = runTest {
         withApi({ route, body ->
             assertEquals("song/url/v1", route)
             assertEquals("9223372036854775807,347230", body["id"]?.jsonPrimitive?.content)
@@ -35,7 +48,7 @@ class MusicDataTest {
             for (quality in AudioQuality.entries) api.songUrls(listOf(Long.MAX_VALUE, 347230L), quality, "MUSIC_U=session")
         }
         assertEquals(
-            setOf("standard", "higher", "exhigh", "lossless", "hires", "jyeffect", "sky", "dolby", "vivid", "jymaster"),
+            setOf("standard", "exhigh", "lossless", "hires", "jyeffect", "sky", "dolby", "vivid", "jymaster"),
             AudioQuality.entries.map { it.value }.toSet()
         )
     }

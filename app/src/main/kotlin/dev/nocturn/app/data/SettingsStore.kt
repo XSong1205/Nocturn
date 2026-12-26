@@ -41,10 +41,14 @@ class SettingsStore(context: Context) {
     fun qualityOrder(network: StreamingNetwork): List<AudioQuality> {
         val saved = preferences.getString("quality-order-" + network.name, null)
         if (saved != null) {
-            return saved.split(',').mapNotNull { name -> AudioQuality.entries.find { it.name == name } }
-                .distinct().ifEmpty { network.defaultOrder }
+            val names = saved.split(',')
+            return names.mapNotNull { name -> AudioQuality.entries.find { it.name == name } }
+                .distinct().ifEmpty {
+                    if (names.any { it.equals("Higher", ignoreCase = true) }) listOf(AudioQuality.Standard)
+                    else network.defaultOrder
+                }
         }
-        val legacy = readEnum<AudioQuality>(KEY_QUALITY) ?: return network.defaultOrder
+        val legacy = legacyQuality() ?: return network.defaultOrder
         // Keep an existing listener's bandwidth ceiling on upgrade.
         val tiers = StreamingNetwork.Wifi.defaultOrder
         return if (legacy in tiers) tiers.dropWhile { it != legacy } else listOf(legacy) + StreamingNetwork.Mobile.defaultOrder
@@ -163,9 +167,12 @@ class SettingsStore(context: Context) {
     private inline fun <reified T : Enum<T>> readEnum(key: String): T? =
         preferences.getString(key, null)?.let { runCatching { enumValueOf<T>(it) }.getOrNull() }
 
+    private fun legacyQuality(): AudioQuality? =
+        if (preferences.getString(KEY_QUALITY, null).equals("Higher", ignoreCase = true)) AudioQuality.Standard
+        else readEnum<AudioQuality>(KEY_QUALITY)
+
     var quality: AudioQuality
-        get() = runCatching { AudioQuality.valueOf(preferences.getString(KEY_QUALITY, null) ?: "") }
-            .getOrDefault(AudioQuality.Exhigh)
+        get() = legacyQuality() ?: AudioQuality.Exhigh
         set(value) {
             preferences.edit().putString(KEY_QUALITY, value.name).apply()
         }

@@ -227,7 +227,6 @@ class LocalApiClient(
 
 enum class AudioQuality(val value: String) {
     Standard("standard"),
-    Higher("higher"),
     Exhigh("exhigh"),
     Lossless("lossless"),
     Hires("hires"),

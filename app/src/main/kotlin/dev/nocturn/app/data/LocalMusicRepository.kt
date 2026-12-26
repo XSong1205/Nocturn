@@ -11,6 +11,7 @@ import dev.nocturn.app.data.model.FreeListenClaimResult
 import dev.nocturn.app.data.model.FreeListenRights
 import dev.nocturn.app.data.model.HomeFeed
 import dev.nocturn.app.data.model.Lyrics
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.app.data.model.PlaylistDetail
 import dev.nocturn.app.data.model.PlaylistEditResult
 import dev.nocturn.app.data.model.PlaylistSongsPage
@@ -31,6 +32,7 @@ import dev.nocturn.localapi.client.LocalApiEndpoint
 import dev.nocturn.localapi.client.LocalApiException
 import dev.nocturn.localapi.client.createLocalApi
 import dev.nocturn.localapi.client.homeRecommendations
+import dev.nocturn.localapi.client.vipInfoV2
 import dev.nocturn.localapi.client.qqLyricQrc
 import dev.nocturn.localapi.client.qqSearch
 import dev.nocturn.localapi.client.relayPlayStateSubmit
@@ -692,6 +694,13 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         guarded { sessionStore.restore(api()) }
     }
 
+    override suspend fun musicMembership(): MusicMembership = withContext(Dispatchers.IO) {
+        guarded {
+            val (cookie, profile) = loginIdentity()
+            NeteaseJson.parseMusicMembership(api().vipInfoV2(cookie), profile.id)
+        }
+    }
+
     override suspend fun logout() = withContext(Dispatchers.IO) {
         sessionStore.clear()
     }
@@ -1068,7 +1077,6 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
 
     private fun ncblBitrate(quality: AudioQuality): Int = when (quality) {
         AudioQuality.Standard -> 128
-        AudioQuality.Higher -> 192
         AudioQuality.Exhigh -> 320
         AudioQuality.Lossless -> 999
         AudioQuality.Hires -> 1999

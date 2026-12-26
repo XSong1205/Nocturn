@@ -118,6 +118,10 @@ suspend fun LocalApiClient.refreshLogin(cookie: String): JsonObject =
 suspend fun LocalApiClient.userAccount(cookie: String): JsonObject =
     requestWithCookie(LocalApiEndpoint.UserAccount, cookie)
 
+/** Reads the signed-in account's current music membership only. */
+suspend fun LocalApiClient.vipInfoV2(cookie: String): JsonObject =
+    requestWithCookie(LocalApiEndpoint.VipInfoV2, cookie)
+
 suspend fun LocalApiClient.userSubcount(cookie: String): JsonObject =
     requestWithCookie(LocalApiEndpoint.UserSubcount, cookie)
 

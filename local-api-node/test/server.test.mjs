@@ -180,9 +180,12 @@ test('ID lists are bounded, positive and do not silently lose numeric precision'
   }
   assert.equal(validateParameters('song/url/v1', { id: '9223372036854775807,347230', level: 'hires' }), null);
   assert(validateParameters('lyric', { id: '1,2' }));
-  for (const quality of ['standard', 'higher', 'exhigh', 'lossless', 'hires', 'jyeffect', 'dolby', 'vivid', 'jymaster', 'sky']) {
+  for (const quality of ['standard', 'exhigh', 'lossless', 'hires', 'jyeffect', 'dolby', 'vivid', 'jymaster', 'sky']) {
     assert.equal(validateParameters('song/url/v1', { id: '1', level: quality }), null);
   }
+  assert(validateParameters('vip/info/v2', {}));
+  assert(validateParameters('vip/info/v2', { cookie: 'test', uid: '1' }));
+  assert.match(validateParameters('song/url/v1', { id: '1', level: 'higher' }), /Unsupported audio quality/);
   assert.match(validateParameters('song/url/v1', { id: '1', level: 'invalid' }), /Unsupported audio quality/);
   for (const type of ['c512', 'ste2', 'aac2', 'c51', 'ste', 'aac']) {
     assert.equal(validateParameters('song/url/v1', { id: '1', level: 'sky', immerseType: type }), null);
@@ -217,6 +220,7 @@ test('account endpoints dispatch explicit actions with one phone credential', as
   const api = await fixture(t);
   for (const [route, params] of [
     ['register/anonimous', {}], ['login/refresh', { cookie: 'test' }],
+    ['vip/info/v2', { cookie: 'test' }],
     ['user/account', { cookie: 'test' }], ['user/subcount', { cookie: 'test' }],
     ['user/level', { cookie: 'test' }], ['listen/data/total', { cookie: 'test' }],
     ['playmode/intelligence/list', { id: '33894312', pid: '24381616', count: 20 }],

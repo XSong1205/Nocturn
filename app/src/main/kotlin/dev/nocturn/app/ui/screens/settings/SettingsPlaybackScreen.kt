@@ -139,7 +139,7 @@ fun SettingsPlaybackScreen(
     }
 
     editing?.let { network ->
-        QualityOrderDialog(network, order(network), onDismiss = { editing = null }) {
+        QualityOrderDialog(network, order(network), state.membership, onDismiss = { editing = null }) {
             onQualityOrderChange(network, it)
             editing = null
         }

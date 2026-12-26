@@ -237,6 +237,7 @@ dependencies {
     implementation("androidx.navigation3:navigation3-ui:1.2.2")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
+    implementation("androidx.mediarouter:mediarouter:1.9.1")
     implementation(project(":lyrics-ui"))
     implementation("com.mocharealm.accompanist:lyrics-core:0.5.0")
     implementation("io.github.proify.lyricon:provider:0.1.70")
