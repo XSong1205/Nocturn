@@ -4,10 +4,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.MetricAffectingSpan
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
+import dev.nocturn.app.R
 import dev.nocturn.app.data.model.ArtistRef
 import dev.nocturn.app.data.model.LyricLine
 import dev.nocturn.app.data.model.Lyrics
@@ -19,6 +24,7 @@ import dev.nocturn.app.ui.screens.player.lyricsshare.ArtworkRatio
 import dev.nocturn.app.ui.screens.player.lyricsshare.ArtworkRequest
 import dev.nocturn.app.ui.screens.player.lyricsshare.CoverSize
 import dev.nocturn.app.ui.screens.player.lyricsshare.DesignWidth
+import dev.nocturn.app.ui.screens.player.lyricsshare.FooterGap
 import dev.nocturn.app.ui.screens.player.lyricsshare.LyricsShareBackground
 import dev.nocturn.app.ui.screens.player.lyricsshare.LyricsShareRenderer
 import dev.nocturn.app.ui.screens.player.lyricsshare.LyricsShareSnapshot
@@ -64,7 +70,7 @@ class LyricsShareRendererTest {
     fun oneLineAndAllRatiosKeepEveryGlyphAndAnUncroppedFooter() = runBlocking {
         val song = snapshot(LyricLine(0, "明天见。"))
         for (ratio in ArtworkRatio.entries) {
-            val layout = measureLyricsShare(song, song.lines, all.copy(ratio = ratio), false)
+            val layout = measureLyricsShare(context, song, song.lines, all.copy(ratio = ratio), false)
             assertEquals(ratio.height ?: 1080, layout.height)
             assertTrue(layout.text.first().top > 150)
             assertEquals(3, layout.text.size)
@@ -89,7 +95,7 @@ class LyricsShareRendererTest {
             LyricLine(3, "밤하늘의 별빛 · 光"),
             LyricLine(4, "extraordinary".repeat(14)),
         )
-        val layout = measureLyricsShare(song, song.lines, all, false)
+        val layout = measureLyricsShare(context, song, song.lines, all, false)
         val blocks = layout.text.dropLast(2)
         assertEquals(8, blocks.size)
         assertEquals(2, blocks[2].layout.lineCount)
@@ -110,7 +116,7 @@ class LyricsShareRendererTest {
         val captionGap = blocks[2].top - translated.top - translated.layout.height
         val stanzaGap = blocks[1].top - blocks[0].top - blocks[0].layout.height
         assertTrue(captionGap in 1 until stanzaGap / 2)
-        val plain = measureLyricsShare(song, song.lines, ArtworkOptions(false, false), false)
+        val plain = measureLyricsShare(context, song, song.lines, ArtworkOptions(false, false), false)
         assertEquals(song.lines.size + 2, plain.text.size)
         assertTrue(plain.height < layout.height)
     }
@@ -141,6 +147,58 @@ class LyricsShareRendererTest {
     }
 
     @Test
+    fun googleSansOnlyStylesEnglishInEveryPosterRole() = runBlocking {
+        val track = PreviewData.songs.first().copy(name = "夜 Bloom", artists = listOf(ArtistRef(1, "歌手 Artist")))
+        val lyrics = Lyrics(listOf(LyricLine(0, "夜 Don't 7", "译 Hello", romanization = "音 one")))
+        val song = checkNotNull(LyricsShareSnapshot.create(track, lyrics, 0))
+        val layout = measureLyricsShare(context, song, song.lines, all, false)
+        val fonts = listOf(
+            R.font.google_sans_english_700, R.font.google_sans_english_550, R.font.google_sans_english_500,
+            R.font.google_sans_english_700, R.font.google_sans_english_550,
+        )
+        assertEquals(fonts.size, layout.text.size)
+        for ((block, id) in layout.text.zip(fonts)) {
+            val styled = block.layout.text as Spanned
+            val span = styled.getSpans(0, styled.length, MetricAffectingSpan::class.java).single()
+            assertTrue(styled.getSpanStart(span) > 0)
+            assertFalse(styled.subSequence(styled.getSpanStart(span), styled.getSpanEnd(span)).contains('7'))
+            val expected = ResourcesCompat.getFont(context, id)
+            assertTrue(expected != null)
+            val measure = TextPaint().also(span::updateMeasureState)
+            val draw = TextPaint().also(span::updateDrawState)
+            assertEquals(expected, measure.typeface)
+            assertEquals(expected, draw.typeface)
+        }
+    }
+
+    @Test
+    fun footerProgressivelySoftensColorBoundariesWithOnlyASlightShade() = runBlocking {
+        val cover = createBitmap(96, 96)
+        val halves = IntArray(96 * 96) { if (it % 96 < 48) Color.RED else Color.BLUE }
+        cover.setPixels(halves, 0, 96, 0, 0, 96, 96)
+        val scene = renderer(snapshot(LyricLine(0, "海边")), cover)
+        val start = scene.layout.footerTop - FooterGap
+        for (preview in listOf(true, false)) {
+            val bitmap = scene.render(preview)
+            fun sample(x: Int, progress: Float): Int {
+                val y = start + (scene.layout.height - start) * progress
+                return bitmap.getPixel(x * bitmap.width / DesignWidth, (y * bitmap.height / scene.layout.height).toInt())
+            }
+            // Channel ratios isolate the softening of the center edge from the black scrim.
+            fun blueFraction(progress: Float): Float {
+                val pixel = sample(DesignWidth / 2 - 90, progress)
+                return Color.blue(pixel).toFloat() / (Color.red(pixel) + Color.blue(pixel))
+            }
+            val fractions = listOf(0f, 0.33f, 0.66f, 0.99f).map(::blueFraction)
+            assertTrue("Expected progressive blur: $fractions", fractions.zipWithNext().all { (a, b) -> a < b })
+            val brightness = Color.red(sample(8, 0.99f)).toFloat() / Color.red(sample(8, 0f))
+            assertTrue("Expected a light shade: $brightness", brightness in 0.79f..0.90f)
+            bitmap.recycle()
+        }
+        cover.recycle()
+    }
+
+    @Test
     fun fourteenLinesGrowAndUnsafeSizesAreRejectedBeforeAllocation() = runBlocking {
         val lyrics = Lyrics(List(14) { LyricLine(it * 1000L, "A line that wraps naturally, again and again", "上行\n下行") })
         val longSong = PreviewData.songs.first().copy(
@@ -164,7 +222,7 @@ class LyricsShareRendererTest {
         assertEquals(1080, exportWidth(4000, 20_000_000))
         assertThrows(ArtworkException::class.java) { exportWidth(50_000, Long.MAX_VALUE) }
         for (ratio in ArtworkRatio.entries.drop(1)) {
-            val error = runCatching { measureLyricsShare(song, song.lines, all.copy(ratio = ratio), true) }.exceptionOrNull()
+            val error = runCatching { measureLyricsShare(context, song, song.lines, all.copy(ratio = ratio), true) }.exceptionOrNull()
             assertTrue(error is ArtworkException && error.suggestAuto)
         }
     }

@@ -84,7 +84,7 @@ internal data class ArtworkRequest(
     val assets: ShareAssets,
 ) {
     suspend fun renderer(context: Context) = withContext(Dispatchers.Default) {
-        val layout = measureLyricsShare(document, lines, options, assets.cover != null)
+        val layout = measureLyricsShare(context, document, lines, options, assets.cover != null)
         LyricsShareRenderer(context, assets.cover, assets.background, layout)
     }
 }

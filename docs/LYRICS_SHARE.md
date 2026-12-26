@@ -12,14 +12,19 @@
 
 ## 海报与输出
 
-- 封面只读播放器图像或 Coil 离线缓存。112 × 112 的色彩场按色度加权，单独保留亮度，做三轮可分离盒式模糊。局部高光压缩、逐行字幕对比度下限和底部渐暗共同维持可读性。无封面使用现有主题色降级。模糊窗口不会进入成图。
+- 封面只读播放器图像或 Coil 离线缓存。112 × 112 的色彩场按色度加权，单独保留亮度，做三轮可分离盒式模糊。局部高光压缩和逐行字幕对比度下限维持可读性。无封面使用现有主题色降级。
+- 歌曲信息区沿用海报原背景。从歌词与歌曲信息之间的留白开始，依次混合三档模糊半径的色彩场，到底边时黑色遮罩的不透明度为 40/255（约 16%）。每张封面只计算一次，额外缓存约 147 KiB。预览与导出使用同一坐标映射，歌名、歌手、字标与小封面在背景完成后绘制。海报离屏合成，不依赖系统的窗口模糊开关。
 - Android Canvas 和 StaticLayout 以 1080 px 宽度排版。正文 70 px、翻译 41 px、音译 36 px，左右留白 80 px，封面 156 px。预览与导出共享已排好的布局。自适应高度按每句实际高度累计，固定画幅放不下时提示改用自适应。只允许极长歌曲元数据省略。
 - 单张位图预算取 40 MiB、最大堆的五分之一和可用堆的一半中的最小值。预览最多 900 × 4096，导出优先 1440 px 宽，再按预算降至 1080、900、720 px。超过安全高度或预算会提示减少选句。预览可取消，导出期间禁用重复操作。渲染、PNG 编码和存储均离开主线程。
 - 保存写入 MediaStore 的 Pictures/Nocturn。Android 10 起使用 IS_PENDING，失败回滚。Android 9 及以下仅在保存时请求写入权限。直接分享只生成私有缓存文件，通过 FileProvider、ACTION_SEND、ClipData 和临时读取授权交给系统。JobScheduler 按 24 小时有效期清理，打开面板及再次分享时也检查过期文件。
 
 ## 品牌资源
 
-单色新月与音符沿用 ic_launcher_foreground 的矢量路径。字标来自 [Google Sans](https://github.com/google/fonts/tree/main/ofl/googlesans) v14.000，依据 [SIL OFL 1.1](https://github.com/google/fonts/blob/main/ofl/googlesans/OFL.txt) 生成固定的 Nocturn 字形轮廓。字重 600、光学尺寸 18、GRAD 0，启用字偶距并收紧 0.012 em。保留 [SVG](images/ic_nocturn_wordmark.svg) 和 Android 矢量。运行时无需下载或打包字体。
+单色新月与音符沿用 ic_launcher_foreground 的矢量路径。字标来自 [Google Sans](https://github.com/google/fonts/tree/main/ofl/googlesans) v14.000，依据 [SIL OFL 1.1](https://github.com/google/fonts/blob/main/ofl/googlesans/OFL.txt) 生成固定的 Nocturn 字形轮廓。字重 600、光学尺寸 18、GRAD 0，启用字偶距并收紧 0.012 em。保留 [SVG](images/ic_nocturn_wordmark.svg) 和 Android 矢量。字标独立于系统字体。
+
+歌词海报的原文、译文、音译、歌名及歌手使用同一套英文排版。仅英文片段（A–Z、a–z、词内撇号与空格）使用 Google Sans，中文、数字及其他文字保留原字体。测量与绘制使用相同的 MetricAffectingSpan。三个静态英文子集位于 app/src/main/res/font，字重为 500、550、700，可离线使用。授权随包保存在 [google_sans_ofl.txt](../app/src/main/assets/licenses/google_sans_ofl.txt)。
+
+子集源自上述 Google Sans v14.000 直立可变字体（Git blob `a5e76cc713206f1cfe9a7fc31cc1b6f035034d81`），使用 fontTools 4.67.0 保留 U+0020、U+0027、U+0041–005A、U+0061–007A 与 U+2019，移除 hinting 后固定 opsz 18、GRAD 0 和对应字重。
 
 ## 文件清单
 
@@ -27,7 +32,7 @@
 | --- | --- |
 | app/ | build.gradle.kts 仅为宿主测试准备 Android 9 SDK，version.properties 记录版本 |
 | app/src/main/ | AndroidManifest.xml 声明旧系统权限、Provider 及清理任务 |
-| app/src/main/res/ | drawable/ic_nocturn_brand_mark.xml、drawable/ic_nocturn_wordmark.xml、xml/lyrics_share_paths.xml |
+| app/src/main/res/ | drawable/ic_nocturn_brand_mark.xml、drawable/ic_nocturn_wordmark.xml、xml/lyrics_share_paths.xml、font/google_sans_english_{500,550,700}.ttf |
 | app/src/main/kotlin/dev/nocturn/app/ui/components/ | GlassSheet.kt 透传面板宽度与返回策略 |
 | app/src/main/kotlin/dev/nocturn/app/ui/screens/player/ | PlayerScreen.kt、PlayerArtworkState.kt、LyricsView.kt、AndroidLyricsPlatform.kt、LegacyLyricsView.kt、AccompanistLyrics.kt、LyricLinePresses.kt |
 | 同上目录的 lyricsshare/ | LyricsSelectionReducer.kt、LyricsShareState.kt、LyricsShareSheet.kt、LyricsShareSelection.kt、LyricsSharePreview.kt |

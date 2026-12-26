@@ -1,14 +1,20 @@
 package dev.nocturn.app.ui.screens.player.lyricsshare
 
+import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.text.LineBreaker
 import android.os.Build
 import android.text.Layout
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
+import android.text.style.MetricAffectingSpan
+import androidx.core.content.res.ResourcesCompat
+import dev.nocturn.app.R
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToInt
@@ -16,6 +22,7 @@ import kotlin.math.roundToInt
 internal const val DesignWidth = 1080
 internal const val Margin = 80
 internal const val CoverSize = 156
+internal const val FooterGap = 60
 private const val LyricsWidth = DesignWidth - 2 * Margin
 private const val GroupGap = 44
 // Text boxes already include the descender of the original and the cap-height gap of the caption.
@@ -44,6 +51,7 @@ internal data class LyricsShareLayout(
 
 /** All measurements are in design pixels. Only the destination canvas ever changes scale. */
 internal suspend fun measureLyricsShare(
+    context: Context,
     snapshot: LyricsShareSnapshot,
     lines: List<ShareLine>,
     options: ArtworkOptions,
@@ -54,7 +62,7 @@ internal suspend fun measureLyricsShare(
     var cursor = 0
     fun add(text: String, size: Int, weight: Int, alpha: Int, gap: Int = 0) {
         if (text.length > 16_384) throw ArtworkException("单句歌词过长，请选择其他歌词")
-        val layout = typeset(text, LyricsWidth, size, weight)
+        val layout = context.typeset(text, LyricsWidth, size, weight)
         cursor += gap
         blocks += ArtworkText(layout, cursor, alpha)
         cursor += layout.height
@@ -68,11 +76,11 @@ internal suspend fun measureLyricsShare(
     }
 
     val infoWidth = if (hasCover) LyricsWidth - CoverSize - 36 else LyricsWidth
-    val title = typeset(snapshot.title, infoWidth, 48, 700, maxLines = 3)
-    val artist = typeset(snapshot.artist, infoWidth, 40, 550, maxLines = 2)
+    val title = context.typeset(snapshot.title, infoWidth, 48, 700, maxLines = 3)
+    val artist = context.typeset(snapshot.artist, infoWidth, 40, 550, maxLines = 2)
     val infoHeight = title.height + 6 + artist.height + 16 + BrandHeight
     val footerHeight = maxOf(264, infoHeight + 96)
-    val required = 100 + cursor + 60 + footerHeight
+    val required = 100 + cursor + FooterGap + footerHeight
     val fixed = options.ratio.height
     if (fixed != null && required > fixed) {
         throw ArtworkException("当前画幅无法容纳全部歌词，请切换为自适应长图", suggestAuto = true)
@@ -99,7 +107,34 @@ internal suspend fun measureLyricsShare(
     )
 }
 
-private fun typeset(
+private val EnglishRun = Regex("[A-Za-z][A-Za-z '’]*")
+
+// Apply the same face during line breaking and drawing, including on Android 7 and 8.
+private class EnglishSpan(private val face: Typeface) : MetricAffectingSpan() {
+    override fun updateMeasureState(text: TextPaint) {
+        text.typeface = face
+        text.textScaleX = 1f
+    }
+
+    override fun updateDrawState(text: TextPaint) = updateMeasureState(text)
+}
+
+private fun Context.styleEnglish(text: String, weight: Int): CharSequence {
+    val first = EnglishRun.find(text) ?: return text
+    val font = when (weight) {
+        700 -> R.font.google_sans_english_700
+        550 -> R.font.google_sans_english_550
+        else -> R.font.google_sans_english_500
+    }
+    val face = ResourcesCompat.getFont(this, font) ?: return text
+    val styled = SpannableString(text)
+    for (match in generateSequence(first) { it.next() }) {
+        styled.setSpan(EnglishSpan(face), match.range.first, match.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    return styled
+}
+
+private fun Context.typeset(
     text: String,
     width: Int,
     size: Int,
@@ -121,7 +156,7 @@ private fun typeset(
         }
     }
     val extra = (size * 1.2f - (paint.descent() - paint.ascent())).coerceAtLeast(0f)
-    return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+    return StaticLayout.Builder.obtain(styleEnglish(text, weight), 0, text.length, paint, width)
         .setAlignment(Layout.Alignment.ALIGN_NORMAL)
         .setTextDirection(TextDirectionHeuristics.LTR)
         .setIncludePad(false)
