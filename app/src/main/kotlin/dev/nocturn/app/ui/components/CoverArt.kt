@@ -18,7 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import coil3.compose.LocalPlatformContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import coil3.compose.AsyncImage
@@ -43,8 +43,9 @@ fun CoverArt(
     seed: Int = artworkSeed(imageUrl),
     contentDescription: String? = null,
     placeholderIcon: ImageVector? = null,
+    placeholder: (@Composable () -> Unit)? = null,
 ) {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val resolved = remember(imageUrl) { resolvedImageUrl(imageUrl, widthPx = 480) }
     val request = remember(resolved, context) {
         resolved?.let {
@@ -62,11 +63,8 @@ fun CoverArt(
                 if (contentDescription != null) this.contentDescription = contentDescription
             },
     ) {
-        GeneratedCover(
-            seed = seed,
-            modifier = Modifier.fillMaxSize(),
-            icon = fallbackIcon,
-        )
+        if (placeholder != null) placeholder()
+        else GeneratedCover(seed = seed, modifier = Modifier.fillMaxSize(), icon = fallbackIcon)
         if (request != null) {
             AsyncImage(
                 model = request,

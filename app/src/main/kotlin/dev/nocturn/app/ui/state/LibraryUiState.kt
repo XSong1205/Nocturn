@@ -23,7 +23,9 @@ data class LoginUiState(
     val state: QrLoginState = QrLoginState.WaitingForScan,
     val error: String? = null,
     val authorizedProfile: AccountProfile? = null,
-)
+) {
+    val canDismiss: Boolean get() = mode == LoginMode.Qr || (!loading && !sendingCode)
+}
 
 data class LibraryUiState(
     val loggedIn: Boolean = false,

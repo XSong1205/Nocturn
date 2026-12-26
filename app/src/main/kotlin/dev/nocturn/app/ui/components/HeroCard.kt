@@ -48,9 +48,13 @@ fun HeroCard(
     onPlay: (() -> Unit)? = null,
     badge: String? = null,
     parallax: () -> Float = { 0f },
+    placeholder: (@Composable () -> Unit)? = null,
+    placeholderTint: Color = Color.White,
 ) {
     val haptics = rememberHaptics()
-    val shape = MaterialTheme.shapes.medium
+    val illustrated = placeholder != null && imageUrl.isNullOrBlank()
+    val ink = if (illustrated) placeholderTint else Color.White
+    val shape = if (placeholder != null) MaterialTheme.shapes.large else MaterialTheme.shapes.medium
     Box(
         modifier = modifier
             .pressScale()
@@ -66,22 +70,25 @@ fun HeroCard(
             shape = RectangleShape,
             contentDescription = null,
             placeholderIcon = Icons.Rounded.GraphicEq,
+            placeholder = placeholder,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = 1.16f
-                    scaleY = 1.16f
-                    translationX = -parallax() * size.width * 0.07f
+                    if (!illustrated) {
+                        scaleX = 1.16f
+                        scaleY = 1.16f
+                        translationX = -parallax() * size.width * 0.07f
+                    }
                 },
         )
-        Box(
+        if (!illustrated) Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.42f to Color.Transparent,
-                        0.72f to Color.Black.copy(alpha = 0.38f),
-                        1f to Color.Black.copy(alpha = 0.78f),
+                        0.36f to Color.Transparent,
+                        0.72f to MaterialTheme.colorScheme.scrim.copy(alpha = 0.54f),
+                        1f to MaterialTheme.colorScheme.scrim.copy(alpha = 0.83f),
                     ),
                 ),
         )
@@ -106,7 +113,7 @@ fun HeroCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = Color.White,
+                    color = ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -114,7 +121,7 @@ fun HeroCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = ink.copy(alpha = 0.9f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -129,7 +136,7 @@ fun HeroCard(
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = "播放$title",
-                        tint = Color.White,
+                        tint = ink,
                         modifier = Modifier.size(32.dp),
                     )
                 }

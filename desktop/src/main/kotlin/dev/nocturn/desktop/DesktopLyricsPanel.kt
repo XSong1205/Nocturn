@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -13,7 +14,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -71,22 +74,38 @@ internal fun DesktopLyrics(
     trackKey: String,
     modifier: Modifier = Modifier,
     previewMs: Long? = null,
-) = key(trackKey) {
+) {
+    LaunchedEffect(player, trackKey) {
+        if (player.current?.key == trackKey && player.lyrics == null) player.loadLyrics()
+    }
+    if (player.lyricsFailed) {
+        Column(
+            modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("歌词加载失败", style = MaterialTheme.typography.titleMedium)
+            TextButton(player::loadLyrics) { Text("重试") }
+        }
+        return
+    }
     val sample = player.progress
     val lyrics = player.lyrics
-    LyricsView(
-        lyrics = lyrics ?: Lyrics.EMPTY,
-        positionMs = previewMs ?: sample.positionMs,
-        loading = lyrics == null,
-        modifier = modifier,
-        onLineClick = remember(player) { { line -> player.seek(line.startMs) } },
-        durationMs = sample.durationMs,
-        playing = sample.playing && previewMs == null,
-        showTranslation = player.showTranslation,
-        showRomanization = player.showRomanization,
-        playbackSpeed = sample.speed,
-        positionSampledAtNanos = sample.sampledAtNanos,
-        positionDiscontinuity = sample.discontinuity,
-        positionOverride = previewMs != null,
-    )
+    key(trackKey) {
+        LyricsView(
+            lyrics = lyrics ?: Lyrics.EMPTY,
+            positionMs = previewMs ?: sample.positionMs,
+            loading = lyrics == null,
+            modifier = modifier,
+            onLineClick = remember(player) { { line -> player.seek(line.startMs) } },
+            durationMs = sample.durationMs,
+            playing = sample.playing && previewMs == null,
+            showTranslation = player.showTranslation,
+            showRomanization = player.showRomanization,
+            playbackSpeed = sample.speed,
+            positionSampledAtNanos = sample.sampledAtNanos,
+            positionDiscontinuity = sample.discontinuity,
+            positionOverride = previewMs != null,
+        )
+    }
 }

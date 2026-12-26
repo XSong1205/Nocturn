@@ -91,6 +91,8 @@ internal fun PlayerControls(
     onOpenQueue: () -> Unit,
     lyricsVisible: Boolean = false,
     onLyricsVisibleChange: ((Boolean) -> Unit)? = null,
+    extraAction: (@Composable () -> Unit)? = null,
+    supportingPopup: (@Composable () -> Unit)? = null,
 ) {
     val haptics = rememberHaptics()
     val queueButton: @Composable () -> Unit = {
@@ -107,8 +109,8 @@ internal fun PlayerControls(
     }
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("player-dock")) {
         val compactTransport = compact || maxWidth < 240.dp
-        val inlineActions = compact && maxWidth >= 264.dp
-        val inlineTimeline = useInlineTimeline(compact, maxWidth, LocalDensity.current.fontScale)
+        val inlineActions = compact && maxWidth >= 264.dp && extraAction == null
+        val inlineTimeline = useInlineTimeline(compact || extraAction != null, maxWidth, LocalDensity.current.fontScale)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             PlayerProgressSection(
                 progress = progress,
@@ -151,22 +153,33 @@ internal fun PlayerControls(
                 if (inlineActions) queueButton()
             }
             if (!inlineActions) {
-                val capsule = if (compact) Modifier else Modifier
+                val grouped = !compact || extraAction != null
+                val capsule = if (!grouped) Modifier else Modifier
                     .testTag("player-supporting-actions")
                     .background(
                         MaterialTheme.colorScheme.onSurface.copy(alpha = SecondaryControlContainerAlpha),
                         MaterialTheme.shapes.extraLarge,
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                Row(
-                    modifier = Modifier.padding(top = if (compact) 4.dp else 24.dp).then(capsule),
-                    horizontalArrangement = Arrangement.spacedBy(if (compact) 24.dp else 2.dp),
-                ) {
-                    if (onLyricsVisibleChange != null) {
-                        PlayerLyricsAction(lyricsVisible, onLyricsVisibleChange)
+                    .padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 8.dp)
+                val gap = when {
+                    compact -> 4.dp
+                    extraAction != null -> 12.dp
+                    else -> 24.dp
+                }
+                Box(Modifier.padding(top = gap), contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = capsule,
+                        horizontalArrangement = Arrangement.spacedBy(if (grouped) 2.dp else 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (onLyricsVisibleChange != null) {
+                            PlayerLyricsAction(lyricsVisible, onLyricsVisibleChange)
+                        }
+                        modeButton()
+                        extraAction?.invoke()
+                        queueButton()
                     }
-                    modeButton()
-                    queueButton()
+                    supportingPopup?.invoke()
                 }
             }
         }
@@ -273,7 +286,7 @@ internal fun useInlineTimeline(compact: Boolean, width: Dp, fontScale: Float): B
     compact && width >= 264.dp && fontScale <= 1.3f
 
 @Composable
-private fun PlayerProgressSection(
+internal fun PlayerProgressSection(
     progress: Float,
     positionMs: Long,
     durationMs: Long,
@@ -283,6 +296,7 @@ private fun PlayerProgressSection(
     seeking: Boolean,
     onSeekPreview: (Float) -> Unit,
     onSeekCommit: () -> Unit,
+    showTimeLabels: Boolean = true,
 ) {
     val haptics = rememberHaptics()
     val sliderState = rememberSliderState().apply { value = progress }
@@ -364,9 +378,9 @@ private fun PlayerProgressSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            positionLabel()
+            if (showTimeLabels) positionLabel()
             seekBar(Modifier.weight(1f))
-            durationLabel()
+            if (showTimeLabels) durationLabel()
         }
     } else {
         Column(Modifier.fillMaxWidth()) {

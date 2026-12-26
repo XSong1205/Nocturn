@@ -4,12 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.nocturn.app.data.model.Lyrics
-import dev.nocturn.app.data.toPlayerLyrics
+import dev.nocturn.localapi.client.AudioQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.nio.file.Files
 
@@ -21,21 +22,43 @@ internal class DesktopPlayer(
     private val scope: CoroutineScope,
     private val music: Music,
     private val notify: (String) -> Unit,
+    initialPreferences: PlayerPreferences = PlayerPreferences(),
     private val initialTracks: () -> List<Track>,
 ) : AutoCloseable {
     var onPlayRequest: () -> Unit = {}
     var onPlayed: (Track) -> Unit = {}
-    var mode by mutableStateOf(PlayMode.Order)
+    var onPreferencesChanged: (PlayerPreferences) -> Unit = {}
+    private var preferences by mutableStateOf(initialPreferences)
+
+    private fun update(value: PlayerPreferences) {
+        if (preferences == value) return
+        preferences = value
+        onPreferencesChanged(value)
+    }
+
+    var mode: PlayMode
+        get() = preferences.mode
+        set(value) = update(preferences.copy(mode = value))
+    var quality: AudioQuality
+        get() = preferences.quality
+        set(value) = update(preferences.copy(quality = value))
+
     private var pendingNext: Track? = null
     private val audio = DesktopAudio()
     private var playback: Job? = null
+    private var queueRequest: Job? = null
+    var loadingQueue by mutableStateOf(false)
+        private set
     var active by mutableStateOf(false)
         private set
     var queue by mutableStateOf(emptyList<Track>())
         private set
     var current by mutableStateOf<Track?>(null)
         private set
+    private var lyricRequest: Job? = null
     var lyrics by mutableStateOf<Lyrics?>(null)
+        private set
+    var lyricsFailed by mutableStateOf(false)
         private set
     var loading by mutableStateOf(false)
         private set
@@ -46,15 +69,15 @@ internal class DesktopPlayer(
     val playing by androidx.compose.runtime.derivedStateOf { progress.playing }
     val positionMs get() = progress.positionMs
     val durationMs get() = progress.durationMs
-    private var level by mutableStateOf(0.65f)
-    val volume get() = level
-    var muted by mutableStateOf(false)
-        private set
-
-    var showTranslation by mutableStateOf(true)
-    var showRomanization by mutableStateOf(false)
-    var speed by mutableStateOf(1f)
-        private set
+    val volume get() = preferences.volume
+    val muted get() = preferences.muted
+    val speed get() = preferences.speed
+    var showTranslation: Boolean
+        get() = preferences.translation
+        set(value) = update(preferences.copy(translation = value))
+    var showRomanization: Boolean
+        get() = preferences.romanization
+        set(value) = update(preferences.copy(romanization = value))
     var stopAtEnd by mutableStateOf(false)
         private set
     var sleepMinutes by mutableStateOf(0)
@@ -65,7 +88,7 @@ internal class DesktopPlayer(
 
     fun setPlaybackSpeed(value: Float) {
         require(value in 0.5f..2f)
-        speed = value
+        update(preferences.copy(speed = value))
         audio.setSpeed(value)
     }
 
@@ -106,15 +129,70 @@ internal class DesktopPlayer(
     }
 
     fun setVolume(value: Float) {
-        level = value.coerceIn(0f, 1f)
-        muted = level == 0f
+        val level = value.coerceIn(0f, 1f)
+        update(preferences.copy(volume = level, muted = level == 0f))
         audio.setVolume(level)
     }
 
     fun toggleMute() {
-        muted = !muted
-        if (!muted && level == 0f) level = 0.65f
-        audio.setVolume(if (muted) 0f else level)
+        update(preferences.copy(muted = !muted, volume = if (muted && volume == 0f) 0.65f else volume))
+        audio.setVolume(if (muted) 0f else volume)
+    }
+
+    fun snapshot(includeOnline: Boolean = true): QueueSnapshot? {
+        val tracks = if (includeOnline) queue else queue.filter { it.file != null }
+        val now = current?.takeIf { it in tracks } ?: tracks.firstOrNull() ?: return null
+        val duration = if (now == current) durationMs else now.durationMs
+        val position = if (now == current && positionMs in 0 until duration) positionMs else 0L
+        return QueueSnapshot(tracks, now.key, position, duration)
+    }
+
+    /** Init only. Do not start JavaFX, resolve stream URLs or play sound on application launch. */
+    fun restore(snapshot: QueueSnapshot) {
+        if (current != null) return
+        val selected = snapshot.tracks.firstOrNull { it.key == snapshot.currentKey } ?: return
+        queue = snapshot.tracks
+        current = selected
+        val duration = snapshot.durationMs.coerceAtLeast(0)
+        val position = snapshot.positionMs.takeIf { it in 0 until duration } ?: 0L
+        progress = AudioProgress(position, duration, false)
+    }
+
+    private fun resetLyrics() {
+        lyricRequest?.cancel()
+        lyricRequest = null
+        lyrics = null
+        lyricsFailed = false
+    }
+
+    /** Opening lyrics for a paused, restored song must not request its audio. */
+    fun loadLyrics() {
+        val track = current ?: return
+        if (lyricRequest?.isActive == true || (lyrics != null && !lyricsFailed)) return
+        lyricsFailed = false
+        lyrics = null
+        lyricRequest = scope.launch {
+            try {
+                val first = music.lyrics(track)
+                ensureActive()
+                lyrics = first
+                val id = track.id
+                if (id != null && first.lines.none { it.words.isNotEmpty() }) {
+                    music.wordSyncedLyrics(id)?.let {
+                        ensureActive()
+                        lyrics = it
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ensureActive()
+                if (lyrics == null) {
+                    lyrics = Lyrics.EMPTY
+                    lyricsFailed = true
+                }
+            }
+        }
     }
 
     fun toggle() {
@@ -124,14 +202,16 @@ internal class DesktopPlayer(
                 val tracks = initialTracks()
                 if (tracks.isEmpty()) notify("请先选择歌曲或打开音频文件") else play(tracks.first(), tracks)
             }
-            !active -> play(requireNotNull(current), queue)
+            !active -> play(requireNotNull(current), queue, positionMs.takeIf { it < durationMs } ?: 0L)
             playing -> audio.pause()
             else -> audio.resume()
         }
     }
 
     fun seek(ms: Long) {
-        if (active) audio.seek(ms.coerceIn(0, durationMs))
+        val target = ms.coerceIn(0, durationMs)
+        if (active) audio.seek(target)
+        else if (!loading && current != null) progress = progress.copy(positionMs = target)
     }
 
     fun previous() = advance(-1)
@@ -175,6 +255,7 @@ internal class DesktopPlayer(
         if (queue.isNotEmpty()) {
             play(queue[index.mod(queue.size)], queue)
         } else {
+            cancelQueueRequest()
             playback?.cancel()
             audio.stop()
             cancelSleep()
@@ -182,22 +263,79 @@ internal class DesktopPlayer(
             progress = AudioProgress(0, 0, false)
             active = false
             loading = false
-            lyrics = null
+            resetLyrics()
         }
     }
 
-    fun play(track: Track, tracks: List<Track>) {
+    fun clearOnlineQueue() {
+        cancelQueueRequest()
+        if (queue.none { it.id != null }) return
+        queue = queue.filter { it.file != null }
+        if (pendingNext?.id != null) pendingNext = null
+        if (current?.id == null) return
+        playback?.cancel()
+        audio.stop()
+        cancelSleep()
+        current = queue.firstOrNull()
+        progress = AudioProgress(0, 0, false)
+        active = false
+        loading = false
+        trial = false
+        resetLyrics()
+    }
+
+    private fun cancelQueueRequest() {
+        queueRequest?.cancel()
+        queueRequest = null
+        loadingQueue = false
+    }
+
+    // Keep the first song responsive. Loading later pages must survive skipping within this
+    // queue, but never replace the current selection or reinsert a track the user removed.
+    private fun appendPages(ids: List<Long>) {
+        loadingQueue = true
+        queueRequest = scope.launch {
+            try {
+                val seen = queue.mapTo(hashSetOf()) { it.key }
+                for (batch in ids.chunked(200)) {
+                    val tracks = music.tracksInOrder(batch)
+                    ensureActive()
+                    queue.mapTo(seen) { it.key }
+                    val available = tracks.filter { seen.add(it.key) }
+                    if (available.isNotEmpty()) queue = queue + available
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                ensureActive()
+                notify("后续歌曲加载失败，已保留当前队列")
+            } finally {
+                if (isActive) loadingQueue = false
+            }
+        }
+    }
+
+    fun play(
+        track: Track,
+        tracks: List<Track>,
+        startPositionMs: Long = 0,
+        remainingIds: List<Long> = emptyList(),
+    ) {
+        if (tracks !== queue || remainingIds.isNotEmpty()) cancelQueueRequest()
         onPlayRequest()
         playback?.cancel()
         audio.stop()
         active = false
-        progress = AudioProgress(0, track.durationMs, false)
+        val duration = if (startPositionMs > 0 && current == track) durationMs else track.durationMs
+        progress = AudioProgress(startPositionMs, duration, false)
         loading = true
         trial = false
         pendingNext = null
+        if (current?.key != track.key) resetLyrics()
         current = track
         queue = tracks
-        lyrics = null
+        if (remainingIds.isNotEmpty()) appendPages(remainingIds)
+        loadLyrics()
 
         fun failed(message: String) {
             loading = false
@@ -207,18 +345,8 @@ internal class DesktopPlayer(
         }
 
         playback = scope.launch {
-            launch {
-                lyrics = try {
-                    music.lyrics(track).toPlayerLyrics().also { ensureActive() }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    ensureActive()
-                    Lyrics.EMPTY
-                }
-            }
             val source = try {
-                music.source(track)
+                music.source(track, quality)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -256,13 +384,14 @@ internal class DesktopPlayer(
                 temporary?.toUri() ?: source.uri, if (muted) 0f else volume,
                 temporaryFile = temporary,
                 speed = speed,
+                startPositionMs = startPositionMs,
                 onUpdate = {
+                    progress = it
                     if (it.playing && !active) {
                         active = true
                         onPlayed(track)
                     }
                     loading = !active
-                    progress = it
                 },
                 onEnd = {
                     active = false
@@ -280,6 +409,8 @@ internal class DesktopPlayer(
 
     override fun close() {
         cancelSleep()
+        cancelQueueRequest()
+        lyricRequest?.cancel()
         playback?.cancel()
         audio.close()
     }

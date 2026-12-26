@@ -23,6 +23,17 @@ data class HomeUiState(
     /** Revealed by the five-tap gesture on the About page, then kept for future launches. */
     val freeListenEntryUnlocked: Boolean = false,
 ) {
+    val gridTitle: String
+        get() = when {
+            personalizedSongs.isEmpty() -> "热歌速递"
+            isLoggedIn && songsFromAccount -> "根据你喜欢的内容推荐"
+            else -> "歌曲推荐"
+        }
+
+    fun gridSongs(limit: Int): List<Song> = personalizedSongs.ifEmpty { charts.flatMap { it.tracks } }
+        .distinctBy { it.id }
+        .take(limit)
+
     val showFreeListenButton: Boolean
         get() = freeListenEntryUnlocked && !isVip
 

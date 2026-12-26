@@ -15,8 +15,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,7 +59,6 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,9 +67,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.SearchBarValue
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,7 +74,6 @@ import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -997,43 +990,6 @@ private fun SearchResultsContent(
             }
         }
     }
-}
-
-@Composable
-private fun SearchResultTabs(
-    selected: SearchTab,
-    onTabChange: (SearchTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberHaptics()
-    val tabs = SearchTab.entries
-    SingleChoiceSegmentedButtonRow(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .testTag("search-tabs"),
-    ) {
-        tabs.forEachIndexed { index, tab ->
-            SegmentedButton(
-                selected = selected == tab,
-                onClick = {
-                    haptics.step()
-                    onTabChange(tab)
-                },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
-                icon = {},
-                label = { Text(tab.label, maxLines = 1) },
-                modifier = Modifier.testTag(searchTabTag(tab)),
-            )
-        }
-    }
-}
-
-private fun searchTabTag(tab: SearchTab): String = when (tab) {
-    SearchTab.Songs -> "search-tab-songs"
-    SearchTab.Playlists -> "search-tab-playlists"
-    SearchTab.Albums -> "search-tab-albums"
-    SearchTab.Artists -> "search-tab-artists"
 }
 
 @Composable

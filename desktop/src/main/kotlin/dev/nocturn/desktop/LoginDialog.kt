@@ -1,70 +1,79 @@
 package dev.nocturn.desktop
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import dev.nocturn.localapi.client.QrLoginState
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import org.jetbrains.skia.Image
+import androidx.compose.ui.window.Dialog
+import dev.nocturn.app.ui.screens.library.LoginSheetContent
 
 @Composable
-internal fun LoginDialog(ui: DesktopState) {
-    var attempt by remember { mutableIntStateOf(0) }
-    var status by remember(attempt) { mutableStateOf("正在获取二维码…") }
-    var image by remember(attempt) { mutableStateOf<ImageBitmap?>(null) }
-    var retry by remember(attempt) { mutableStateOf(false) }
-    LaunchedEffect(attempt) {
-        try {
-            val (key, bytes) = ui.music.qr()
-            image = Image.makeFromEncoded(bytes).toComposeImageBitmap()
-            status = "使用网易云音乐 App 扫码登录"
-            repeat(90) {
-                delay(2000)
-                when (ui.music.poll(key)) {
-                    QrLoginState.Authorized -> {
-                        ui.login = false
-                        ui.reload()
-                        ui.notify(if (ui.music.sessionSaved) "已登录网易云音乐" else "已登录，但未能保存登录状态")
-                        return@LaunchedEffect
-                    }
-                    QrLoginState.WaitingForConfirmation -> status = "请在手机上确认登录"
-                    QrLoginState.WaitingForScan -> Unit
-                    else -> {
-                        status = "二维码已失效"
-                        retry = true
-                        return@LaunchedEffect
-                    }
-                }
-            }
-            status = "二维码已过期"
-            retry = true
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            status = "登录服务暂不可用，请重试"
-            retry = true
+internal fun LoginDialog(account: DesktopAccount) {
+    Dialog(onDismissRequest = account.login::close) {
+        Surface(
+            modifier = Modifier.widthIn(max = 460.dp).heightIn(max = 680.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = MaterialTheme.shapes.large,
+        ) {
+            DesktopLoginContent(account)
         }
     }
-    AlertDialog(
-        onDismissRequest = { ui.login = false }, title = { Text("扫码登录") },
-        text = {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!retry) {
-                    image?.let { Image(it, "登录二维码", Modifier.size(202.dp)) } ?: CircularProgressIndicator()
+}
+
+@Composable
+internal fun DesktopLoginContent(account: DesktopAccount) {
+    val login = account.login
+    LoginSheetContent(
+        state = account.loginState,
+        onClose = login::close,
+        onRefresh = login::refreshQr,
+        onModeChange = login::select,
+        onSendCode = login::sendCode,
+        onSubmitPhone = login::submit,
+        modifier = Modifier.padding(top = 18.dp),
+        options = {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
+                    value = account.rememberLogin,
+                    role = Role.Checkbox,
+                    enabled = account.loginState.canDismiss,
+                    onValueChange = account::remember,
+                ).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = account.rememberLogin, onCheckedChange = null)
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text("在这台电脑上记住登录", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (account.rememberLogin) "登录记录由当前 Windows 账户加密保护" else "关闭应用后需要重新登录",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
-                Text(status)
-                Text("登录状态将加密保存在当前 Windows 账户下", style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { if (retry) TextButton({ attempt++ }) { Text("重新获取") } },
-        dismissButton = { TextButton({ ui.login = false }) { Text("取消") } },
+    )
+}
+
+@Composable
+internal fun LogoutDialog(account: DesktopAccount) {
+    val signedIn = account.profile != null
+    val dismiss = { account.confirmLogout = false }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(if (signedIn) "退出登录？" else "清除登录记录？") },
+        text = {
+            Text("将清除这台电脑上的登录记录，并移除队列中的在线歌曲。本机喜欢、最近播放和本地文件会保留。")
+        },
+        confirmButton = {
+            TextButton(onClick = account::signOut) {
+                Text(if (signedIn) "退出登录" else "清除记录", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
     )
 }

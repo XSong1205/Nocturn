@@ -16,8 +16,8 @@ fun main() = runBlocking {
     library.writeText("{}")
     try {
         DesktopRuntime(dir.resolve("service")).use { runtime ->
-            val music = Music(runtime::start)
-            val tracks = music.discover()
+            val music = Music(WindowsSessionStore(dir.resolve("session.dpapi")), start = runtime::start)
+            val tracks = music.personalizedSongs().map(Track::online)
             val song = tracks.take(6).first { it.cover != null && music.source(it) != null }
             val context = PlatformContext.INSTANCE
             val loader = SingletonImageLoader.get(context)

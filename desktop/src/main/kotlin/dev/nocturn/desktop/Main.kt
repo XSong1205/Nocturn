@@ -1,10 +1,13 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+    androidx.compose.ui.ExperimentalComposeUiApi::class,
+)
 
 package dev.nocturn.desktop
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.*
@@ -12,38 +15,84 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draganddrop.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import dev.nocturn.app.ui.components.WindowIcon
+import dev.nocturn.app.ui.components.nocturnMarkPainter
 import dev.nocturn.app.ui.theme.*
-import dev.nocturn.localapi.client.LocalApiException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
+import dev.nocturn.app.ui.state.SearchTab
 import kotlinx.coroutines.launch
+import java.io.File
+import java.net.URI
+import java.nio.file.Path
 import java.awt.Dimension
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
 
 fun main() = application {
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    fun notify(message: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(message, withDismissAction = true)
+        }
+    }
+    val data = remember {
+        Path.of(System.getenv("NOCTURN_LIBRARY_DIR") ?: System.getProperty("nocturn.dataDir")
+            ?: Path.of(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Nocturn").toString())
+    }
+    val library = remember { LibraryStore(data.resolve("library.json").toFile()) { notify("无法读写本地音乐库") } }
     val screen = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
-    val state = rememberWindowState(width = minOf(screen.width - 32, 1240).dp, height = minOf(screen.height - 32, 816).dp)
+    val initial = remember { library.data }
+    val state = rememberWindowState(
+        placement = if (initial.maximized) WindowPlacement.Maximized else WindowPlacement.Floating,
+        width = minOf(screen.width - 32, initial.windowWidth).coerceAtLeast(500).dp,
+        height = minOf(screen.height - 32, initial.windowHeight).coerceAtLeast(450).dp,
+    )
     val shortcuts = remember { WindowShortcuts() }
+    val runtime = remember { DesktopRuntime(dataDir = data.resolve("local-api")) }
+    val ui = remember {
+        val sessions = WindowsSessionStore(data.resolve("session.dpapi"))
+        val music = Music(sessions, { library.data.qqLyrics }, runtime::start)
+        DesktopState(scope, music, library, ::notify)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            ui.player.close()
+            runtime.close()
+            library.close()
+        }
+    }
+    LaunchedEffect(Unit) { ui.account.restore() }
+    val mark = nocturnMarkPainter()
     Window(
-        onCloseRequest = ::exitApplication, title = "Nocturn", state = state,
-        onPreviewKeyEvent = shortcuts::dispatch,
+        icon = remember(mark) { WindowIcon(mark) },
+        onCloseRequest = {
+            ui.saveQueue()
+            val maximized = state.placement == WindowPlacement.Maximized
+            val snapshot = library.data
+            library.save(snapshot.copy(
+                maximized = maximized,
+                windowWidth = if (maximized) snapshot.windowWidth else state.size.width.value.toInt(),
+                windowHeight = if (maximized) snapshot.windowHeight else state.size.height.value.toInt(),
+            ))
+            exitApplication()
+        },
+        title = ui.player.current?.let { "${it.title} · ${it.artist} — Nocturn" } ?: "Nocturn",
+        state = state, onPreviewKeyEvent = shortcuts::dispatch,
     ) {
         LaunchedEffect(window) { window.minimumSize = Dimension(500, 450) }
-        NocturnDesktop(window, shortcuts)
+        NocturnDesktop(window, shortcuts, ui, snackbar)
     }
 }
 
@@ -65,281 +114,8 @@ internal enum class Destination(val label: String, val icon: ImageVector) {
     Queue("播放队列", Icons.AutoMirrored.Outlined.QueueMusic),
 }
 
-internal class SongPage {
-    var tracks by mutableStateOf(emptyList<Track>())
-        private set
-    var loading by mutableStateOf(false)
-        private set
-    var error by mutableStateOf<String?>(null)
-        private set
-    private var request: Job? = null
-
-    fun clear() {
-        request?.cancel()
-        tracks = emptyList()
-        loading = false
-        error = null
-    }
-
-    fun load(scope: CoroutineScope, fetch: suspend () -> List<Track>) {
-        request?.cancel()
-        loading = true
-        error = null
-        request = scope.launch {
-            try {
-                val items = fetch()
-                ensureActive()
-                tracks = items
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                ensureActive()
-                error = when {
-                    failure is LocalApiException && failure.code.startsWith("UPSTREAM") -> "音乐服务暂时不可用，请检查网络后重试"
-                    failure is ServiceStorageException -> "本地音乐服务无法写入数据，请将 Nocturn 解压到可写目录后重试"
-                    failure is IllegalStateException -> "无法连接本地音乐服务，仍可打开本地文件"
-                    else -> "歌曲加载失败，请稍后重试"
-                }
-            } finally {
-                if (isActive) loading = false
-            }
-        }
-    }
-}
-
-
-internal class DesktopState(
-    val scope: CoroutineScope,
-    val music: Music,
-    val library: LibraryStore,
-    val notify: (String) -> Unit,
-) {
-    val discovery = SongPage()
-    val results = SongPage()
-    val detail = SongPage()
-    val lists = Destination.entries.associateWith { LazyListState() }
-    val detailScroll = LazyListState()
-    var selected by mutableStateOf(Destination.Home)
-    var playlist by mutableStateOf<Playlist?>(null)
-    var charts by mutableStateOf(emptyList<Playlist>())
-    var recommended by mutableStateOf(emptyList<Playlist>())
-    var mine by mutableStateOf(emptyList<Playlist>())
-    var hot by mutableStateOf(emptyList<String>())
-    var query by mutableStateOf("")
-    var submitted by mutableStateOf("")
-    var filter by mutableStateOf("")
-    var searchOffset by mutableStateOf<Int?>(null)
-    var playlistOffset by mutableStateOf<Int?>(null)
-    var login by mutableStateOf(false)
-    var lyrics by mutableStateOf(false)
-    var fullPlayer by mutableStateOf(false)
-    var queueOpen by mutableStateOf(false)
-    var help by mutableStateOf(false)
-    var openFiles: () -> Unit = {}
-    var searchFocus by mutableIntStateOf(0)
-    val focus = FocusRequester()
-    var editing by mutableStateOf(false)
-    private var shelves: Job? = null
-    private var homeAccountId: Long? = null
-    var loadingCard by mutableStateOf<Long?>(null)
-    private var playListRequest: Job? = null
-    val player = DesktopPlayer(scope, music, notify) { tracks }.apply {
-        onPlayed = library::played
-        onPlayRequest = { playListRequest?.cancel() }
-    }
-
-    val tracks: List<Track> get() = when {
-        playlist != null -> detail.tracks
-        selected == Destination.Home -> discovery.tracks
-        selected == Destination.Search -> results.tracks
-        selected == Destination.Liked -> library.data.liked
-        selected == Destination.Local -> library.data.local
-        selected == Destination.Queue -> player.queue
-        else -> library.data.recent
-    }
-
-    fun like(track: Track) {
-        library.toggle(track)
-        notify(if (liked(track)) "已加入本机喜欢" else "已从本机喜欢移除")
-    }
-
-    fun liked(track: Track) = library.data.liked.any { it.key == track.key }
-
-    fun navigate(target: Destination) {
-        if (target == selected && playlist == null && !fullPlayer) scope.launch { lists.getValue(target).scrollToItem(0) }
-        selected = target
-        playlist = null
-        detail.clear()
-        filter = ""
-        fullPlayer = false
-        queueOpen = false
-        if (target == Destination.Search) {
-            if (submitted.isEmpty()) searchFocus++
-            lyrics = false
-            if (hot.isEmpty()) scope.launch { optional { hot = music.hot() } }
-        }
-    }
-
-    fun search(keyword: String, offset: Int = 0) {
-        val text = keyword.trim().take(200)
-        if (text.isBlank()) return
-        if (offset == 0) {
-            navigate(Destination.Search)
-            submitted = text
-            query = text
-            results.clear()
-            searchOffset = null
-            val history = (listOf(text) + library.data.searches).distinct().take(12)
-            library.save(library.data.copy(searches = history))
-            scope.launch { lists.getValue(Destination.Search).scrollToItem(0) }
-        }
-        results.load(scope) {
-            val page = music.search(text, offset)
-            currentCoroutineContext().ensureActive()
-            searchOffset = (offset + 30).takeIf { page.hasMore == true && page.songs.isNotEmpty() && it <= 100_000 }
-            (results.tracks + page.songs.map { Track.online(it) }).distinctBy { it.key }
-        }
-    }
-
-    fun open(item: Playlist, offset: Int = 0) {
-        if (item.id == DAILY && music.profile == null) {
-            login = true
-            return
-        }
-        if (offset == 0) {
-            detail.clear()
-            playlist = item
-            playlistOffset = null
-            filter = ""
-            scope.launch { detailScroll.scrollToItem(0) }
-        }
-        detail.load(scope) {
-            when (item.id) {
-                DAILY -> music.daily()
-                DISCOVERY -> discovery.tracks
-                else -> {
-                    val page = music.playlist(item.id, offset)
-                    currentCoroutineContext().ensureActive()
-                    playlistOffset = page.nextOffset
-                    (detail.tracks + page.songs.map { Track.online(it) }).distinctBy { it.key }
-                }
-            }
-        }
-    }
-
-    fun playCard(item: Playlist) {
-        if (item.id == DAILY && music.profile == null) {
-            login = true
-            return
-        }
-        playListRequest?.cancel()
-        playListRequest = scope.launch {
-            loadingCard = item.id
-            try {
-                val tracks = when (item.id) {
-                    DAILY -> music.daily()
-                    DISCOVERY -> discovery.tracks
-                    else -> music.playlist(item.id, 0).songs.map { Track.online(it) }
-                }
-                ensureActive()
-                playListRequest = null
-                if (tracks.isNotEmpty()) player.play(tracks.first(), tracks) else notify("歌单暂无歌曲")
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                notify("歌单加载失败，请重试")
-            } finally {
-                if (loadingCard == item.id) loadingCard = null
-            }
-        }
-    }
-
-    private suspend fun optional(block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Other shelves and the local library remain available independently.
-        }
-    }
-
-    fun reload() {
-        val accountId = music.profile?.id
-        if (homeAccountId != accountId) {
-            homeAccountId = accountId
-            discovery.clear()
-            recommended = emptyList()
-            if (playlist?.id == DISCOVERY) navigate(selected)
-        }
-        discovery.load(scope, music::discover)
-        shelves?.cancel()
-        shelves = scope.launch {
-            launch { optional { charts = music.charts() } }
-            launch { optional { recommended = music.recommendations() } }
-            if (music.profile != null) launch { optional { mine = music.library() } }
-        }
-    }
-
-    fun signOut() {
-        playListRequest?.cancel()
-        if (!music.logout()) notify("已退出，但无法清除本地登录记录，请检查目录权限")
-        mine = emptyList()
-        navigate(Destination.Mine)
-        results.clear()
-        submitted = ""
-        reload()
-    }
-
-    fun refresh() {
-        val item = playlist
-        when {
-            item != null -> open(item)
-            selected == Destination.Search -> search(submitted)
-            selected == Destination.Home || selected == Destination.Mine -> reload()
-        }
-    }
-
-    fun back(): Boolean {
-        when {
-            queueOpen -> queueOpen = false
-            fullPlayer -> fullPlayer = false
-            playlist != null -> navigate(selected)
-            lyrics -> lyrics = false
-            else -> return false
-        }
-        return true
-    }
-
-    companion object {
-        const val DAILY = -1L
-        const val DISCOVERY = -2L
-    }
-}
-
 @Composable
-private fun NocturnDesktop(window: Frame, shortcuts: WindowShortcuts) {
-    val scope = rememberCoroutineScope()
-    val runtime = remember { DesktopRuntime() }
-    val snackbar = remember { SnackbarHostState() }
-    fun notify(message: String) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(message, withDismissAction = true)
-        }
-    }
-    val dataFolder = remember {
-        System.getenv("NOCTURN_LIBRARY_DIR") ?: System.getProperty("nocturn.dataDir")
-            ?: System.getenv("LOCALAPPDATA")?.let { "$it/Nocturn" }
-            ?: (System.getProperty("user.home") + "/Nocturn")
-    }
-    val library = remember {
-        LibraryStore(java.io.File(dataFolder, "library.json")) { notify("无法读写本地音乐库") }
-    }
-    val ui = remember {
-        val sessions = WindowsSessionStore(java.nio.file.Path.of(dataFolder, "session.dpapi"))
-        DesktopState(scope, Music(sessions, runtime::start), library, ::notify)
-    }
+private fun NocturnDesktop(window: Frame, shortcuts: WindowShortcuts, ui: DesktopState, snackbar: SnackbarHostState) {
     val focusManager = LocalFocusManager.current
     fun openFiles() {
         val chooser = FileDialog(window, "打开本地音乐", FileDialog.LOAD).apply {
@@ -352,42 +128,13 @@ private fun NocturnDesktop(window: Frame, shortcuts: WindowShortcuts) {
         } finally {
             chooser.dispose()
         }
-        if (chosen.isEmpty()) return
-        val imported = chosen.filter { it.extension.lowercase() in setOf("mp3", "wav", "m4a") }.map(Track::local)
-        if (imported.size != chosen.size) ui.notify("可打开 MP3、WAV 和 M4A 文件")
-        if (imported.isEmpty()) return
-        val files = (imported + library.data.local).distinctBy { it.key }
-        library.save(library.data.copy(local = files))
-        ui.navigate(Destination.Local)
-        scope.launch { ui.lists.getValue(Destination.Local).scrollToItem(0) }
-        ui.player.play(files.first(), files)
+        ui.importFiles(chosen)
     }
 
-
-    DisposableEffect(Unit) {
-        onDispose {
-            ui.player.close()
-            runtime.close()
-            library.close()
-        }
-    }
-    LaunchedEffect(Unit) {
-        ui.reload()
-        try {
-            if (ui.music.restore()) {
-                ui.login = false
-                ui.reload()
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            notify("暂时无法恢复登录，已保留登录记录")
-        } catch (_: LinkageError) {
-            notify("无法使用 Windows 登录存储，请重新扫码")
-        }
-    }
     fun shortcut(event: KeyEvent): Boolean {
-        if (event.type != KeyEventType.KeyDown || event.isAltPressed) return false
+        if (event.type != KeyEventType.KeyDown || ui.hasModal) return false
+        if (ui.volumeOpen) return event.key == Key.Escape && ui.back()
+        if (event.isAltPressed) return event.key == Key.DirectionLeft && ui.back()
         val key = event.key
         val player = ui.player
         val step = if (event.isShiftPressed) 30_000L else 5_000L
@@ -399,6 +146,13 @@ private fun NocturnDesktop(window: Frame, shortcuts: WindowShortcuts) {
                 ui.searchFocus++
             }
             event.isCtrlPressed && key == Key.O -> openFiles()
+            event.isCtrlPressed && key == Key.Comma -> ui.settings = true
+            event.isCtrlPressed && key == Key.L -> return ui.requestFilter()
+            event.isCtrlPressed && key == Key.Tab && ui.selected == Destination.Search && ui.detail == null -> {
+                val tabs = SearchTab.entries
+                val step = if (event.isShiftPressed) -1 else 1
+                ui.search.select(tabs[(ui.search.tab.ordinal + step).mod(tabs.size)])
+            }
             event.isCtrlPressed && key == Key.One -> ui.navigate(Destination.Home)
             event.isCtrlPressed && key == Key.Two -> ui.navigate(Destination.Search)
             event.isCtrlPressed && key == Key.Three -> ui.navigate(Destination.Mine)
@@ -424,18 +178,53 @@ private fun NocturnDesktop(window: Frame, shortcuts: WindowShortcuts) {
 }
 
 @Composable
+internal fun DesktopTheme(data: LibraryData, content: @Composable () -> Unit) {
+    val scheme = remember(data.palette, data.dark, data.customSeed, data.variant) {
+        resolveColorScheme(data.palette, data.dark, data.customSeed, dynamicVariant = data.variant)
+    }
+    CompositionLocalProvider(LocalIsDarkTheme provides data.dark) {
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            typography = NocturnTypography,
+            shapes = NocturnShapes,
+            motionScheme = MotionScheme.expressive(),
+            content = content,
+        )
+    }
+}
+
+@Composable
 internal fun DesktopShell(ui: DesktopState, snackbar: SnackbarHostState) {
-    var expanded by remember { mutableStateOf(true) }
+    val expanded = ui.library.data.sidebarExpanded
     val player = ui.player
     val current = player.current
     val liked = current?.let(ui::liked) == true
     val like: () -> Unit = { if (current != null) ui.like(current) }
     val queue = { ui.queueOpen = !ui.queueOpen }
-    MaterialExpressiveTheme(
-        colorScheme = if (ui.library.data.dark) M3eDarkColors else M3eLightColors,
-        typography = NocturnTypography, shapes = NocturnShapes, motionScheme = MotionScheme.expressive(),
-    ) {
-        Surface(Modifier.fillMaxSize()) {
+    DesktopTheme(ui.library.data) {
+        var dragging by remember { mutableStateOf(false) }
+        val fileDrop = remember(ui) {
+            object : DragAndDropTarget {
+                override fun onEntered(event: DragAndDropEvent) { dragging = true }
+                override fun onExited(event: DragAndDropEvent) { dragging = false }
+                override fun onEnded(event: DragAndDropEvent) { dragging = false }
+                override fun onDrop(event: DragAndDropEvent): Boolean {
+                    dragging = false
+                    if (ui.hasModal) return false
+                    val files = (event.dragData() as? DragData.FilesList)?.readFiles() ?: return false
+                    val chosen = droppedFiles(files)
+                    ui.importFiles(chosen)
+                    return chosen.isNotEmpty()
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxSize().dragAndDropTarget(
+                shouldStartDragAndDrop = { !ui.hasModal && it.dragData() is DragData.FilesList },
+                target = fileDrop,
+            ),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
             Box {
                 val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
                 val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -456,20 +245,31 @@ internal fun DesktopShell(ui: DesktopState, snackbar: SnackbarHostState) {
                         if (current != null) NowPlaying(ui, current)
                     } else Column {
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                            val roomy = maxHeight >= 740.dp
+                            val roomy = maxHeight >= 690.dp
                             val wide = maxWidth >= 840.dp
                             val lyrics = ui.lyrics && current != null
-                            val expandable = wide && (!lyrics || maxWidth >= 1000.dp)
+                            val expandable = wide && (!lyrics || maxWidth >= 1000.dp) &&
+                                LocalDensity.current.fontScale <= 1.25f
                             Row(Modifier.fillMaxSize()) {
-                                DesktopSidebar(ui, expandable && expanded, expandable, roomy) { expanded = !expanded }
-                                Column(Modifier.weight(1f)) {
-                                    TopBar(ui)
-                                    when {
-                                        ui.playlist != null -> TrackList(ui)
-                                        ui.selected == Destination.Home -> Home(ui)
-                                        ui.selected == Destination.Mine -> MyLibrary(ui)
-                                        ui.selected == Destination.Search && ui.submitted.isEmpty() -> SearchSuggestions(ui)
-                                        else -> TrackList(ui)
+                                DesktopSidebar(ui, expandable && expanded, expandable, roomy) {
+                                    ui.library.save(ui.library.data.copy(sidebarExpanded = !expanded))
+                                }
+                                Surface(
+                                    Modifier.weight(1f).fillMaxHeight().padding(
+                                        top = 12.dp, end = if (wide && lyrics) 0.dp else 12.dp,
+                                    ),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surface,
+                                ) {
+                                    Column(Modifier.fillMaxSize()) {
+                                        if (ui.detail?.info == null) TopBar(ui)
+                                        when {
+                                            ui.playlist != null -> TrackList(ui)
+                                            ui.selected == Destination.Home -> Home(ui)
+                                            ui.selected == Destination.Mine -> MyLibrary(ui)
+                                            ui.selected == Destination.Search -> SearchContent(ui)
+                                            else -> TrackList(ui)
+                                        }
                                     }
                                 }
                                 androidx.compose.animation.AnimatedVisibility(
@@ -494,11 +294,26 @@ internal fun DesktopShell(ui: DesktopState, snackbar: SnackbarHostState) {
                     }
                 }
                 QueueOverlay(ui)
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 112.dp))
+                if (dragging) Surface(
+                    modifier = Modifier.matchParentSize(),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("松开鼠标，导入并播放本地音乐", style = MaterialTheme.typography.headlineSmall)
+                    }
+                }
+                val messageInset = if (ui.fullPlayer) 112.dp else maxOf(84.dp, 28.dp + 44.dp * LocalDensity.current.fontScale)
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = messageInset))
             }
         }
-        if (ui.help) ShortcutDialog { ui.help = false }
-        if (ui.login) LoginDialog(ui)
+        when {
+            ui.account.loginState.visible -> LoginDialog(ui.account)
+            ui.account.confirmLogout -> LogoutDialog(ui.account)
+            ui.settings -> DesktopSettings(ui)
+            ui.help -> ShortcutDialog { ui.help = false }
+            ui.addTrack != null -> AddToPlaylistDialog(ui, requireNotNull(ui.addTrack))
+        }
     }
 }
 
@@ -506,4 +321,10 @@ internal fun DesktopShell(ui: DesktopState, snackbar: SnackbarHostState) {
 private fun Lyrics(player: DesktopPlayer, modifier: Modifier, onClose: () -> Unit) {
     val track = player.current ?: return
     DesktopLyricsPanel(track, player, onClose, modifier.fillMaxHeight())
+}
+
+
+/** Accept only native file drops, never text or web links. */
+internal fun droppedFiles(uris: List<String>): List<File> = uris.mapNotNull {
+    runCatching { File(URI(it)) }.getOrNull()
 }

@@ -31,9 +31,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Whether the expressive theme currently renders its dark palette. */
-val LocalIsDarkTheme = staticCompositionLocalOf { true }
-
 internal val LocalWallpaperSeed = staticCompositionLocalOf<Color?> { null }
 
 @Composable

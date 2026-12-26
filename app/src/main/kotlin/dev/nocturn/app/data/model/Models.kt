@@ -60,6 +60,8 @@ data class PlaylistSummary(
     val description: String? = null,
     val updateFrequency: String? = null,
     val specialType: Int = 0,
+    val creatorId: Long? = null,
+    val subscribed: Boolean = false,
 )
 
 data class PlaylistDetail(
@@ -93,6 +95,9 @@ data class PlaylistSongsPage(
     val songs: List<Song>,
     val total: Int,
     val nextOffset: Int?,
+    /** The same playlist/detail snapshot that supplied this page, when available. */
+    val detail: PlaylistDetail? = null,
+    val remainingIds: List<Long> = emptyList(),
 )
 
 data class Toplist(

@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.nocturn.app.ui.util.formatDuration
 
 @Composable
 internal fun PlaybackOptions(player: DesktopPlayer, dismiss: () -> Unit) {

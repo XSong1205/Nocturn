@@ -35,6 +35,7 @@ internal class DesktopAudio : AutoCloseable {
         onError: () -> Unit,
         temporaryFile: Path? = null,
         speed: Float = 1f,
+        startPositionMs: Long = 0L,
     ) {
         if (closed) return
         stop()
@@ -53,7 +54,7 @@ internal class DesktopAudio : AutoCloseable {
                 }
                 initialized = true
             }
-            track.runOnFx { open(uri, volume, speed) }
+            track.runOnFx { open(uri, volume, speed, startPositionMs) }
         } catch (_: Exception) {
             track.finish(success = false)
         } catch (_: LinkageError) {
@@ -139,7 +140,7 @@ internal class DesktopAudio : AutoCloseable {
             }
         }
 
-        fun open(uri: URI, volume: Float, speed: Float) {
+        fun open(uri: URI, volume: Float, speed: Float, startPositionMs: Long) {
             val media = Media(uri.toASCIIString())
             val active = MediaPlayer(media)
             player = active
@@ -154,7 +155,20 @@ internal class DesktopAudio : AutoCloseable {
             active.setOnPaused { report() }
             active.setOnStalled { report() }
             active.currentTimeProperty().addListener { _, _, _ -> report() }
-            if (active.error != null || media.error != null) failed.run() else active.play()
+            if (active.error != null || media.error != null) {
+                failed.run()
+            } else if (startPositionMs <= 0) {
+                active.play()
+            } else {
+                active.setOnReady {
+                    if (current !== this || player !== active) return@setOnReady
+                    if (startPositionMs < active.totalDuration.millisOrZero()) {
+                        seekRevision++
+                        active.seek(Duration.millis(startPositionMs.toDouble()))
+                    }
+                    active.play()
+                }
+            }
         }
 
         fun changeSpeed(speed: Float) {

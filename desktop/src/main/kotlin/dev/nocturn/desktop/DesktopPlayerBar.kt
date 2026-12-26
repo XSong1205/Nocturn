@@ -1,11 +1,13 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
 
 package dev.nocturn.desktop
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
@@ -16,8 +18,6 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeDown
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Lyrics
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
@@ -37,7 +37,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.nocturn.app.ui.theme.NocturnText
+import dev.nocturn.app.ui.components.PlayPauseButton
+import dev.nocturn.app.ui.screens.player.PlayerProgressSection
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -53,37 +54,38 @@ internal fun DesktopPlayerBar(
 ) {
     Surface(Modifier.fillMaxWidth().testTag("desktop-player-bar"), color = MaterialTheme.colorScheme.surfaceContainer) {
         BoxWithConstraints {
-            val wide = maxWidth >= 840.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val inlineVolume = maxWidth >= 960.dp
-            val room = maxWidth >= 600.dp
-            Column {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.padding(horizontal = if (wide) 20.dp else 8.dp, vertical = 6.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            TrackSummary(player, wide, Modifier.weight(1f).clip(MaterialTheme.shapes.small)
-                                .clickable(enabled = player.current != null, onClickLabel = "展开播放器", onClick = onExpand))
-                            if (room && player.current != null) LikeAction(liked, onLike)
-                        }
-                        if (wide) {
-                            Column(Modifier.weight(1.45f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Transport(player)
-                                Timeline(player)
-                            }
-                        } else Transport(player)
-                        Row(
-                            modifier = if (wide) Modifier.weight(1f) else Modifier,
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (room) ModeMenu(player)
-                            Volume(player, inlineVolume)
-                            LyricsButton(lyricsOpen, player.current != null, onLyrics)
-                            ActionIcon(Icons.AutoMirrored.Outlined.QueueMusic, "播放队列", onClick = onQueue)
-                        }
-                    }
-                    if (!wide) Timeline(player)
+            val wide = maxWidth >= 840.dp
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val showDetails = maxWidth >= 580.dp + 80.dp * (fontScale - 1f)
+            val showMode = maxWidth >= 680.dp
+            val inlineVolume = maxWidth >= 1100.dp
+            // Reserve stable slots so playback and seek targets stay put when a track starts.
+            val summaryWidth = when {
+                wide -> (maxWidth * 0.18f).coerceIn(216.dp, 320.dp) + 80.dp * (fontScale - 1f)
+                showDetails -> 160.dp + 80.dp * (fontScale - 1f)
+                else -> 48.dp
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = if (wide) 20.dp else 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 6.dp),
+            ) {
+                Row(Modifier.width(summaryWidth), verticalAlignment = Alignment.CenterVertically) {
+                    val current = player.current
+                    TrackSummary(player, wide, showDetails, Modifier.weight(1f).clip(MaterialTheme.shapes.small)
+                        .clickable(enabled = current != null, onClickLabel = "展开播放器", onClick = onExpand)
+                        .semantics {
+                            if (!showDetails) contentDescription = current?.let { "${it.title} · ${it.artist}" } ?: "尚未播放"
+                        })
+                    if (wide && current != null) LikeAction(liked, onLike)
+                }
+                Transport(player)
+                Timeline(player, Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showMode) ModeMenu(player)
+                    Volume(player, inlineVolume)
+                    LyricsButton(lyricsOpen, player.current != null, onLyrics)
+                    ActionIcon(Icons.AutoMirrored.Outlined.QueueMusic, "播放队列", onClick = onQueue)
                 }
             }
         }
@@ -138,17 +140,33 @@ internal fun ModeMenu(player: DesktopPlayer) {
 }
 
 @Composable
-private fun TrackSummary(player: DesktopPlayer, wide: Boolean, modifier: Modifier) {
-    Crossfade(player.current, modifier = modifier, label = "track-summary") { track ->
-        TrackLabel(track, wide, player.trial)
+private fun TrackSummary(player: DesktopPlayer, wide: Boolean, showDetails: Boolean, modifier: Modifier) {
+    val current = player.current
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(positioning = TooltipAnchorPosition.Above),
+        tooltip = {
+            PlainTooltip {
+                Text(current?.let { "${it.title} · ${it.artist}" } ?: "选择一首歌曲")
+            }
+        },
+        state = rememberTooltipState(),
+        modifier = modifier,
+    ) {
+        Crossfade(current, label = "track-summary") { track ->
+            TrackLabel(track, wide, showDetails, player.trial)
+        }
     }
 }
 
 @Composable
-private fun TrackLabel(track: Track?, wide: Boolean, trial: Boolean) {
+private fun TrackLabel(track: Track?, wide: Boolean, showDetails: Boolean, trial: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Cover(track, Modifier.size(if (wide) 60.dp else 48.dp).clip(MaterialTheme.shapes.small))
-        Column(Modifier.weight(1f)) {
+        if (track == null) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Icon(Icons.Outlined.MusicNote, null, Modifier.size(if (wide) 56.dp else 48.dp).padding(12.dp))
+            }
+        } else Cover(track, Modifier.size(if (wide) 56.dp else 48.dp).clip(MaterialTheme.shapes.small))
+        if (showDetails) Column(Modifier.weight(1f)) {
             Text(
                 track?.title ?: "尚未播放",
                 style = MaterialTheme.typography.titleMedium,
@@ -175,80 +193,73 @@ private fun Transport(player: DesktopPlayer) {
     val canSkip = player.queue.size > 1
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         ActionIcon(Icons.Filled.SkipPrevious, "上一首", canSkip, player::previous)
-        FilledIconButton(
-            onClick = player::toggle,
-            enabled = !player.loading,
-            shape = CircleShape,
-            modifier = Modifier.size(64.dp, 48.dp),
-        ) {
-            when {
-                player.loading -> CircularProgressIndicator(
-                    Modifier.size(24.dp).semantics { contentDescription = "正在加载音频" },
-                    strokeWidth = 2.dp,
-                )
-                player.playing -> Icon(Icons.Filled.Pause, "暂停", Modifier.size(28.dp))
-                else -> Icon(Icons.Filled.PlayArrow, "播放", Modifier.size(28.dp))
+        if (player.loading) {
+            Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(28.dp).semantics { contentDescription = "正在加载音频" })
             }
+        } else {
+            PlayPauseButton(playing = player.playing, onClick = player::toggle, size = 52.dp)
         }
         ActionIcon(Icons.Filled.SkipNext, "下一首", canSkip, player::next)
     }
 }
 
 @Composable
-private fun Timeline(player: DesktopPlayer) {
+private fun Timeline(player: DesktopPlayer, modifier: Modifier) {
     val duration = player.durationMs
     val fraction = if (duration > 0) (player.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
     var scrub by remember(player.current) { mutableStateOf<Float?>(null) }
-    val slider = rememberSliderState(value = fraction)
-    // Keep the preview under the pointer as the player clock advances. Seek once on release.
-    SideEffect { slider.value = scrub ?: fraction }
-    val elapsed = formatDuration(scrub?.let { (it * duration).roundToLong() } ?: player.positionMs)
-    val total = formatDuration(duration)
-    Row(
-        Modifier.widthIn(max = 640.dp).fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(elapsed, style = NocturnText.numeric, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(
-            state = slider,
-            onValueChange = { scrub = it },
-            onValueChangeFinished = {
+    BoxWithConstraints(modifier) {
+        val labelSpace = if (duration >= 3_600_000L) 144.dp else 96.dp
+        PlayerProgressSection(
+            progress = scrub ?: fraction,
+            positionMs = scrub?.let { (it * duration).roundToLong() } ?: player.positionMs,
+            durationMs = duration, inlineTimeline = true, playing = player.playing,
+            buffering = player.loading, seeking = scrub != null,
+            showTimeLabels = maxWidth >= 80.dp + labelSpace * LocalDensity.current.fontScale,
+            onSeekPreview = { scrub = it },
+            onSeekCommit = {
                 scrub?.let { player.seek((it * duration).roundToLong()) }
                 scrub = null
             },
-            enabled = player.active && duration > 0,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
-                contentDescription = "播放进度"
-                stateDescription = "$elapsed / $total"
-            },
         )
-        Text(total, style = NocturnText.numeric, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+internal val DesktopPlayer.volumeIcon: ImageVector get() = when {
+    muted -> Icons.AutoMirrored.Outlined.VolumeOff
+    volume < 0.5f -> Icons.AutoMirrored.Outlined.VolumeDown
+    else -> Icons.AutoMirrored.Outlined.VolumeUp
+}
+
 @Composable
-internal fun Volume(player: DesktopPlayer, inline: Boolean) {
-    val icon = when {
-        player.muted -> Icons.AutoMirrored.Outlined.VolumeOff
-        player.volume < 0.5f -> Icons.AutoMirrored.Outlined.VolumeDown
-        else -> Icons.AutoMirrored.Outlined.VolumeUp
-    }
-    val label = if (player.muted) "取消静音" else "静音"
+private fun Volume(player: DesktopPlayer, inline: Boolean) {
     if (inline) {
-        ActionIcon(icon, label, onClick = player::toggleMute)
+        ActionIcon(player.volumeIcon, if (player.muted) "取消静音" else "静音", onClick = player::toggleMute)
         VolumeSlider(player, Modifier.width(100.dp))
     } else {
         var expanded by remember { mutableStateOf(false) }
         Box {
-            ActionIcon(icon, "调节音量") { expanded = true }
+            ActionIcon(player.volumeIcon, "调节音量") { expanded = true }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ActionIcon(icon, label, onClick = player::toggleMute)
-                    VolumeSlider(player, Modifier.width(152.dp))
-                }
+                VolumeAdjustment(player)
             }
         }
+    }
+}
+
+@Composable
+internal fun VolumeAdjustment(player: DesktopPlayer, modifier: Modifier = Modifier) {
+    Row(
+        modifier.padding(start = 6.dp, end = 16.dp).heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ActionIcon(player.volumeIcon, if (player.muted) "取消静音" else "静音", onClick = player::toggleMute)
+        VolumeSlider(player, Modifier.width(148.dp))
+        val level = if (player.muted) 0 else (player.volume * 100).roundToInt()
+        Text("$level%", style = dev.nocturn.app.ui.theme.NocturnText.numeric,
+            modifier = Modifier.widthIn(min = 36.dp), maxLines = 1)
     }
 }
 
@@ -260,6 +271,7 @@ private fun VolumeSlider(player: DesktopPlayer, modifier: Modifier) {
     Slider(
         state = slider,
         onValueChange = player::setVolume,
+        track = { state -> SliderDefaults.Track(state, Modifier.height(6.dp), drawStopIndicator = null) },
         modifier = modifier.heightIn(min = 48.dp).semantics {
             contentDescription = "音量"
             stateDescription = "${(level * 100).roundToInt()}%"

@@ -5,14 +5,8 @@
 
 package dev.nocturn.app.ui.screens.home
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,84 +17,61 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.data.model.Toplist
-import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
-import dev.nocturn.app.ui.components.HeroCard
 import dev.nocturn.app.ui.components.LocalBottomChromePadding
-import dev.nocturn.app.ui.components.MetaChip
 import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.ScreenError
 import dev.nocturn.app.ui.components.ScreenLoading
 import dev.nocturn.app.ui.components.SectionHeader
 import dev.nocturn.app.ui.components.SongGridPager
-import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.components.bottomContentPadding
-import dev.nocturn.app.ui.components.centreOffsetOf
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.state.HomeUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
-import dev.nocturn.app.ui.util.formatCount
 import dev.nocturn.app.ui.util.greetingForHour
 import dev.nocturn.app.ui.util.todayLabel
-import kotlinx.coroutines.launch
 
 /**
  * 首页发现页。
@@ -210,9 +181,7 @@ private fun HomeFeed(
     val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
     val showChartTracks = state.personalizedSongs.isEmpty()
     val gridSongs = remember(state.personalizedSongs, state.charts) {
-        state.personalizedSongs.ifEmpty { state.charts.flatMap { it.tracks } }
-            .distinctBy { it.id }
-            .take(12)
+        state.gridSongs(limit = 12)
     }
 
     GlassScaffold(
@@ -267,11 +236,7 @@ private fun HomeFeed(
                 if (gridSongs.isNotEmpty()) {
                     item(key = "song-grid-header") {
                         SectionHeader(
-                            title = when {
-                                showChartTracks -> "热歌速递"
-                                state.isLoggedIn && state.songsFromAccount -> "根据你喜欢的内容推荐"
-                                else -> "歌曲推荐"
-                            },
+                            title = state.gridTitle,
                             subtitle = if (showChartTracks) "近期热门" else null,
                             modifier = Modifier.padding(top = 28.dp, bottom = 8.dp),
                         )
@@ -407,152 +372,6 @@ private fun RowScope.HomeBarContent(
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Hero row: daily recommendation + charts as portrait cards
-// ---------------------------------------------------------------------------------------------
-
-/**
- * The top of the feed: a snapping row of portrait cards. Daily recommendations are one card (tap
- * opens the full list, the play glyph plays it); signed out, that slot invites login. Every chart
- * follows as its own card. Artwork drifts with a light parallax while the row scrolls.
- */
-/**
- * 顶栏 Banner 行：仅保留「每日推荐」「雷达歌单」「私人漫游（待实现）」3 张核心卡片。
- */
-@Composable
-private fun HomeHeroRow(
-    state: HomeUiState,
-    onOpenDaily: () -> Unit,
-    onPlayAllDaily: () -> Unit,
-    onPlaylistClick: (Long) -> Unit,
-    onPlayPlaylist: (Long) -> Unit,
-    onRoamingClick: () -> Unit,
-    onAccountClick: () -> Unit,
-) {
-    val rowState = rememberLazyListState()
-    val cardModifier = Modifier.size(width = 172.dp, height = 232.dp)
-    LazyRow(
-        state = rowState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home-hero"),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
-    ) {
-        val daily = state.dailySongs
-        when {
-            daily.isNotEmpty() -> item(key = "daily") {
-                HeroCard(
-                    title = "每日推荐",
-                    subtitle = "每天更新，共 ${daily.size} 首",
-                    imageUrl = daily.first().cover,
-                    seed = daily.first().id.hashCode(),
-                    onClick = onOpenDaily,
-                    onPlay = onPlayAllDaily,
-                    parallax = { rowState.layoutInfo.centreOffsetOf("daily") },
-                    modifier = cardModifier.testTag("home-hero-daily"),
-                )
-            }
-
-            !state.isLoggedIn -> item(key = "login") {
-                HeroCard(
-                    title = "每日推荐",
-                    subtitle = "登录后查看每日推荐",
-                    imageUrl = null,
-                    seed = 20_241,
-                    onClick = onAccountClick,
-                    parallax = { rowState.layoutInfo.centreOffsetOf("login") },
-                    modifier = cardModifier.testTag("home-login-prompt"),
-                )
-            }
-
-            else -> item(key = "daily-empty") {
-                HeroCard(
-                    title = "每日推荐",
-                    subtitle = "今日推荐准备中",
-                    imageUrl = null,
-                    seed = 20_241,
-                    onClick = onOpenDaily,
-                    parallax = { rowState.layoutInfo.centreOffsetOf("daily-empty") },
-                    modifier = cardModifier.testTag("home-hero-daily"),
-                )
-            }
-        }
-
-        val radar = state.radarPlaylist
-        item(key = "radar") {
-            HeroCard(
-                title = radar?.name ?: "时光雷达",
-                subtitle = radar?.description?.takeIf { it.isNotBlank() }
-                    ?: if (state.isLoggedIn) "根据你的喜好推荐" else "登录后开启",
-                imageUrl = if (state.isLoggedIn) radar?.coverUrl else null,
-                seed = (radar?.id ?: 20_242L).hashCode(),
-                onClick = {
-                    if (state.isLoggedIn) {
-                        if (radar != null) onPlaylistClick(radar.id)
-                    } else {
-                        onAccountClick()
-                    }
-                },
-                onPlay = if (state.isLoggedIn && radar != null) {
-                    { onPlayPlaylist(radar.id) }
-                } else null,
-                parallax = { rowState.layoutInfo.centreOffsetOf("radar") },
-                modifier = cardModifier.testTag("home-hero-radar"),
-            )
-        }
-
-        item(key = "roaming") {
-            HeroCard(
-                title = "私人漫游",
-                subtitle = "开发中",
-                imageUrl = null,
-                seed = 20_243,
-                onClick = onRoamingClick,
-                onPlay = onRoamingClick,
-                parallax = { rowState.layoutInfo.centreOffsetOf("roaming") },
-                modifier = cardModifier.testTag("home-hero-roaming"),
-            )
-        }
-    }
-}
-
-/**
- * 官方榜单横向紧凑滑块行。
- */
-@Composable
-private fun ChartsRow(
-    charts: List<Toplist>,
-    onChartClick: (Toplist) -> Unit,
-) {
-    val rowState = rememberLazyListState()
-    val cardModifier = Modifier.size(width = 172.dp, height = 232.dp)
-    LazyRow(
-        state = rowState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home-charts-row"),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
-    ) {
-        items(items = charts, key = { "chart-${it.id}" }) { chart ->
-            HeroCard(
-                title = chart.name,
-                subtitle = chart.updateFrequency?.takeIf { it.isNotBlank() }
-                    ?: chart.description?.takeIf { it.isNotBlank() }
-                    ?: "${chart.trackCount} 首歌曲",
-                imageUrl = chart.coverUrl,
-                seed = chart.id.hashCode(),
-                onClick = { onChartClick(chart) },
-                parallax = { rowState.layoutInfo.centreOffsetOf("chart-${chart.id}") },
-                modifier = cardModifier.testTag("home-hero-chart-${chart.id}"),
-            )
-        }
-    }
-}
-
 // Recommended playlists carousel
 // ---------------------------------------------------------------------------------------------
 
@@ -581,70 +400,6 @@ private fun PlaylistCarousel(
             onClick = { onPlaylistClick(playlist.id) },
             modifier = Modifier.maskClip(MaterialTheme.shapes.large),
         )
-    }
-}
-
-@Composable
-private fun PlaylistCarouselCard(
-    playlist: PlaylistSummary,
-    isFocal: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberHaptics()
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .clip(MaterialTheme.shapes.large)
-            .clickable {
-                haptics.tap()
-                onClick()
-            },
-    ) {
-        val placeholderIcon = if (playlist.name.contains("喜欢") || playlist.name.contains("Favorite", ignoreCase = true)) {
-            Icons.Rounded.Favorite
-        } else {
-            Icons.AutoMirrored.Rounded.QueueMusic
-        }
-        CoverArt(
-            imageUrl = playlist.coverUrl,
-            modifier = Modifier.fillMaxSize(),
-            shape = MaterialTheme.shapes.large,
-            seed = playlist.id.hashCode(),
-            contentDescription = playlist.name,
-            placeholderIcon = placeholderIcon,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.72f),
-                    ),
-                ),
-        )
-        if (isFocal && maxWidth > 132.dp) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(12.dp),
-            ) {
-                Text(
-                    text = playlist.name,
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                MetaChip(
-                    text = "${formatCount(playlist.playCount)} 次播放",
-                    containerColor = Color.White.copy(alpha = 0.2f),
-                    contentColor = Color.White,
-                )
-            }
-        }
     }
 }
 

@@ -1,6 +1,5 @@
 package dev.nocturn.app.data
 
-import android.content.Context
 import dev.nocturn.app.data.MusicRepositoryException.Kind
 import dev.nocturn.app.data.model.AccountProfile
 import dev.nocturn.app.data.model.AccountStats
@@ -30,7 +29,6 @@ import dev.nocturn.localapi.client.ImmerseType
 import dev.nocturn.localapi.client.LocalApiClient
 import dev.nocturn.localapi.client.LocalApiEndpoint
 import dev.nocturn.localapi.client.LocalApiException
-import dev.nocturn.localapi.client.createLocalApi
 import dev.nocturn.localapi.client.homeRecommendations
 import dev.nocturn.localapi.client.vipInfoV2
 import dev.nocturn.localapi.client.qqLyricQrc
@@ -44,8 +42,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import dev.nocturn.localapi.client.QrcLyricConverter
 import kotlinx.serialization.json.JsonArray
@@ -57,27 +53,22 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * The production [MusicRepository]: the embedded LocalAPI (Node runtime + Ktor client) is started
- * lazily on first use, every response is normalised by [NeteaseJson] and the account cookie is
- * owned by [SessionStore] (encrypted at rest, injected per request, never exposed to the UI).
- *
- * Node can take tens of seconds to start on the first call; [api] shields callers behind one
- * mutex and maps startup failures to a Chinese [MusicRepositoryException]. All work runs on the
- * IO dispatcher because callers invoke the suspending API from the main thread.
+ * Normalisation, authentication, library operations and playback requests shared by Android
+ * and Windows. The host owns its LocalAPI lifetime and supplies encrypted session storage.
+ * Ask the host for a client on each call so desktop can restart a terminated Node process.
  */
-class LocalMusicRepository(private val context: Context) : MusicRepository {
-    private val applicationContext = context.applicationContext
-    private val sessionStore = SessionStore(applicationContext)
-    private val settingsStore = SettingsStore(applicationContext)
-    private val authenticator = AccountAuthenticator(::api, sessionStore::save)
-    private val clientLock = Mutex()
+internal class SharedMusicRepository(
+    private val sessionStore: AccountSessions,
+    private val api: suspend () -> LocalApiClient,
+    private val qqLyricFallbackEnabled: () -> Boolean = { false },
+    private val homeSongLimit: Int = 12,
+    private val closeClient: () -> Unit = {},
+) : MusicRepository {
+    private val authenticator = AccountAuthenticator(api, sessionStore::save)
 
     /** Raw NetEase lyric body of the latest request, reused (not refetched) when QQ lyrics need translation extras. */
     @Volatile
     private var rawLyrics: Pair<Long, JsonObject>? = null
-
-    @Volatile
-    private var client: LocalApiClient? = null
 
     /** Guest cookie used only when the QR key call needs a session; never an account credential. */
     @Volatile
@@ -124,7 +115,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                 // Degrade block by block, but never show an empty home page as "success".
                 val chartList = charts.getOrElse { emptyList() }
                 val dailyList = daily?.getOrElse { emptyList() } ?: emptyList()
-                val songList = NeteaseJson.parseHomeSongs(recommendations.getOrNull()?.songs.orEmpty())
+                val songList = NeteaseJson.parseHomeSongs(recommendations.getOrNull()?.songs.orEmpty(), homeSongLimit)
 
                 val hasAnyContent = recommendedList.isNotEmpty() ||
                     chartList.isNotEmpty() ||
@@ -252,10 +243,8 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                 },
             )
             val trackIds = NeteaseJson.parsePlaylistTrackIds(detail)
-            val window = trackIds.drop(safeOffset).take(safeLimit)
-            if (window.isEmpty()) {
-                NeteaseJson.playlistSongsPage(trackIds, emptyList(), safeOffset, safeLimit)
-            } else {
+            val window = trackIds.asSequence().drop(safeOffset).take(safeLimit).toList()
+            val songs = if (window.isEmpty()) emptyList() else {
                 val songsBody = requestOk(
                     LocalApiEndpoint.SongDetail,
                     buildJsonObject {
@@ -263,13 +252,11 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
                         cookie?.let { put("cookie", it) }
                     },
                 )
-                NeteaseJson.playlistSongsPage(
-                    trackIds,
-                    NeteaseJson.parseSongs(songsBody.array("songs")),
-                    safeOffset,
-                    safeLimit,
-                )
+                NeteaseJson.parseSongs(songsBody.array("songs"))
             }
+            val page = NeteaseJson.playlistSongsPage(trackIds, songs, safeOffset, safeLimit)
+            if (safeOffset == 0) page.copy(detail = NeteaseJson.parsePlaylistDetail(detail, session.value?.id))
+            else page
         }
     }
 
@@ -496,7 +483,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
 
     /** Optional QQ upgrade, run after the NetEase lyrics are already shown. Null keeps the NetEase lyrics. */
     override suspend fun wordSyncedLyrics(songId: Long): Lyrics? {
-        if (!settingsStore.qqLyricFallbackEnabled) return null
+        if (!qqLyricFallbackEnabled()) return null
         val cached = rawLyrics?.takeIf { it.first == songId }?.second
         return attempt { qqLyrics(songId, cached) }.getOrNull()
     }
@@ -691,7 +678,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         }
 
     override suspend fun restoreSession(): AccountProfile? = withContext(Dispatchers.IO) {
-        guarded { sessionStore.restore(api()) }
+        guarded { sessionStore.restore(api) }
     }
 
     override suspend fun musicMembership(): MusicMembership = withContext(Dispatchers.IO) {
@@ -857,7 +844,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
     override suspend fun personalizedSongs(): List<Song> = withContext(Dispatchers.IO) {
         guarded {
             val accountCookie = sessionStore.accountIdentity()?.first
-            NeteaseJson.parseHomeSongs(api().homeRecommendations(accountCookie).songs)
+            NeteaseJson.parseHomeSongs(api().homeRecommendations(accountCookie).songs, homeSongLimit)
         }
     }
 
@@ -1103,33 +1090,7 @@ class LocalMusicRepository(private val context: Context) : MusicRepository {
         }
     }
 
-    override fun close() {
-        val current = client
-        client = null
-        runCatching { current?.close() }
-    }
-
-    // ---------------------------------------------------------------------------------------
-    // Internals
-    // ---------------------------------------------------------------------------------------
-
-    /**
-     * Joins the process-wide Node start once. The runtime may need ~30 seconds on first launch;
-     * any startup failure is surfaced as a Chinese "service unavailable" error.
-     */
-    private suspend fun api(): LocalApiClient = clientLock.withLock {
-        client ?: try {
-            createLocalApi(applicationContext).also { client = it }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            throw MusicRepositoryException(
-                Kind.Unavailable,
-                "播放服务启动失败，请重新打开应用。",
-                error,
-            )
-        }
-    }
+    override fun close() = closeClient()
 
     private suspend fun request(
         endpoint: LocalApiEndpoint,

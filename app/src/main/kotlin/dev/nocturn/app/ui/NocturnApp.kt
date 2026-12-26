@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -36,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
@@ -64,7 +62,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.boundsInRoot
@@ -92,6 +89,7 @@ import dev.nocturn.app.ui.components.GlassMaterials
 import dev.nocturn.app.ui.components.LocalBottomChromePadding
 import dev.nocturn.app.ui.components.LocalHapticsEnabled
 import dev.nocturn.app.ui.components.LocalShellBackdrop
+import dev.nocturn.app.ui.components.NocturnBrandIcon
 import dev.nocturn.app.ui.components.NocturnSnackbarHost
 import dev.nocturn.app.ui.components.SongActionsSheet
 import dev.nocturn.app.ui.components.blurAvailable
@@ -107,7 +105,6 @@ import dev.nocturn.app.ui.screens.library.LoginSheet
 import dev.nocturn.app.ui.screens.player.MiniPlayer
 import dev.nocturn.app.ui.screens.player.PlayerMoreSheet
 import dev.nocturn.app.ui.screens.player.PlayerScreen
-import dev.nocturn.app.ui.screens.player.PlayerSheetDrag
 import dev.nocturn.app.ui.screens.player.PlayerQueueSheet
 import dev.nocturn.app.ui.screens.playlist.AlbumScreen
 import dev.nocturn.app.ui.screens.playlist.ArtistScreen
@@ -329,9 +326,6 @@ fun NocturnApp(model: NocturnViewModel) {
                                             onNext = model::next,
                                             onPrevious = model::previous,
                                             sheetDrag = playerSheet,
-                                            miniPlayerModifier = Modifier.onGloballyPositioned {
-                                                playerSheet.miniBounds = it.boundsInRoot()
-                                            },
                                         )
                                     },
                                 ) { innerPadding ->
@@ -500,8 +494,7 @@ internal fun BottomChrome(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
-    sheetDrag: PlayerSheetDrag? = null,
-    miniPlayerModifier: Modifier = Modifier,
+    sheetDrag: PlayerSheetState? = null,
 ) {
     val sizeSpec = spring<androidx.compose.ui.unit.IntSize>(
         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -523,7 +516,7 @@ internal fun BottomChrome(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .then(miniPlayerModifier),
+                    .onGloballyPositioned { sheetDrag?.miniBounds = it.boundsInRoot() },
                 onExpand = onExpandPlayer,
                 onTogglePlay = onTogglePlay,
                 onNext = onNext,
@@ -948,7 +941,7 @@ private fun ClientNavigationBar(
 }
 
 @Composable
-private fun ClientNavigationRail(
+internal fun ClientNavigationRail(
     selectedTab: AppTab,
     onSelect: (AppTab) -> Unit,
     modifier: Modifier = Modifier,
@@ -961,21 +954,7 @@ private fun ClientNavigationRail(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         header = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 16.dp, bottom = 12.dp)
-                    .size(44.dp)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Headphones,
-                    contentDescription = "Nocturn",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            NocturnBrandIcon(Modifier.padding(top = 16.dp, bottom = 12.dp))
         },
     ) {
         Spacer(Modifier.height(12.dp))

@@ -9,6 +9,7 @@ data class AudioStream(
     val requestedQuality: AudioQuality,
     /** Linear sample peak reported for this exact rendition, when the provider supplies it. */
     val peakLinear: Double? = null,
+    val trial: Boolean = false,
 )
 
 internal suspend fun MusicRepository.rankedStreams(

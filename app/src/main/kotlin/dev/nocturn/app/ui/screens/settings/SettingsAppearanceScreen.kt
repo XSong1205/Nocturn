@@ -2,10 +2,6 @@
 
 package dev.nocturn.app.ui.screens.settings
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +10,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,14 +25,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.AlertDialog
@@ -46,7 +35,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -68,12 +56,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
@@ -482,341 +467,6 @@ fun SettingsAppearanceScreen(
                 showCustomColorDialog = false
             },
         )
-    }
-}
-
-// -------------------------------------------------------------------------------------------------
-// Circular Color Palette Swatch Component
-// -------------------------------------------------------------------------------------------------
-
-enum class ColorSwatchBadge { None, M3E, M3, Eyedropper, Wallpaper }
-
-@Composable
-fun ColorPaletteSwatch(
-    preview: dev.nocturn.app.ui.theme.PalettePreviewColors,
-    isSelected: Boolean,
-    badge: ColorSwatchBadge,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberHaptics()
-    val outerSize = 58.dp
-    val innerSize = 48.dp
-
-    Box(
-        modifier = modifier
-            .size(outerSize)
-            .semantics { this.contentDescription = contentDescription }
-            .then(
-                if (isSelected) {
-                    Modifier
-                        .border(
-                            width = 2.5.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = CircleShape,
-                        )
-                        .padding(4.dp)
-                } else {
-                    Modifier.padding(4.dp)
-                },
-            )
-            .clip(CircleShape)
-            .clickable(role = Role.Button) {
-                haptics.step()
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        // Draw the 3-quadrant pie
-        Canvas(modifier = Modifier.size(innerSize)) {
-            // Left half: 180 deg (start from 90 deg down to 270 deg up)
-            drawArc(
-                color = preview.primary,
-                startAngle = 90f,
-                sweepAngle = 180f,
-                useCenter = true,
-            )
-            // Top-right quarter: 90 deg (start from 270 deg up to 360/0 deg right)
-            drawArc(
-                color = preview.secondary,
-                startAngle = 270f,
-                sweepAngle = 90f,
-                useCenter = true,
-            )
-            // Bottom-right quarter: 90 deg (start from 0 deg right to 90 deg down)
-            drawArc(
-                color = preview.tertiary,
-                startAngle = 0f,
-                sweepAngle = 90f,
-                useCenter = true,
-            )
-        }
-
-        // Center Checkmark if selected
-        if (isSelected) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-
-        // Badge at bottom-end if dynamic: displays M3E or M3 clearly
-        if (badge != ColorSwatchBadge.None) {
-            val badgeText = when (badge) {
-                ColorSwatchBadge.M3E, ColorSwatchBadge.Eyedropper -> "M3E"
-                ColorSwatchBadge.M3, ColorSwatchBadge.Wallpaper -> "M3"
-                ColorSwatchBadge.None -> ""
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .border(1.2.dp, MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 3.5.dp, vertical = 1.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun CustomColorAddButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberHaptics()
-    Box(
-        modifier = modifier
-            .size(58.dp)
-            .padding(4.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(role = Role.Button) {
-                haptics.step()
-                onClick()
-            }
-            .semantics { contentDescription = "自定义种子色彩" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Add,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
-    }
-}
-
-// -------------------------------------------------------------------------------------------------
-// Custom Seed Color Dialog
-// -------------------------------------------------------------------------------------------------
-
-@Composable
-fun CustomSeedColorDialog(
-    initialColor: Color,
-    onDismiss: () -> Unit,
-    onConfirm: (Color) -> Unit,
-    engine: ColorEngine,
-    variant: DynamicVariant,
-) {
-    CustomSeedColorContent(
-        initialColor = initialColor,
-        onDismiss = onDismiss,
-        onConfirm = onConfirm,
-        asDialog = true,
-        engine = engine,
-        variant = variant,
-    )
-}
-
-@Composable
-fun CustomSeedColorContent(
-    initialColor: Color,
-    onDismiss: () -> Unit,
-    onConfirm: (Color) -> Unit,
-    asDialog: Boolean = false,
-    engine: ColorEngine = ColorEngine.Default,
-    variant: DynamicVariant = engine.defaultVariant,
-) {
-    val presetSeeds = listOf(
-        Color(0xFFE53935), // Red
-        Color(0xFFD81B60), // Pink
-        Color(0xFF8E24AA), // Purple
-        Color(0xFF5E35B1), // Deep Purple
-        Color(0xFF3949AB), // Indigo
-        Color(0xFF1E88E5), // Blue
-        Color(0xFF00ACC1), // Cyan
-        Color(0xFF00897B), // Teal
-        Color(0xFF43A047), // Green
-        Color(0xFFFDD835), // Yellow
-        Color(0xFFFB8C00), // Orange
-        Color(0xFF6D4C41), // Brown
-    )
-
-    var selectedColor by remember { mutableStateOf(initialColor) }
-    var hexText by remember {
-        val argb = initialColor.toArgb()
-        mutableStateOf(String.format("%06X", 0xFFFFFF and argb))
-    }
-
-    val dark = LocalIsDarkTheme.current
-    val preview = remember(selectedColor, dark, engine, variant) {
-        resolvePalettePreview(ColorSchemeKey.Custom, selectedColor.toArgb().toLong(), dark, engine, variant, null)
-    }
-
-    val bodyContent = @Composable {
-        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            Text(
-                text = "选择预设颜色，或输入 HEX 色值",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(16.dp))
-
-            // Swatches row
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                presetSeeds.forEach { seed ->
-                    val isChosen = selectedColor == seed
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(seed)
-                            .clickable {
-                                selectedColor = seed
-                                val argb = seed.toArgb()
-                                hexText = String.format("%06X", 0xFFFFFF and argb)
-                            }
-                            .then(
-                                if (isChosen) {
-                                    Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                } else Modifier,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (isChosen) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Hex input field with preview box
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(selectedColor)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
-                )
-                Spacer(Modifier.width(12.dp))
-                OutlinedTextField(
-                    value = hexText,
-                    onValueChange = { input ->
-                        val sanitized = input.removePrefix("#").filter { it.isLetterOrDigit() }.take(6)
-                        hexText = sanitized
-                        if (sanitized.length == 6) {
-                            runCatching {
-                                val parsed = (sanitized.toLong(16) or 0xFF000000L).toInt()
-                                selectedColor = Color(parsed)
-                            }
-                        }
-                    },
-                    label = { Text("HEX 代码") },
-                    prefix = { Text("#") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onConfirm(selectedColor) }),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Text("预览", style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().height(32.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
-                    .testTag("settings-custom-color-preview"),
-            ) {
-                for (roleColor in listOf(preview.primary, preview.secondary, preview.tertiary, preview.surface)) {
-                    Box(Modifier.weight(1f).fillMaxHeight().background(roleColor))
-                }
-            }
-        }
-    }
-
-    if (asDialog) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = {
-                Text(text = "自定义色彩", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            },
-            text = bodyContent,
-            confirmButton = {
-                Button(onClick = { onConfirm(selectedColor) }) {
-                    Text("应用")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismiss) {
-                    Text("取消")
-                }
-            },
-        )
-    } else {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(text = "自定义色彩", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            bodyContent()
-            Spacer(Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) {
-                    Text("取消")
-                }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { onConfirm(selectedColor) }) {
-                    Text("应用")
-                }
-            }
-        }
     }
 }
 

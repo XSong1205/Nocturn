@@ -66,7 +66,8 @@ internal object NeteaseJson {
         val id = value.long("id")?.takeIf { it > 0 } ?: return null
         val name = value.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val artists = parseArtists(value["ar"] ?: value["artists"])
-        val album = parseAlbum(value)
+        val albumJson = value.obj("al") ?: value.obj("album")
+        val album = albumJson?.let(::parseAlbum)
         val duration = value.long("dt") ?: value.long("duration") ?: 0L
         return Song(
             id = id,
@@ -75,7 +76,9 @@ internal object NeteaseJson {
             album = album,
             durationMs = duration.coerceAtLeast(0L),
             fee = value.int("fee"),
-            coverUrl = value.string("picUrl")?.trim()?.takeIf { it.isNotEmpty() },
+            // Recommendations sometimes contain artwork but no album name.
+            coverUrl = value.string("picUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (album == null) albumJson?.albumCover() else null,
             alias = parseAlias(value),
             loudnessGainDb = parseLoudnessGainDb(value),
         )
@@ -105,7 +108,10 @@ internal object NeteaseJson {
             val url = sanitizeStreamUrl(entry.string("url")) ?: continue
             val level = entry.string("level")
             val peak = entry.double("peak")?.takeIf { it.isFinite() && it > 0.0 }
-            urls[id] = AudioStream(url, AudioQuality.entries.find { it.value == level }, quality, peak)
+            urls[id] = AudioStream(
+                url, AudioQuality.entries.find { it.value == level }, quality, peak,
+                trial = entry.obj("freeTrialInfo") != null,
+            )
         }
         return urls
     }
@@ -183,6 +189,9 @@ internal object NeteaseJson {
                 ?: value.string("creatorName")?.trim()?.takeIf { it.isNotEmpty() },
             description = value.string("description")?.trim()?.takeIf { it.isNotEmpty() },
             updateFrequency = value.string("updateFrequency")?.trim()?.takeIf { it.isNotEmpty() },
+            specialType = value.int("specialType") ?: 0,
+            creatorId = value.long("userId") ?: creator?.long("userId"),
+            subscribed = value.bool("subscribed") ?: false,
         )
     }
 
@@ -193,7 +202,7 @@ internal object NeteaseJson {
         val id = playlist.long("id")?.takeIf { it > 0 } ?: return null
         val name = playlist.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val creator = playlist.obj("creator")
-        val creatorId = creator?.long("userId") ?: creator?.long("id")
+        val creatorId = playlist.long("userId") ?: creator?.long("userId") ?: creator?.long("id")
         val trackIds = playlist.array("trackIds")
         val tags = playlist.array("tags").orEmpty().mapNotNull { element ->
             (element as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()
@@ -252,6 +261,7 @@ internal object NeteaseJson {
             songs = selected.mapNotNull { songsById[it] },
             total = trackIds.size,
             nextOffset = nextOffset,
+            remainingIds = nextOffset?.let { trackIds.subList(it, trackIds.size) }.orEmpty(),
         )
     }
 
@@ -527,9 +537,11 @@ internal object NeteaseJson {
             ?: throw MalformedResponseException("登录状态响应缺少状态码。")
         if (code == 301) return null
         if (code != 200) throw NeteaseBusinessException(code)
-        val profile = data.obj("profile")
-            ?: data.obj("account")?.obj("profile")
-            ?: return null
+        val profile = data["profile"] ?: data.obj("account")?.get("profile")
+        // Only an explicit anonymous response can invalidate a saved session. A truncated
+        // successful response must be retried without dropping the user's stored credential.
+        if (profile is kotlinx.serialization.json.JsonNull) return null
+        if (profile !is JsonObject) throw MalformedResponseException("登录状态响应缺少用户信息。")
         return parseProfile(profile) ?: throw MalformedResponseException("登录状态响应缺少用户信息。")
     }
 
@@ -711,8 +723,8 @@ internal object NeteaseJson {
     }
 
     /** The shared client unwraps and deduplicates the style shelf or FM response. */
-    fun parseHomeSongs(songs: List<JsonObject>): List<Song> =
-        songs.asSequence().mapNotNull(::parseSong).take(12).toList()
+    fun parseHomeSongs(songs: List<JsonObject>, limit: Int = 12): List<Song> =
+        songs.asSequence().mapNotNull(::parseSong).distinctBy { it.id }.take(limit).toList()
 
     /**
      * Parses radar playlists from `/homepage/block/page` block `HOMEPAGE_BLOCK_MGC_PLAYLIST`.
@@ -812,14 +824,15 @@ internal object NeteaseJson {
         }
     }
 
-    private fun parseAlbum(value: JsonObject): AlbumRef? {
-        val album = value.obj("al") ?: value.obj("album") ?: return null
+    private fun JsonObject.albumCover(): String? =
+        (string("picUrl") ?: string("blurPicUrl"))?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun parseAlbum(album: JsonObject): AlbumRef? {
         val name = album.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         return AlbumRef(
             id = album.long("id") ?: 0L,
             name = name,
-            coverUrl = (album.string("picUrl") ?: album.string("blurPicUrl"))
-                ?.trim()?.takeIf { it.isNotEmpty() },
+            coverUrl = album.albumCover(),
         )
     }
 

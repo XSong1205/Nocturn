@@ -1,6 +1,15 @@
 package dev.nocturn.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -15,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.nocturn.app.data.model.ArtistRef
-import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.ui.screens.player.*
 import kotlin.math.roundToLong
 
@@ -24,11 +32,8 @@ import kotlin.math.roundToLong
 internal fun NowPlaying(ui: DesktopState, track: Track) {
     val player = ui.player
     val song = remember(track, player.trial) {
-        Song(
-            id = track.id ?: -(track.key.hashCode().toLong() and 0xffffffffL) - 1,
-            name = track.title, artists = listOf(ArtistRef(0L, (if (player.trial) "试听 · " else "") + track.artist)),
-            album = null, durationMs = track.durationMs, fee = track.fee, coverUrl = track.cover,
-        )
+        if (!player.trial) track.song
+        else track.song.copy(artists = listOf(ArtistRef(0L, "试听 · " + track.artist)))
     }
     var lyrics by remember { mutableStateOf(false) }
     var preview by remember(track.key) { mutableStateOf<Float?>(null) }
@@ -36,8 +41,9 @@ internal fun NowPlaying(ui: DesktopState, track: Track) {
     val lines = player.lyrics?.lines
     val translated = remember(lines) { lines?.any { !it.translation.isNullOrBlank() } == true }
     val romanized = remember(lines) { lines?.any { !it.romanization.isNullOrBlank() } == true }
-    val immersion = rememberLyricsImmersion(lyrics, ui.queueOpen || preview != null || menu)
-    val collapse = { ui.fullPlayer = false }
+    val immersion = rememberLyricsImmersion(lyrics, ui.queueOpen || ui.volumeOpen || preview != null || menu)
+    val collapse = { ui.volumeOpen = false; ui.fullPlayer = false }
+    DisposableEffect(ui) { onDispose { ui.volumeOpen = false } }
     val artworkState = rememberPlayerArtworkState(song)
     val threshold = with(LocalDensity.current) { 140.dp.toPx() }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -47,7 +53,6 @@ internal fun NowPlaying(ui: DesktopState, track: Track) {
         onDragStopped = { velocity -> if (drag > threshold || velocity > 2000f) collapse() },
     )
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        val wide = maxWidth >= 840.dp && maxHeight >= 500.dp
         track.cover?.let {
             AsyncImage(it + (if ('?' in it) "&" else "?") + "param=128y128", null,
                 Modifier.matchParentSize().blur(76.dp), alpha = 0.16f, contentScale = ContentScale.Crop)
@@ -78,32 +83,77 @@ internal fun NowPlaying(ui: DesktopState, track: Track) {
             controls = { compact, showLyricsToggle ->
                 val duration = player.durationMs
                 val position = preview?.let { (it * duration).roundToLong() } ?: player.positionMs
-                PlayerControls(
-                    progress = (position.toFloat() / duration.coerceAtLeast(1L)).coerceIn(0f, 1f),
-                    positionMs = position, durationMs = duration, playing = player.playing,
-                    buffering = player.loading, seeking = preview != null, compact = compact,
-                    modeButton = { ModeMenu(player) },
-                    onSeekPreview = { immersion.reveal(); preview = it },
-                    onSeekCommit = {
-                        preview?.let { player.seek((it * duration).roundToLong()) }
-                        preview = null
-                        immersion.reveal()
-                    },
-                    onPrevious = { immersion.reveal(); player.previous() },
-                    onTogglePlay = { immersion.reveal(); player.toggle() },
-                    onNext = { immersion.reveal(); player.next() },
-                    onOpenQueue = { immersion.reveal(); ui.queueOpen = true },
-                    lyricsVisible = lyrics,
-                    onLyricsVisibleChange = if (showLyricsToggle) {
-                        { immersion.reveal(); lyrics = it }
-                    } else null,
-                )
+                // Preserve room for the popover below the capsule, even in a maximised window.
+                // Opening it must not resize the cover or displace the transport under the mouse.
+                Column(Modifier.fillMaxWidth().padding(bottom = 56.dp)) {
+                    PlayerControls(
+                        progress = (position.toFloat() / duration.coerceAtLeast(1L)).coerceIn(0f, 1f),
+                        positionMs = position, durationMs = duration, playing = player.playing,
+                        buffering = player.loading, seeking = preview != null, compact = compact,
+                        modeButton = { ModeMenu(player) },
+                        extraAction = {
+                            ActionIcon(player.volumeIcon, "调节音量") {
+                                immersion.reveal()
+                                ui.volumeOpen = !ui.volumeOpen
+                            }
+                        },
+                        supportingPopup = {
+                            if (ui.volumeOpen) VolumePopup(player) {
+                                ui.volumeOpen = false
+                                immersion.reveal()
+                            }
+                        },
+                        onSeekPreview = { immersion.reveal(); preview = it },
+                        onSeekCommit = {
+                            preview?.let { player.seek((it * duration).roundToLong()) }
+                            preview = null
+                            immersion.reveal()
+                        },
+                        onPrevious = { immersion.reveal(); player.previous() },
+                        onTogglePlay = { immersion.reveal(); player.toggle() },
+                        onNext = { immersion.reveal(); player.next() },
+                        onOpenQueue = { immersion.reveal(); ui.queueOpen = true },
+                        lyricsVisible = lyrics,
+                        onLyricsVisibleChange = if (showLyricsToggle) {
+                            { immersion.reveal(); lyrics = it }
+                        } else null,
+                    )
+                }
             },
         )
         Box(Modifier.align(Alignment.TopStart)) {
             ActionIcon(Icons.Outlined.KeyboardArrowDown, "收起播放器  Esc", onClick = collapse)
         }
-        if (wide) Row(Modifier.align(Alignment.TopEnd).padding(end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) { Volume(player, true) }
+    }
+}
+
+internal class BelowPlayerActions(private val gap: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset = IntOffset(
+        x = (anchorBounds.center.x - popupContentSize.width / 2)
+            .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+        y = anchorBounds.bottom + gap,
+    )
+}
+
+@Composable
+private fun VolumePopup(player: DesktopPlayer, dismiss: () -> Unit) {
+    val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+    val provider = remember(gap) { BelowPlayerActions(gap) }
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = dismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Surface(
+            shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            shadowElevation = 4.dp, modifier = Modifier.testTag("now-playing-volume"),
+        ) {
+            VolumeAdjustment(player)
+        }
     }
 }

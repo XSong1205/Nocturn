@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -31,6 +32,7 @@ import dev.nocturn.app.ui.screens.playlist.ArtistScreen
 import dev.nocturn.app.ui.screens.playlist.PlaylistScreen
 import dev.nocturn.app.ui.screens.search.SearchScreen
 import dev.nocturn.app.ui.screens.settings.SettingsScreen
+import dev.nocturn.app.ui.state.AppTab
 import dev.nocturn.app.ui.theme.NocturnTheme
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -61,6 +63,18 @@ class AdaptiveLargeScreenTest {
         File(dir, "$name.png").outputStream().use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
+    }
+
+    @Test
+    fun tabletRailShowsTheAppMarkAboveNavigation() {
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Light) {
+                ClientNavigationRail(selectedTab = AppTab.Home, onSelect = {})
+            }
+        }
+        compose.onNodeWithTag("client-navigation-rail").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Nocturn 标志").assertIsDisplayed()
+        saveScreenshot("tablet-rail")
     }
 
     @Test

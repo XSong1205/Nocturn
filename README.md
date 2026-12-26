@@ -14,7 +14,7 @@
 
 Nocturn 将 Android 客户端、Kotlin Multiplatform API 客户端和 Node.js 本地服务打包进同一个应用。启动后，应用进程内的 LocalAPI 在 `127.0.0.1` 提供服务，界面、播放、账号与数据访问由一套完整的本地架构协同完成。
 
-**Windows 桌面预览版**可在仓库根目录运行 `.\gradlew.bat :desktop:run`。支持个性化歌曲推荐、搜索、在线播放、本地音乐、播放队列和同步歌词。详见 [Windows 使用和打包说明](desktop/README.md)。以下功能介绍和截图以 Android 端为准。
+**Windows 桌面预览版**可在仓库根目录运行 `.\gradlew.bat :desktop:run`。支持扫码、验证码和密码登录，可加密记住登录、恢复队列和播放进度。桌面版与安卓端共用首页卡片、歌单、搜索和歌词组件，另有单行播放栏、文件拖放、右键菜单和键盘快捷键。详见 [Windows 使用和打包说明](desktop/README.md)。以下功能介绍和截图以 Android 端为准。
 
 > **Android 兼容性**：最低安装版本为 Android 7.0（API 24）。Android 7.0～9 使用基础 Compose 歌词视图，支持 YRC 逐字高亮和 LRC 逐行高亮。Android 10 起使用 Accompanist Lyrics UI。
 

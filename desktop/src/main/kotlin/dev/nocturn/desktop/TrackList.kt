@@ -5,26 +5,32 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.nocturn.app.ui.util.formatDuration
 import dev.nocturn.app.ui.components.SongListDensity as Density
+import dev.nocturn.app.ui.components.SongRow as SharedSongRow
+import dev.nocturn.app.ui.components.songListItems
+import dev.nocturn.app.ui.screens.playlist.PlaylistHero
+import dev.nocturn.app.ui.state.SearchTab
 import dev.nocturn.app.ui.theme.NocturnText
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun PageStatus(page: SongPage?, empty: String, retry: () -> Unit) {
+internal fun PageStatus(page: ContentPage<*>?, empty: String, retry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         when {
             page?.loading == true -> CircularProgressIndicator()
@@ -38,83 +44,187 @@ internal fun PageStatus(page: SongPage?, empty: String, retry: () -> Unit) {
 }
 
 @Composable
+internal fun PageFooter(page: ContentPage<*>?, more: Boolean, loadMore: () -> Unit) {
+    if (!more && page?.loading != true && page?.error == null) return
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        when {
+            page?.loading == true -> CircularProgressIndicator(Modifier.size(32.dp))
+            page?.error != null -> {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(page.error.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(page::retry) { Text("重试") }
+                }
+            }
+            more -> TextButton(loadMore) { Text("加载更多") }
+        }
+    }
+}
+
+@Composable
 internal fun TrackList(ui: DesktopState) {
-    val detail = ui.playlist
+    val detail = ui.detail
     val section = ui.selected
+    val searching = section == Destination.Search && detail == null
     val page = when {
-        detail != null -> ui.detail
-        section == Destination.Search -> ui.results
+        detail != null -> detail
+        searching -> ui.search.page
+        ui.cloud && section == Destination.Liked -> if (ui.account.favorites.loading ||
+            ui.account.favorites.error != null) ui.account.favorites else ui.account.liked
+        ui.cloud -> ui.account.recent
         else -> null
     }
     val list = ui.tracks
-    val scroll = if (detail != null) ui.detailScroll else ui.lists.getValue(section)
+    val scroll = ui.scroll
     val query = ui.filter.trim()
     val tracks = remember(list, query) {
         if (query.isBlank()) list else list.filter {
             it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true)
         }
     }
-    val more = if (detail != null) ui.playlistOffset else if (section == Destination.Search) ui.searchOffset else null
+    val more = when {
+        detail != null -> detail.value.remainingIds.isNotEmpty()
+        searching -> ui.search.page.value.nextOffset != null
+        ui.cloud && section == Destination.Liked -> ui.account.hasMoreLiked
+        else -> false
+    }
     fun loadMore() {
-        if (more == null) ui.refresh() else if (detail != null) ui.open(detail, more) else ui.search(ui.submitted, more)
+        when {
+            detail != null -> ui.loadDetail(more)
+            searching -> ui.search.load(more)
+            ui.cloud && section == Destination.Liked -> ui.account.loadLiked(more)
+            else -> ui.refresh()
+        }
+    }
+    if (detail == null && ui.account.profile != null && (section == Destination.Liked || section == Destination.Recent)) {
+        PrimaryTabRow(selectedTabIndex = if (ui.cloud) 0 else 1) {
+            Tab(selected = ui.cloud, onClick = { ui.showLocal(false) }, text = { Text("云端") })
+            Tab(selected = !ui.cloud, onClick = { ui.showLocal(true) }, text = { Text("本机") })
+        }
+    }
+    val info = detail?.info
+    if (section == Destination.Local || list.isNotEmpty() || searching || info != null) {
+        ListActions(ui, tracks, list.isNotEmpty(), searching)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = if (maxWidth >= Density.pairThreshold * LocalDensity.current.fontScale.coerceAtLeast(1f)) 2 else 1
-        val showDuration = maxWidth >= 400.dp && (columns == 1 || maxWidth >= 850.dp)
+        val wide = maxWidth >= 600.dp
+        val queue = section == Destination.Queue && detail == null
+        val duration = queue && maxWidth >= 440.dp && (columns == 1 || maxWidth >= 930.dp)
         LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 16.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (section == Destination.Local) Button({ ui.openFiles() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("打开音乐") }
-                    if (tracks.isNotEmpty()) FilledTonalButton(
-                        { ui.player.play(tracks.first(), tracks) }, modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.PlayArrow, null)
-                        Text("播放全部")
-                    }
-                    if (section == Destination.Search && detail == null) {
-                        Text("“" + ui.submitted + "” · " + tracks.size + " 首", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    } else if (list.isNotEmpty() && section != Destination.Local) {
-                        OutlinedTextField(ui.filter, { ui.filter = it }, singleLine = true,
-                            modifier = Modifier.weight(1f).widthIn(max = 320.dp).onFocusChanged { ui.editing = it.isFocused },
-                            placeholder = { Text("列表内搜索") }, shape = MaterialTheme.shapes.medium,
-                            trailingIcon = {
-                                if (ui.filter.isNotEmpty()) ActionIcon(Icons.Outlined.Close, "清除筛选") { ui.filter = "" }
-                            })
-                        DisposableEffect(Unit) { onDispose { ui.editing = false } }
-                    }
-                }
+            if (detail != null && info != null && query.isBlank()) item(key = "playlist-header") {
+                PlaylistHero(
+                    topInset = 0.dp, detail = info, wide = wide,
+                    expanded = detail.descriptionExpanded,
+                    onToggleDescription = { detail.descriptionExpanded = !detail.descriptionExpanded },
+                )
+            }
+            val albums = detail?.value?.albums.orEmpty()
+            if (albums.isNotEmpty()) item {
+                Section("专辑")
+                AlbumShelf(albums, ui)
+                Section("热门歌曲")
             }
             if (tracks.isEmpty()) item {
                 val empty = when {
                     query.isNotEmpty() -> "没有匹配的歌曲"
-                    section == Destination.Liked -> "点击歌曲旁的爱心，将它收藏到这里"
+                    detail != null -> "暂无歌曲"
+                    section == Destination.Liked -> "在歌曲的更多菜单中选择喜欢，即可收藏到这里"
                     section == Destination.Recent -> "播放过的歌曲会显示在这里"
-                    section == Destination.Local -> "可多选 MP3、WAV、M4A，同名 LRC 歌词会自动载入"
+                    section == Destination.Local -> "拖入或打开 MP3、WAV、M4A 文件，同名 LRC 歌词会自动载入"
                     section == Destination.Queue -> "播放队列为空"
                     else -> "没有找到歌曲"
                 }
-                PageStatus(page, empty, ::loadMore)
+                PageStatus(page, empty) { if (page?.error != null) page.retry() else loadMore() }
             }
-            items((tracks.size + columns - 1) / columns, key = { tracks[it * columns].key }) { row ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = Density.listHorizontalPadding),
-                    horizontalArrangement = Arrangement.spacedBy(Density.pairGutter)) {
-                    repeat(columns) { col ->
-                        val index = row * columns + col
-                        val track = tracks.getOrNull(index)
-                        if (track == null) Spacer(Modifier.weight(1f))
-                        else SongRow(ui, track, tracks, Modifier.weight(1f), index + 1, showDuration, section == Destination.Queue)
-                    }
-                }
+            songListItems(tracks, columns, Track::key) { track, index, modifier ->
+                SongRow(ui, track, tracks, modifier, index + 1, duration, queue)
             }
-            if (more != null && list.isNotEmpty()) item {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    if (page?.loading == true) CircularProgressIndicator()
-                    else TextButton(::loadMore) { Text(if (page?.error != null) "加载失败，点击重试" else "加载更多") }
-                }
+            if (tracks.isNotEmpty() || (more && page?.loading != true && page?.error == null)) {
+                item { PageFooter(page, more, ::loadMore) }
             }
         }
         VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    }
+}
+
+@Composable
+private fun ListActions(ui: DesktopState, tracks: List<Track>, hasItems: Boolean, searching: Boolean) {
+    val local = ui.selected == Destination.Local && ui.detail == null
+    val playlist = ui.detail?.info
+    val focus = remember { FocusRequester() }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = if (playlist != null) 12.dp else 6.dp)) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val compact = maxWidth < (if (playlist != null) 640.dp else 520.dp) * scale
+        val narrowSearch = hasItems && !searching && maxWidth < (if (playlist != null) 440.dp else 280.dp) * scale
+        val showSearch = narrowSearch && (ui.filterFocus > 0 || ui.editing || ui.filter.isNotEmpty())
+        Row(
+            Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!showSearch) {
+                if (playlist != null) ActionIcon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") { ui.back() }
+                if (local && compact && hasItems) {
+                    ActionIcon(Icons.Outlined.FolderOpen, "打开音乐  Ctrl+O") { ui.openFiles() }
+                } else if (local) Button({ ui.openFiles() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("打开音乐") }
+                if (hasItems) {
+                    val play = { if (tracks.isNotEmpty()) ui.playSelection(tracks.first(), tracks) }
+                    val label = when {
+                        searching && ui.search.page.value.nextOffset != null -> "播放已加载"
+                        ui.filter.isNotBlank() -> "播放筛选结果"
+                        else -> "播放全部"
+                    }
+                    if (compact) ActionIcon(Icons.Outlined.PlayArrow, label, tracks.isNotEmpty(), play)
+                    else FilledTonalButton(play, enabled = tracks.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(label)
+                    }
+                }
+                if (playlist != null && playlist.canSubscribe) {
+                    val label = if (playlist.subscribed) "取消收藏歌单" else "收藏歌单"
+                    val icon = if (playlist.subscribed) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+                    val enabled = !ui.account.isSubscribing(playlist.id) && ui.detail?.loading == false
+                    if (compact) ActionIcon(icon, label, enabled, ui::toggleSubscription)
+                    else OutlinedButton(ui::toggleSubscription, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(icon, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (playlist.subscribed) "已收藏" else "收藏")
+                    }
+                }
+                if (playlist != null && !compact) Spacer(Modifier.weight(0.4f))
+            }
+            if (searching) {
+                Text("“${ui.search.submitted}” · ${tracks.size} 首", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (narrowSearch && !showSearch) {
+                Spacer(Modifier.weight(1f))
+                ActionIcon(Icons.Outlined.Search, "列表内搜索  Ctrl+L") { ui.requestFilter() }
+            } else if (hasItems) {
+                val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+                if (showSearch) ActionIcon(Icons.AutoMirrored.Outlined.ArrowBack, "退出列表内搜索") {
+                    ui.filter = ""
+                    focusManager.clearFocus()
+                }
+                OutlinedTextField(
+                    ui.filter, { ui.filter = it }, singleLine = true,
+                    modifier = Modifier.weight(1f).widthIn(max = 360.dp).focusRequester(focus).editing(ui),
+                    label = { Text("列表内搜索", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    shape = MaterialTheme.shapes.medium,
+                    trailingIcon = {
+                        if (ui.filter.isNotEmpty()) ActionIcon(Icons.Outlined.Close, "清除筛选") { ui.filter = "" }
+                    },
+                )
+                LaunchedEffect(ui.filterFocus) {
+                    if (ui.filterFocus > 0) {
+                        focus.requestFocus()
+                        ui.consumeFilterFocus()
+                    }
+                }
+            } else Spacer(Modifier.weight(1f))
+            if (playlist != null && !showSearch) {
+                ActionIcon(Icons.Outlined.Refresh, "刷新歌单  F5",
+                    ui.detail?.loading == false && !ui.account.isSubscribing(playlist.id), ui::refresh)
+            }
+        }
     }
 }
 
@@ -125,53 +235,49 @@ internal fun SongRow(
     index: Int? = null, duration: Boolean = false, queue: Boolean = false,
 ) {
     val player = ui.player
-    val colors = MaterialTheme.colorScheme
     val current = player.current?.key == track.key
     val playing = current && player.playing
     var menuOpen by remember(track.key) { mutableStateOf(false) }
-    val liked = ui.liked(track)
     val compact = LocalDensity.current.fontScale > 1.4f
     fun play() {
-        if (current) player.toggle() else player.play(track, if (queue) player.queue else tracks)
-    }
-    Surface(onClick = ::play, modifier = modifier.semantics { selected = current }
-        .onPointerEvent(PointerEventType.Press) { event ->
-            if (event.buttons.isSecondaryPressed) menuOpen = true
-        },
-        shape = MaterialTheme.shapes.small,
-        color = if (current) colors.surfaceContainerHigh else Color.Transparent, contentColor = colors.onSurface) {
-        Row(Modifier.padding(Density.itemHorizontalPadding, Density.itemVerticalPadding),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (index != null && !compact) {
-                Box(Modifier.width(Density.indexWidth)) {
-                    if (playing) Icon(Icons.Outlined.Equalizer, "正在播放", tint = colors.primary)
-                    else Text(index.toString(), style = NocturnText.numeric, color = colors.onSurfaceVariant)
-                }
-                Spacer(Modifier.width(Density.indexGap))
-            }
-            Cover(track, Modifier.size(Density.coverSize))
-            Spacer(Modifier.width(Density.coverGap))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Density.textGap)) {
-                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (current) colors.primary else colors.onSurface)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (track.fee == 1) Text("VIP  ", color = colors.tertiary, style = NocturnText.eyebrow)
-                    Text(track.artist, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (duration && track.durationMs > 0 && !compact) Text(formatDuration(track.durationMs),
-                Modifier.padding(horizontal = Density.durationGap), style = NocturnText.numeric, color = colors.onSurfaceVariant)
-            if (queue) ActionIcon(Icons.Outlined.Close, "从队列移除") { player.remove(track) }
-            else if (index == null) ActionIcon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                (if (playing) "暂停 " else "播放 ") + track.title, onClick = ::play)
-            else ActionIcon(if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                if (liked) "取消喜欢" else "喜欢") { ui.like(track) }
-            SongMenu(ui, track, menuOpen, { menuOpen = it }) {
-                ActionIcon(Icons.Outlined.MoreHoriz, "更多操作") { menuOpen = true }
-            }
+        when {
+            current -> player.toggle()
+            queue -> player.play(track, player.queue)
+            else -> ui.playSelection(track, tracks)
         }
     }
+    val target = modifier.semantics { selected = current }
+            .onPointerEvent(PointerEventType.Press) { event ->
+                if (event.buttons.isSecondaryPressed) {
+                    event.changes.forEach { it.consume() }
+                    menuOpen = true
+                }
+            }
+    if (index == null) {
+        Box(target) {
+            dev.nocturn.app.ui.components.SongTile(
+                song = track.song, playing = playing, onClick = ::play, onMoreClick = { menuOpen = true },
+            )
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                SongMenu(ui, track, menuOpen, { menuOpen = it }) {}
+            }
+        }
+        return
+    }
+    SharedSongRow(
+        song = track.song, index = index.takeUnless { compact }, isPlaying = current, onClick = ::play,
+        modifier = target,
+        trailing = {
+            if (duration && track.durationMs > 0 && !compact) {
+                Text(formatDuration(track.durationMs), Modifier.padding(horizontal = Density.durationGap),
+                    style = NocturnText.numeric, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (queue) ActionIcon(Icons.Outlined.Close, "从队列移除") { player.remove(track) }
+            SongMenu(ui, track, menuOpen, { menuOpen = it }) {
+                ActionIcon(Icons.Outlined.MoreHoriz, "更多 · " + track.title) { menuOpen = true }
+            }
+        },
+    )
 }
 
 @Composable
@@ -183,9 +289,18 @@ internal fun SongMenu(
     Box {
         anchor()
         DropdownMenu(open, { onOpenChange(false) }) {
-            DropdownMenuItem({ Text(if (ui.liked(track)) "取消喜欢" else "加入我喜欢的音乐") }, {
+            val cloud = ui.account.profile != null && track.id != null
+            if (cloud) {
+                DropdownMenuItem(
+                    text = { Text(if (ui.liked(track)) "取消云端喜欢" else "加入云端喜欢") },
+                    leadingIcon = { Icon(if (ui.liked(track)) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, null) },
+                    onClick = { onOpenChange(false); ui.like(track) },
+                )
+                DropdownMenuItem({ Text("添加到歌单") }, { onOpenChange(false); ui.addTrack = track })
+            }
+            DropdownMenuItem({ Text(if (ui.likedLocally(track)) "从本机喜欢移除" else "加入本机喜欢") }, {
                 onOpenChange(false)
-                ui.like(track)
+                ui.toggleLocal(track)
             })
             if (ui.player.current?.key == track.key) {
                 DropdownMenuItem(
@@ -197,10 +312,30 @@ internal fun SongMenu(
                 DropdownMenuItem({ Text("下一首播放") }, { onOpenChange(false); ui.player.enqueue(track, true) })
                 DropdownMenuItem({ Text("加入播放队列") }, { onOpenChange(false); ui.player.enqueue(track) })
             }
-            if (track.id != null) DropdownMenuItem({ Text("搜索歌手") }, {
-                onOpenChange(false)
-                ui.search(track.artist.substringBefore(" / "))
-            })
+            if (track.id != null) {
+                val artist = track.song.artists.firstOrNull()
+                if (artist != null) DropdownMenuItem({ Text("查看歌手 · " + artist.name.substringBefore(" / ")) }, {
+                    onOpenChange(false)
+                    val name = artist.name.substringBefore(" / ")
+                    if (artist.id > 0) ui.open(Playlist(artist.id, name, null, "热门歌曲", CollectionType.Artist))
+                    else ui.search(name, SearchTab.Artists)
+                })
+                track.song.album?.let { album ->
+                    DropdownMenuItem({ Text("查看专辑") }, {
+                        onOpenChange(false)
+                        if (album.id > 0) ui.open(Playlist(album.id, album.name, track.cover, track.artist, CollectionType.Album))
+                        else ui.search(album.name, SearchTab.Albums)
+                    })
+                }
+            }
+            if (ui.selected == Destination.Local && !ui.queueOpen && !ui.fullPlayer && track.file != null) {
+                DropdownMenuItem({ Text("从本机列表移除") }, {
+                    onOpenChange(false)
+                    val data = ui.library.data
+                    ui.library.save(data.copy(local = data.local.filterNot { it.key == track.key }))
+                    ui.notify("已从列表移除，原文件已保留")
+                })
+            }
             DropdownMenuItem({ Text("歌曲信息") }, { onOpenChange(false); info = true })
         }
     }
@@ -240,6 +375,7 @@ internal fun QueueOverlay(ui: DesktopState) {
                         Text("播放队列", Modifier.weight(1f), style = MaterialTheme.typography.titleLargeEmphasized)
                         ActionIcon(Icons.Outlined.Close, "关闭队列") { ui.queueOpen = false }
                     }
+                    if (ui.player.loadingQueue) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (current >= 0) {
                         TextButton(
                             onClick = { scope.launch { scroll.animateScrollToItem(current) } },

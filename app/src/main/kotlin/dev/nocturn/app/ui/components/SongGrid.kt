@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,7 +77,7 @@ fun SongGridPager(
             verticalAlignment = Alignment.Top,
         ) { page ->
             Column(
-                modifier = Modifier.height(TileHeight * rows + TileGap * (rows - 1)),
+                modifier = Modifier.heightIn(min = TileHeight * rows + TileGap * (rows - 1)),
                 verticalArrangement = Arrangement.spacedBy(TileGap),
             ) {
                 pages[page].forEach { song ->
@@ -106,7 +107,7 @@ fun SongTile(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(TileHeight)
+            .heightIn(min = TileHeight)
             .clip(MaterialTheme.shapes.medium)
             .clickable {
                 haptics.tap()

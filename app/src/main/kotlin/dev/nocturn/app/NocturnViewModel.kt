@@ -29,7 +29,6 @@ import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.PlaylistDetail
 import dev.nocturn.app.data.model.PlaylistSongsPage
 import dev.nocturn.app.data.model.PlaylistSummary
-import dev.nocturn.app.data.model.QrLoginState
 import dev.nocturn.app.data.model.SearchAlbumsPage
 import dev.nocturn.app.data.model.SearchArtistsPage
 import dev.nocturn.app.data.model.SearchPlaylistsPage
@@ -54,7 +53,7 @@ import dev.nocturn.app.ui.state.HomeUiState
 import dev.nocturn.app.ui.state.LibraryUiState
 import dev.nocturn.app.ui.state.LikedSongsUiState
 import dev.nocturn.app.ui.state.LoginMode
-import dev.nocturn.app.ui.state.LoginUiState
+import dev.nocturn.app.ui.state.LoginController
 import dev.nocturn.app.ui.state.MiniPlayerUiState
 import dev.nocturn.app.ui.state.NavState
 import dev.nocturn.app.ui.state.PlaybackMode
@@ -251,10 +250,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var preparingPlaylistId: Long? = null
     private var lyricsRequest: Job? = null
     private var currentLyricsSongId: Long? = null
-    private var loginPoll: Job? = null
-    private var phoneLogin: Job? = null
-    private var codeCooldown: Job? = null
-    private var codeAvailableAt = 0L
     private var libraryRequest: Job? = null
     private var homeRequest: Job? = null
     private var homeSessionReady = false
@@ -942,8 +937,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         playlistStates.put(playlistId, PlaylistUiState(playlistId = playlistId, loading = true))
         viewModelScope.launch {
             try {
-                val detail: PlaylistDetail = repository.playlistDetail(playlistId)
                 val page: PlaylistSongsPage = repository.playlistSongs(playlistId, 0, 50)
+                val detail: PlaylistDetail = page.detail ?: repository.playlistDetail(playlistId)
                 playlistStates.update(playlistId) {
                     it.copy(
                         loading = false,
@@ -1158,198 +1153,28 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         return job
     }
 
-    fun startLogin() {
-        mutableLibrary.update {
-            it.copy(
-                login = it.login.copy(
-                    visible = true,
-                    loading = false,
-                    challenge = null,
-                    state = QrLoginState.WaitingForScan,
-                    error = null,
-                ),
-            )
-        }
-        if (mutableLibrary.value.login.mode == LoginMode.Qr) startQrChallenge()
-    }
-
-    fun selectLoginMode(mode: LoginMode) {
-        val login = mutableLibrary.value.login
-        if (login.mode != LoginMode.Qr && (login.loading || login.sendingCode)) return
-        loginPoll?.cancel()
-        mutableLibrary.update {
-            it.copy(login = it.login.copy(
-                mode = mode,
-                challenge = null,
-                state = QrLoginState.WaitingForScan,
-                authorizedProfile = null,
-                error = null,
-            ))
-        }
-        if (mode == LoginMode.Qr) startQrChallenge()
-    }
-
-    fun sendLoginCode(phone: String, countryCode: String) {
-        val state = mutableLibrary.value.login
-        if (!state.visible || state.mode != LoginMode.Code || state.sendingCode ||
-            state.cooldownSeconds > 0 || phoneLogin?.isActive == true) return
-        if (!validLoginPhone(phone, countryCode)) {
-            setLoginError("请输入正确的手机号和区号。")
-            return
-        }
-        mutableLibrary.update { it.copy(login = it.login.copy(sendingCode = true, error = null)) }
-        phoneLogin = viewModelScope.launch {
-            try {
-                repository.sendLoginCode(phone, countryCode)
-                codeAvailableAt = SystemClock.elapsedRealtime() + 60_000L
-                codeCooldown?.cancel()
-                codeCooldown = viewModelScope.launch {
-                    while (true) {
-                        val remaining = ((codeAvailableAt - SystemClock.elapsedRealtime() + 999L) / 1_000L)
-                            .toInt().coerceAtLeast(0)
-                        mutableLibrary.update { it.copy(login = it.login.copy(cooldownSeconds = remaining)) }
-                        if (remaining == 0) break
-                        delay(1_000)
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                setLoginError(error.userMessage())
-            } finally {
-                mutableLibrary.update { it.copy(login = it.login.copy(sendingCode = false)) }
-            }
+    private val login by lazy {
+        LoginController(
+            scope = viewModelScope,
+            repository = repository,
+            publish = { state -> mutableLibrary.update { it.copy(login = state) } },
+            nowMillis = SystemClock::elapsedRealtime,
+        ) { profile ->
+            libraryRequest?.cancel()
+            mutableLibrary.update { it.copy(loggedIn = true, profile = profile) }
+            refreshLibrary()
+            syncHomeAccount()
+            loadSearchLanding()
         }
     }
 
-    fun submitPhoneLogin(phone: String, countryCode: String, credential: String) {
-        val state = mutableLibrary.value.login
-        if (!state.visible || state.mode == LoginMode.Qr || state.loading ||
-            state.sendingCode || phoneLogin?.isActive == true) return
-        if (!validLoginPhone(phone, countryCode)) {
-            setLoginError("请输入正确的手机号和区号。")
-            return
-        }
-        if (state.mode == LoginMode.Code && !Regex("^[0-9]{4,8}$").matches(credential)) {
-            setLoginError("请输入 4 至 8 位验证码。")
-            return
-        }
-        if (state.mode == LoginMode.Password && credential.length !in 1..128) {
-            setLoginError("请输入密码。")
-            return
-        }
-        mutableLibrary.update { it.copy(login = it.login.copy(loading = true, error = null)) }
-        phoneLogin = viewModelScope.launch {
-            try {
-                val profile = if (state.mode == LoginMode.Code) {
-                    repository.loginWithCode(phone, credential, countryCode)
-                } else {
-                    repository.loginWithPassword(phone, credential, countryCode)
-                }
-                libraryRequest?.cancel()
-                mutableLibrary.update {
-                    it.copy(loggedIn = true, profile = profile, login = LoginUiState())
-                }
-                refreshLibrary()
-                syncHomeAccount()
-                loadSearchLanding()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                setLoginError(error.userMessage())
-            } finally {
-                mutableLibrary.update { it.copy(login = it.login.copy(loading = false)) }
-            }
-        }
-    }
-
-    private fun validLoginPhone(phone: String, countryCode: String): Boolean =
-        Regex("^[0-9]{5,15}$").matches(phone) && Regex("^[1-9][0-9]{0,3}$").matches(countryCode)
-
-    private fun setLoginError(message: String) {
-        mutableLibrary.update { it.copy(login = it.login.copy(error = message)) }
-    }
-
-    fun refreshLoginQr() {
-        mutableLibrary.update {
-            it.copy(login = it.login.copy(loading = true, challenge = null, error = null))
-        }
-        startQrChallenge()
-    }
-
-    fun closeLogin() {
-        val login = mutableLibrary.value.login
-        if (login.mode != LoginMode.Qr && (login.loading || login.sendingCode)) return
-        loginPoll?.cancel()
-        mutableLibrary.update { it.copy(login = LoginUiState(cooldownSeconds = it.login.cooldownSeconds)) }
-    }
-
-    private fun startQrChallenge() {
-        loginPoll?.cancel()
-        loginPoll = viewModelScope.launch {
-            try {
-                val challenge = repository.createQrChallenge()
-                mutableLibrary.update {
-                    it.copy(
-                        login = it.login.copy(
-                            loading = false,
-                            challenge = challenge,
-                            state = QrLoginState.WaitingForScan,
-                        ),
-                    )
-                }
-                pollLogin(challenge.key)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                mutableLibrary.update {
-                    it.copy(
-                        login = it.login.copy(
-                            loading = false,
-                            error = error.userMessage(),
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    private suspend fun pollLogin(key: String) {
-        while (true) {
-            delay(2_000)
-            val result = try {
-                repository.pollQrLogin(key)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                    mutableLibrary.update {
-                        it.copy(login = it.login.copy(error = error.userMessage()))
-                    }
-                    return
-            }
-            mutableLibrary.update { it.copy(login = it.login.copy(state = result.state)) }
-            when (result.state) {
-                QrLoginState.Authorized -> {
-                    libraryRequest?.cancel()
-                    mutableLibrary.update {
-                        it.copy(
-                            loggedIn = true,
-                            profile = result.profile,
-                            login = it.login.copy(authorizedProfile = result.profile, loading = false),
-                        )
-                    }
-                    delay(700)
-                    mutableLibrary.update { it.copy(login = LoginUiState()) }
-                    refreshLibrary()
-                    syncHomeAccount()
-                    loadSearchLanding()
-                    return
-                }
-                QrLoginState.Expired, QrLoginState.Rejected -> return
-                else -> Unit
-            }
-        }
-    }
+    fun startLogin() = login.open()
+    fun selectLoginMode(mode: LoginMode) = login.select(mode)
+    fun sendLoginCode(phone: String, countryCode: String) = login.sendCode(phone, countryCode)
+    fun submitPhoneLogin(phone: String, countryCode: String, credential: String) =
+        login.submit(phone, countryCode, credential)
+    fun refreshLoginQr() = login.refreshQr()
+    fun closeLogin() = login.close()
 
     fun logout() {
         viewModelScope.launch {
@@ -3233,12 +3058,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private fun Throwable.userMessage(): String = when (this) {
         is MusicRepositoryException -> message ?: "音乐服务暂时不可用，请稍后再试。"
         else -> "网络连接失败，请检查后重试。"
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        // The container is process-scoped: closing the repository or releasing the media session
-        // here would break recreated activities, so ownership stays with NocturnApplication.
     }
 }
 

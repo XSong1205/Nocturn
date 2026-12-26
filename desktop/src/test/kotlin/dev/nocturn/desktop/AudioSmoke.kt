@@ -69,6 +69,12 @@ fun main() {
             "Playback reached target without seeking"
         }
         await("completion") { it == "end" }
+        SwingUtilities.invokeAndWait {
+            audio.play(wav.toUri(), 0f, ::record, { record("end") }, { record("error") }, startPositionMs = 2_000)
+        }
+        val resumed = await("resume saved position") { it is AudioProgress && it.playing } as AudioProgress
+        check(resumed.positionMs in 1800..2600) { "Resume started at ${resumed.positionMs} ms" }
+        await("resumed completion") { it == "end" }
         // JavaFX 21 probes the local file length with a separate URLConnection. Its temporary
         // stream can outlive MediaPlayer.dispose() on Windows until the JDK Cleaner runs.
         if (!wav.toFile().delete()) {

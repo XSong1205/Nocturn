@@ -103,6 +103,8 @@ function Copy-NodeLicense([string]$Destination) {
 }
 
 $root = Split-Path $PSScriptRoot
+$version = (Get-Content -LiteralPath "$root\app\version.properties" -Raw | ConvertFrom-StringData).versionName
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid app version.' }
 $build = Join-Path $PSScriptRoot 'build'
 $lib = Join-Path $build 'install\desktop\lib'
 $assets = Join-Path $root 'local-api-android\build\generated\nodeAssets\nocturn-local-api'
@@ -152,7 +154,7 @@ $arguments = @(
     '--input', $lib, '--main-jar', 'desktop.jar', '--main-class', 'dev.nocturn.desktop.WindowsLauncherKt'
     # Keep javaw for the window process. jpackage normally strips all native commands.
     '--jlink-options', '--strip-debug --no-man-pages --no-header-files'
-    '--app-version', '0.2.0', '--icon', "$build\Nocturn.ico", '--java-options', '-Dfile.encoding=UTF-8'
+    '--app-version', $version, '--icon', "$build\Nocturn.ico", '--java-options', '-Dfile.encoding=UTF-8'
 )
 & "$jdk\bin\jpackage.exe" @arguments
 if ($LASTEXITCODE -ne 0) { throw 'jpackage failed.' }
