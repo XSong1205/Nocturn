@@ -1,5 +1,6 @@
 package dev.nocturn.app.ui.screens.player
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -21,12 +23,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.nocturn.app.R
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.app.data.model.displayName
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.PlayerUiState
@@ -66,6 +73,9 @@ internal fun PlaybackChoices(
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回更多")
             }
             Text(setting.title, style = MaterialTheme.typography.titleLarge)
+            if (setting == PlaybackSetting.Quality) {
+                QualityMembership(state.membership, state.isLoggedIn, Modifier.padding(start = 10.dp))
+            }
         }
         if (setting == PlaybackSetting.Quality) {
             Text(
@@ -149,5 +159,29 @@ internal fun PlaybackChoices(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QualityMembership(membership: MusicMembership, loggedIn: Boolean, modifier: Modifier = Modifier) {
+    when (membership) {
+        MusicMembership.Free -> Text(
+            text = if (loggedIn) "非会员" else "游客",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier,
+        )
+        MusicMembership.Vip -> Image(
+            bitmap = ImageBitmap.imageResource(R.drawable.netease_vip),
+            filterQuality = FilterQuality.Medium,
+            contentDescription = "当前身份：黑胶 VIP",
+            modifier = modifier.size(width = 40.dp, height = 22.dp),
+        )
+        MusicMembership.Svip -> Image(
+            bitmap = ImageBitmap.imageResource(R.drawable.netease_svip),
+            filterQuality = FilterQuality.Medium,
+            contentDescription = "当前身份：黑胶 SVIP",
+            modifier = modifier.size(width = 40.dp, height = 25.dp),
+        )
     }
 }

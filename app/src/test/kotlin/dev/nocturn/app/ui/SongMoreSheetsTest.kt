@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -318,6 +319,7 @@ class SongMoreSheetsTest {
         qualityOverride: AudioQuality? = null,
     ) = PlayerUiState(
         membership = MusicMembership.Svip,
+        isLoggedIn = true,
         visible = true,
         song = song,
         playing = true,
@@ -373,6 +375,7 @@ class SongMoreSheetsTest {
         compose.onNodeWithTag("player-more-sheet").assertIsDisplayed()
         screenshot("player-more")
         compose.onNodeWithTag("player-more-quality").performClick()
+        compose.onNodeWithContentDescription("当前身份：黑胶 VIP").assertIsDisplayed()
         screenshot("player-quality")
         compose.onNodeWithTag("player-more-quality-follow").assertIsSelected()
         compose.onNodeWithTag("player-more-quality-Dolby").assertDoesNotExist()
@@ -402,6 +405,7 @@ class SongMoreSheetsTest {
     fun freeAccountOnlyShowsStandardAndExhighBesidesAutomatic() {
         setScreen { MoreSheet(state = playerState().copy(membership = MusicMembership.Free)) }
         compose.onNodeWithTag("player-more-quality").performClick()
+        compose.onNodeWithText("非会员").assertIsDisplayed()
         screenshot("player-quality-free")
         compose.onNodeWithTag("player-more-quality-follow").assertIsSelected()
         selectableQualities.forEach { quality ->
@@ -413,6 +417,30 @@ class SongMoreSheetsTest {
             }
         }
         compose.onNodeWithText("较高").assertDoesNotExist()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun qualityTitleAndOptionsTrackAccountChangesWhileOpen() {
+        val state = mutableStateOf(playerState())
+        setScreen { MoreSheet(state = state.value) }
+        compose.onNodeWithContentDescription("当前身份：黑胶 SVIP").assertDoesNotExist()
+        compose.onNodeWithTag("player-more-quality").performClick()
+        compose.onNodeWithContentDescription("当前身份：黑胶 SVIP").assertIsDisplayed()
+        compose.onNodeWithTag("player-more-quality-Jymaster").assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.copy(membership = MusicMembership.Vip) }
+        compose.onNodeWithContentDescription("当前身份：黑胶 VIP").assertIsDisplayed()
+        compose.onNodeWithTag("player-more-quality-Jymaster").assertDoesNotExist()
+        compose.runOnIdle {
+            state.value = state.value.copy(membership = MusicMembership.Free, isLoggedIn = false)
+        }
+        compose.onNodeWithText("游客").assertIsDisplayed()
+        screenshot("player-quality-guest")
+        compose.onNodeWithContentDescription("当前身份：黑胶 VIP").assertDoesNotExist()
+        compose.onNodeWithTag("player-more-quality-Lossless").assertDoesNotExist()
+        compose.onNodeWithTag("player-more-back").performClick()
+        compose.onNodeWithTag("player-more-speed").performClick()
+        compose.onNodeWithText("游客").assertDoesNotExist()
     }
 
     @Test

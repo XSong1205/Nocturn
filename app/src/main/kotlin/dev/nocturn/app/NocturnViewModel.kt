@@ -180,6 +180,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             repeatMode = currentPlaybackMode.toEngineRepeatMode(),
             playbackMode = currentPlaybackMode,
             playbackSpeed = settings.playbackSpeed,
+            isLoggedIn = repository.session.value != null,
             membership = container.qualityProfile.membership,
             qualityOverride = container.qualityProfile.override,
         ),
@@ -1413,7 +1414,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private fun applyMembership(membership: MusicMembership, accountChanged: Boolean = false) {
         val quality = container.qualityProfile
         quality.updateMembership(membership, accountChanged)
-        mutablePlayer.update { it.copy(membership = membership, qualityOverride = quality.override) }
+        mutablePlayer.update {
+            it.copy(
+                isLoggedIn = repository.session.value != null,
+                membership = membership,
+                qualityOverride = quality.override,
+            )
+        }
         mutableSettings.update {
             it.copy(
                 membership = membership,

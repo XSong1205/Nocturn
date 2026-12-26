@@ -248,6 +248,7 @@ class SettingsViewModelTest {
             account.value = AccountProfile(7, "User", null)
             runCurrent()
             assertEquals(1, checks)
+            assertTrue(model.player.value.isLoggedIn)
             assertEquals(MusicMembership.Svip, model.player.value.membership)
             model.setPlaybackQuality(AudioQuality.Jymaster)
             assertEquals(AudioQuality.Jymaster, model.player.value.qualityOverride)
@@ -271,6 +272,7 @@ class SettingsViewModelTest {
             advanceTimeBy(15 * 60 * 1000L)
             runCurrent()
             assertEquals(3, checks)
+            assertFalse(model.player.value.isLoggedIn)
             assertEquals(MusicMembership.Free, model.player.value.membership)
             assertEquals(listOf(AudioQuality.Exhigh, AudioQuality.Standard), model.settingsUi.value.wifiOrder)
         } finally {
