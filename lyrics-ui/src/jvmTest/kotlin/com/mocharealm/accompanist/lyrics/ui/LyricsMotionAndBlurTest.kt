@@ -7,6 +7,7 @@ import com.mocharealm.accompanist.lyrics.ui.internal.effects.SmoothSweepInterpol
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.highlightGlowEnvelope
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.revealAlpha
 import com.mocharealm.accompanist.lyrics.ui.internal.layout.LyricsScrollChainState
+import com.mocharealm.accompanist.lyrics.ui.internal.rendering.compensatedUnlitAlpha
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -141,6 +142,31 @@ class LyricsMotionAndBlurTest {
             assertTrue(x <= prevX + 1e-3f, "RTL sweep moved rightwards at $t: $prevX -> $x")
             prevX = x
         }
+    }
+
+    @Test
+    fun upcomingRowDoesNotBlinkDarkerWhenItGainsFocus() {
+        // Before focus the row is drawn at inactiveAlpha with full-strength word alpha; the helper
+        // leaves the unlit target untouched when focus dimming is disabled.
+        val inactiveAlpha = config.inactiveAlpha
+        val unlitAlpha = config.unlitAlpha
+        assertEquals(unlitAlpha, compensatedUnlitAlpha(inactiveAlpha, unlitAlpha, dimUnlit = false), 1e-5f)
+
+        // At focus the layer starts at inactiveAlpha and animates to 1. The word alpha is
+        // compensated per frame, so effective opacity never dips below the inactive row.
+        var previous = inactiveAlpha
+        for (step in 0..40) {
+            val layer = inactiveAlpha + (1f - inactiveAlpha) * step / 40f
+            val effective = layer * compensatedUnlitAlpha(layer, unlitAlpha, dimUnlit = true)
+            assertTrue(effective >= previous - 1e-4f, "dark frame at layer=$layer: $previous -> $effective")
+            assertTrue(effective >= inactiveAlpha - 1e-4f, "row dipped below inactiveAlpha: $effective")
+            assertTrue(effective <= maxOf(inactiveAlpha, unlitAlpha) + 1e-4f, "row overshot: $effective")
+            previous = effective
+        }
+        // Once the layer has settled, focused-but-unsung words land on the configured unlitAlpha.
+        assertEquals(unlitAlpha, compensatedUnlitAlpha(1f, unlitAlpha, dimUnlit = true), 1e-5f)
+        // A fully transparent layer is guarded against division by zero.
+        assertEquals(1f, compensatedUnlitAlpha(0f, unlitAlpha, dimUnlit = true))
     }
 
     @Test

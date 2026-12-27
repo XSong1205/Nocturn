@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
@@ -15,6 +17,13 @@ import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.TransformOrigin
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsBlurCache
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.lyricsVisualLayer
+
+/**
+ * Animated opacity of the row layer that owns the current composition. Per-word alpha is drawn
+ * inside this layer, so it has to be divided by this value to keep the effective opacity continuous
+ * while the layer fades between focused and inactive states.
+ */
+internal val LocalLyricsRowAlpha = staticCompositionLocalOf<() -> Float> { { 1f } }
 
 /**
  * One lyric row. Interface defaults (`activeAlpha`, `inactiveAlpha`, `modifier`, etc.) stay
@@ -76,19 +85,21 @@ fun LyricsLineItem(
                 renderEffect = LyricsBlurCache.effect(radius)
             },
     ) {
-        // Clip the ripple, never the lyrics that can draw beyond their animated layout height.
-        if (isInteractive)
-            Box(
-                Modifier.matchParentSize()
-                    .clip(MaterialTheme.shapes.small)
-                    .then(
-                        interaction?.invoke(onLineClicked)
-                            ?: Modifier.combinedClickable(
-                                onClick = onLineClicked,
-                                onLongClick = onLinePressed,
-                            ),
-                    ),
-            )
-        content()
+        CompositionLocalProvider(LocalLyricsRowAlpha provides { alphaState }) {
+            // Clip the ripple, never the lyrics that can draw beyond their animated layout height.
+            if (isInteractive)
+                Box(
+                    Modifier.matchParentSize()
+                        .clip(MaterialTheme.shapes.small)
+                        .then(
+                            interaction?.invoke(onLineClicked)
+                                ?: Modifier.combinedClickable(
+                                    onClick = onLineClicked,
+                                    onLongClick = onLinePressed,
+                                ),
+                        ),
+                )
+            content()
+        }
     }
 }

@@ -48,13 +48,20 @@ internal fun DrawScope.drawPreparedRow(
     blend: UnitBlend? = null,
     dimUnlit: Boolean = true,
     unlitAlpha: Float = FocusedRowUnlitAlpha,
+    layerAlpha: () -> Float = { 1f },
 ) {
     traceLyrics(if (drawOriginal) "Lyrics.drawRow" else "Lyrics.drawPhonetics") {
         val canvas = drawContext.canvas
         // Non-focused rows are dimmed once by their row layer (inactiveAlpha); multiplying unlit
         // syllables by a second alpha made upcoming karaoke rows render near-invisible (~0.08 alpha).
         val unlit = inactiveWord(row, time) && dimUnlit
-        val alpha = if (unlit) unlitAlpha else 1f
+        // The enclosing [LyricsLineItem] fades its layer from inactiveAlpha to 1 while the row
+        // becomes focused. Word alpha lives inside that layer; applying unlitAlpha uncompensated
+        // made an upcoming row drop to inactiveAlpha × unlitAlpha for a frame (a visible blink)
+        // before the layer animation caught up. Divide it out so effective opacity is continuous.
+        val effectiveUnlitAlpha =
+            compensatedUnlitAlpha(layerAlpha(), unlitAlpha, dimUnlit)
+        val alpha = if (unlit) effectiveUnlitAlpha else 1f
         val drawColor = if (unlit) color.copy(alpha = color.alpha * alpha) else color
         val phoneticColor =
             if (unlit) paints.phoneticColor.copy(alpha = paints.phoneticColor.alpha * alpha)
@@ -217,7 +224,7 @@ internal fun DrawScope.drawPreparedRow(
                 // A canvas translation reuses the fixed-width shader on both Android and Skia.
                 translate(left = center) {
                     drawRect(
-                        state.mask(unlitAlpha),
+                        state.mask(effectiveUnlitAlpha),
                         Offset(row.bounds.left - center, row.bounds.top),
                         row.bounds.size,
                         blendMode = BlendMode.DstIn,
@@ -231,3 +238,17 @@ internal fun DrawScope.drawPreparedRow(
 }
 
 private fun inactiveWord(row: PreparedRow, time: Int): Boolean = row.animated && time < row.start
+
+/**
+ * Per-word opacity for unsung syllables, compensating for the row layer's animated opacity.
+ * Without focus dimming the caller keeps [unlitAlpha] unchanged. With dimming, the effective
+ * opacity becomes `min(layerAlpha, unlitAlpha)`, so a row entering focus fades smoothly from
+ * inactiveAlpha instead of flashing darker for one frame.
+ */
+internal fun compensatedUnlitAlpha(layerAlpha: Float, unlitAlpha: Float, dimUnlit: Boolean): Float {
+    if (!dimUnlit) return unlitAlpha
+    val layer = layerAlpha.takeIf { it.isFinite() }?.coerceIn(MinLayerAlpha, 1f) ?: 1f
+    return (unlitAlpha.coerceIn(0f, 1f) / layer).coerceIn(0f, 1f)
+}
+
+private const val MinLayerAlpha = 0.001f

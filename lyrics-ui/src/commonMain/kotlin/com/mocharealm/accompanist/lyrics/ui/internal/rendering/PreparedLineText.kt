@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LocalLyricsRowAlpha
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LocalLyricsMotionConfig
 import com.mocharealm.accompanist.lyrics.ui.internal.diagnostics.traceLyrics
 import com.mocharealm.accompanist.lyrics.ui.internal.diagnostics.lyricsTraceEnabled
@@ -41,6 +42,8 @@ private class BandRenderEnv(
     val binding: LineVariantBinding?,
     val dimUnlit: Boolean,
     val unlitAlpha: Float,
+    /** Current opacity of the enclosing row layer; per-word alpha is drawn inside that layer. */
+    val rowAlpha: () -> Float,
     /** 1 exposes the aligned geometry, 0 the compact one. */
     val alignedness: () -> Float,
 )
@@ -61,6 +64,7 @@ internal fun PreparedLineText(
     val currentTime by rememberUpdatedState(currentTimeProvider)
     val density = LocalDensity.current
     val motion = LocalLyricsMotionConfig.current
+    val rowAlpha = LocalLyricsRowAlpha.current
     val activeColor = resources.color
     val paints = remember(activeColor) { RowPaints(activeColor) }
     val transition = rememberLineVariantTransition(prepared, showPhonetic)
@@ -99,6 +103,7 @@ internal fun PreparedLineText(
             binding = prepared.binding,
             dimUnlit = isFocused,
             unlitAlpha = motion.unlitAlpha,
+            rowAlpha = rowAlpha,
             alignedness = alignedness,
         )
     val accompanimentAlpha =
@@ -350,6 +355,7 @@ private fun BandText(
                                 blend = env.blend(blending, reveal, aligned = true),
                                 dimUnlit = env.dimUnlit,
                                 unlitAlpha = env.unlitAlpha,
+                                layerAlpha = env.rowAlpha,
                             )
                         }
                     }
@@ -368,6 +374,7 @@ private fun BandText(
                                 blend = env.blend(blending, reveal, aligned = false),
                                 dimUnlit = env.dimUnlit,
                                 unlitAlpha = env.unlitAlpha,
+                                layerAlpha = env.rowAlpha,
                             )
                         }
                     }
@@ -415,6 +422,7 @@ private fun BandCaption(
                                 drawOriginal = false,
                                 dimUnlit = env.dimUnlit,
                                 unlitAlpha = env.unlitAlpha,
+                                layerAlpha = env.rowAlpha,
                             )
                         }
                     }

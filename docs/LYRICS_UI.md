@@ -45,7 +45,7 @@ Accompanist Lyrics UI 2.0.0-rc.3 使用已有的文字准备与栅格缓存。No
 |---|---|---|
 | 行缩放 | `focusedScale = 1f`、`unfocusedScale = 0.98f`；`focusScaleDurationMillis = 480`、`unfocusScaleDurationMillis = 380`；`scaleEasing = CubicBezier(0.2, 0, 0, 1)` | 行高亮缩放幅度与时序。放大时 480 ms 缓入，退焦 380 ms 收拢；设为 0 时长可单独关闭缩放。不再使用上游 600 ms LinearOutSlowIn / 300 ms EaseInOut 的不对称手感。 |
 | 行透明度 | `activeAlpha = 1f`、`inactiveAlpha = 0.42f`；`alphaInDurationMillis = 360`、`alphaOutDurationMillis = 340`；`alphaEasing = LinearOutSlowInEasing` | 替代上游 `animateFloatAsState` 默认 `spring(stiffness=1500)`（约 170 ms 就到位，比 300–600 ms 的缩放先完成造成“闪一下”的跳变）。α 与缩放同步过渡且无过冲。 |
-| 行内未唱词透明度 | `unlitAlpha = 0.45f` | 聚焦行内尚未扫到的字词的 alpha；非聚焦行**不再**叠加该系数（修复了上游非聚焦未来行 `0.4 × 0.2 = 0.08` 几乎不可见、过去行反而 0.4 更亮的倒挂）。有效层级：非聚焦 0.42、聚焦未唱 0.45、已唱 1.0。 |
+| 行内未唱词透明度 | `unlitAlpha = 0.45f` | 聚焦行内尚未扫到的字词的 alpha；非聚焦行**不再**叠加该系数（修复了上游非聚焦未来行 `0.4 × 0.2 = 0.08` 几乎不可见、过去行反而 0.4 更亮的倒挂）。有效层级：非聚焦 0.42、聚焦未唱 0.45、已唱 1.0。换行时下一行获得焦点，行层 alpha 正从 0.42 动画到 1.0，逐字 alpha 会按当前行层 alpha 补偿（有效值 `min(layerAlpha, unlitAlpha)`），因此不会在换行瞬间先掉到 `0.42 × 0.45` 暗一帧再亮起。 |
 | 渐进模糊强度/上限 | `maxRowBlurRadius = 4.dp` | 距离模糊封顶半径。公式为软膝 `maxBlur × (1 − e^(−d·blurDelta/maxBlur))`：d=0 为 0，d=1 约 1.15 dp（按 1.35 dp 步长、4 dp 上限估算），d≥5 渐近封顶，不随距离无限加深或溢出 64 桶。 |
 | 渐进模糊过渡节奏 | `blurClearDurationMillis = 200`（手动浏览退模糊）、`blurRestoreDurationMillis = 450`（恢复跟随）、`blurEasing = FastOutSlowInEasing` | 合并原先“每行 distance 动画 × 全局 focusBlurFactor（100/300 ms）”的双重动画相乘，改为单目标、单动画器过渡，消除曲线相乘的非均匀顿挫与手动浏览时 100 ms 模糊骤灭。 |
 | 字幕/音译/和声显隐 | `revealDurationMillis = 420`、`revealEasing = CubicBezier(0.2, 0, 0, 1)`、`revealInitialScale = 0.92f` | 显隐高度、缩放、透明度、模糊共用同一 `TweenSpec`，和声显隐、译文间距（captionGap，仍保持 5f）与音译对齐形变同步收敛；字幕切换后自动跟随等待时间也随之缩短。 |
