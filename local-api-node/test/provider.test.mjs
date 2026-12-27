@@ -8,7 +8,7 @@ const parameters = require('../src/provider-parameters.cjs');
 
 test('Kotlin and Node expose the same endpoint contract', () => {
   const source = fs.readFileSync(new URL('../../local-api/src/commonMain/kotlin/dev/nocturn/localapi/client/LocalApiEndpoint.kt', import.meta.url), 'utf8');
-  const kotlinPaths = [...source.matchAll(/\("([a-z0-9/]+)"\)/g)].map((match) => match[1]);
+  const kotlinPaths = [...source.matchAll(/\("([a-z0-9/_]+)"\)/g)].map((match) => match[1]);
   assert.deepEqual(kotlinPaths.sort(), Object.keys(endpoints).sort());
 });
 

@@ -82,6 +82,8 @@ interface PlaybackEngine {
     fun setQueue(songs: List<PlayableSong>, startIndex: Int)
 
     fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean)
+    /** Removes one live queue item. Returns false when it is no longer present. */
+    fun removeQueueItem(songId: Long): Boolean = false
     fun playQueueItem(songId: Long): Boolean
     fun play()
 

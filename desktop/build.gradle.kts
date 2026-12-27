@@ -26,6 +26,7 @@ kotlin {
             "dev/nocturn/app/ui/state/HomeUiState.kt",
             "dev/nocturn/app/ui/state/LibraryUiState.kt",
             "dev/nocturn/app/ui/state/LoginController.kt",
+            "dev/nocturn/app/ui/state/RoamingUiState.kt",
             "dev/nocturn/app/ui/state/SearchUiState.kt",
             "dev/nocturn/app/ui/screens/home/HomeCards.kt",
             "dev/nocturn/app/ui/screens/playlist/PlaylistHero.kt",

@@ -29,7 +29,11 @@ import dev.nocturn.localapi.client.ImmerseType
 import dev.nocturn.localapi.client.LocalApiClient
 import dev.nocturn.localapi.client.LocalApiEndpoint
 import dev.nocturn.localapi.client.LocalApiException
+import dev.nocturn.localapi.client.RoamingMode
+import dev.nocturn.localapi.client.RoamingScene
+import dev.nocturn.localapi.client.personalFm
 import dev.nocturn.localapi.client.homeRecommendations
+import dev.nocturn.localapi.client.trashPersonalFmSong
 import dev.nocturn.localapi.client.vipInfoV2
 import dev.nocturn.localapi.client.qqLyricQrc
 import dev.nocturn.localapi.client.qqSearch
@@ -870,6 +874,24 @@ internal class SharedMusicRepository(
             NeteaseJson.parseHomeSongs(api().homeRecommendations(accountCookie).songs, homeSongLimit)
         }
     }
+
+    override suspend fun personalRoaming(mode: RoamingMode, scene: RoamingScene?): List<Song> =
+        withContext(Dispatchers.IO) {
+            guarded {
+                val (cookie, _) = loginIdentity()
+                val body = NeteaseJson.ensureSuccess(api().personalFm(mode, scene, cookie))
+                NeteaseJson.parseSongs(body["data"])
+            }
+        }
+
+    override suspend fun trashPersonalRoamingSong(songId: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            guarded {
+                val (cookie, _) = loginIdentity()
+                NeteaseJson.ensureSuccess(api().trashPersonalFmSong(songId, cookie))
+                true
+            }
+        }
 
     override suspend fun recentSongs(): List<Song> = withContext(Dispatchers.IO) {
         guarded {

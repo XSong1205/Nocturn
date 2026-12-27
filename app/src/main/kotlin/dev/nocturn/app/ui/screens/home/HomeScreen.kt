@@ -87,6 +87,7 @@ fun HomeScreen(
     onPlayAllDaily: () -> Unit = {},
     onPlayPlaylist: (Long) -> Unit = {},
     onRoamingClick: () -> Unit = {},
+    onPlayRoaming: () -> Unit = {},
     onSearchClick: () -> Unit = {},
     onAccountClick: () -> Unit = {},
     onFreeListenClick: () -> Unit = {},
@@ -174,7 +175,10 @@ fun HomeScreen(
                         onPlayPlaylist = onPlayPlaylist,
                         onRadarUnavailable = onRefresh,
                         onRoamingClick = onRoamingClick,
+                        onPlayRoaming = onPlayRoaming.takeIf { state.isLoggedIn },
                         onAccountClick = onAccountClick,
+                        roamingSubtitle = if (state.isLoggedIn) "按你的口味连续播放" else "登录后开启",
+                        roamingCover = state.personalizedSongs.firstOrNull()?.cover,
                     )
                 }
 

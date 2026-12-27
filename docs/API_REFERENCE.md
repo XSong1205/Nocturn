@@ -82,6 +82,14 @@ Android 播放器、网络设置和新音源请求共用会员限制。非会员
 - 另外补齐 `/homepage/block/page`、Android banner、`/toplist/detail` 和 `/artist/detail`，供首页和详情页接入。
 - 原始私人 FM 路径为 `/personal_fm`；Nocturn 自定义本地路径为 `/api/personal/fm`。本地鉴权封装具有自己的路径契约，不能直接替换 base URL 连接远程 API Enhanced。
 
+### 私人漫游
+
+私人漫游使用文档的 `/personal/fm/mode` 和 `/fm_trash`，现有 `/personal/fm` 继续只服务首页推荐。界面顺序与说明对齐网易云音乐客户端：默认模式、熟悉模式、探索模式、场景模式、拼图模式；拼图模式目前只选择该推荐模式，不包含封面拼图小游戏。
+
+- `personal/fm/mode` 只开放 `mode`（`DEFAULT`、`FAMILIAR`、`EXPLORE`、`SCENE_RCMD`、`PUZZLE_MODE_RCMD`）和场景模式的 `submode`（文档列出的 42 个值）。场景模式必须带场景，其余模式禁止带场景；不开放模块内部可用的 `limit`。接口没有游标，每次调用都是一批新推荐，返回歌曲从根 `data` 归一化，空数组是正常的无推荐结果。
+- `fm_trash` 只开放正整数字符串 `id`；不开放模块的 `alg`、`time`。两个接口都要求账号 Cookie。移出请求失败后不自动重试；客户端只有在成功回执后才从漫游队列移除该歌曲，并在当前运行中阻止它被后续批次重新加入。
+- Android 与 Windows 共用 `MusicRepository.personalRoaming`、`trashPersonalRoamingSong`，各自播放器负责安装队列。漫游按顺序播放，不套用列表循环或随机来替代续播；进入前保存的播放偏好离开后恢复。当前歌曲之后只剩一首时提前取得下一批，重复、空批次或失败不自动循环请求。应用进程恢复出来的旧队列不保留漫游归属，不会因此自动请求账号推荐。
+
 ### 上轮补齐
 
 | 能力 | 新增接口与约定 |

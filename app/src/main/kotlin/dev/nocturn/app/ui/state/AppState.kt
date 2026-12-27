@@ -17,6 +17,8 @@ sealed interface Screen {
     data object RecentSongs : Screen
     data object LikedSongs : Screen
     data object DailySongs : Screen
+    /** Private recommendation radio; playback continues after leaving this page. */
+    data object Roaming : Screen
     /** Offline downloads library. */
     data object Downloads : Screen
     data object Settings : Screen

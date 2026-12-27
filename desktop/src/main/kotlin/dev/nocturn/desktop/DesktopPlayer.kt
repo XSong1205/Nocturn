@@ -28,6 +28,8 @@ internal class DesktopPlayer(
     var onPlayRequest: () -> Unit = {}
     var onPlayed: (Track) -> Unit = {}
     var onPreferencesChanged: (PlayerPreferences) -> Unit = {}
+    /** Lets private roaming wait for its next batch instead of wrapping into old songs. */
+    var onNextGuard: (() -> Boolean)? = null
     private var preferences by mutableStateOf(initialPreferences)
 
     private fun update(value: PlayerPreferences) {
@@ -215,7 +217,20 @@ internal class DesktopPlayer(
     }
 
     fun previous() = advance(-1)
-    fun next() = advance(1)
+    fun next() {
+        if (onNextGuard?.invoke() == true) return
+        advance(1)
+    }
+
+    /** Appends already resolved radio tracks without replacing the playing item. */
+    fun appendToQueue(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val seen = queue.mapTo(hashSetOf()) { it.key }
+        queue = queue + tracks.filter { seen.add(it.key) }
+    }
+
+    /** Advances inside the radio batch after its producer appended a replacement. */
+    fun nextInQueue() = advance(1)
 
     private fun advance(step: Int, ended: Boolean = false) {
         if (queue.isEmpty()) return

@@ -72,6 +72,8 @@ enum class LocalApiEndpoint(val path: String) {
     SubscribedArtists("artist/sublist"),
     ArtistSongs("artist/songs"),
     PersonalFm("personal/fm"),
+    PersonalFmMode("personal/fm/mode"),
+    FmTrash("fm_trash"),
     AdListeningRights("ad/listening/rights"),
     AdListeningRightsGain("ad/listening/rights/gain"),
     AdGet("ad/get"),

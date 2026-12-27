@@ -90,6 +90,8 @@ module.exports = function createProvider(dataDirectory) {
   'artist/sub': require('@neteasecloudmusicapienhanced/api/module/artist_sub.js'),
   'artist/sublist': require('@neteasecloudmusicapienhanced/api/module/artist_sublist.js'),
   'personal/fm': require('@neteasecloudmusicapienhanced/api/module/personal_fm.js'),
+  'personal/fm/mode': require('@neteasecloudmusicapienhanced/api/module/personal_fm_mode.js'),
+  'fm_trash': require('@neteasecloudmusicapienhanced/api/module/fm_trash.js'),
   'ad/listening/rights': require('@neteasecloudmusicapienhanced/api/module/ad_listening_rights.js'),
   'ad/listening/rights/gain': require('@neteasecloudmusicapienhanced/api/module/ad_listening_rights_gain.js'),
   'ad/get': require('@neteasecloudmusicapienhanced/api/module/ad_get.js'),

@@ -97,6 +97,7 @@ import dev.nocturn.app.ui.components.glass
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.screens.home.DailySongsScreen
 import dev.nocturn.app.ui.screens.home.HomeScreen
+import dev.nocturn.app.ui.screens.home.RoamingScreen
 import dev.nocturn.app.ui.screens.library.LibraryScreen
 import dev.nocturn.app.ui.screens.library.DownloadsScreen
 import dev.nocturn.app.ui.screens.library.RecentSongsScreen
@@ -418,6 +419,7 @@ fun NocturnApp(model: NocturnViewModel) {
                 val songActionsState by model.songActions.collectAsStateWithLifecycle()
                 val showPlayerMore by model.showPlayerMore.collectAsStateWithLifecycle()
                 val playerMoreMessage by model.playerMoreMessage.collectAsStateWithLifecycle()
+                val roamingNow by model.roaming.collectAsStateWithLifecycle()
                 val openArtistFromSheet: (Long) -> Unit = { artistId ->
                     model.closeSongActions()
                     model.closePlayerMore()
@@ -465,6 +467,12 @@ fun NocturnApp(model: NocturnViewModel) {
                         onOpenArtist = openArtistFromSheet,
                         onOpenAlbum = openAlbumFromSheet,
                         onLoginRequested = model::requestLoginFromSheet,
+                        roamingActive = roamingNow.active && player.song?.id in roamingNow.songs.map { it.id },
+                        roamingBusy = roamingNow.trashSongId == player.song?.id,
+                        onRemoveFromRoaming = {
+                            model.trashCurrentRoamingSong()
+                            model.closePlayerMore()
+                        },
                     )
                 }
             }
@@ -562,6 +570,7 @@ private fun ScreenContent(
         Screen.RecentSongs -> RecentSongsRoute(model)
         Screen.LikedSongs -> LikedSongsRoute(model)
         Screen.DailySongs -> DailySongsRoute(model)
+        Screen.Roaming -> RoamingRoute(model)
         Screen.Downloads -> DownloadsRoute(model)
         Screen.Settings -> SettingsRoute(model)
         Screen.SettingsPlayback -> SettingsPlaybackRoute(model)
@@ -592,6 +601,7 @@ private fun HomeRoute(model: NocturnViewModel) {
         onPlayAllDaily = { model.playAll(home.dailySongs) },
         onPlayPlaylist = { model.playPlaylist(it) },
         onRoamingClick = model::openRoaming,
+        onPlayRoaming = model::playRoaming,
         onSearchClick = dropUnlessResumed {
             model.selectTab(AppTab.Search)
             model.expandSearch()
@@ -599,6 +609,26 @@ private fun HomeRoute(model: NocturnViewModel) {
         onAccountClick = dropUnlessResumed { model.selectTab(AppTab.Library) },
         onFreeListenClick = model::openFreeListenDialog,
         reselectFlow = reselectFlow,
+    )
+}
+
+@Composable
+private fun RoamingRoute(model: NocturnViewModel) {
+    val roaming by model.roaming.collectAsStateWithLifecycle()
+    val player by model.player.collectAsStateWithLifecycle()
+    RoamingScreen(
+        state = roaming,
+        player = player,
+        onBack = { model.back() },
+        onStart = model::startRoaming,
+        onMode = model::selectRoamingMode,
+        onScene = model::selectRoamingScene,
+        onTogglePlayback = model::togglePlayback,
+        onPrevious = model::previous,
+        onNext = model::next,
+        onContinue = model::continueRoaming,
+        onTrashCurrent = model::trashCurrentRoamingSong,
+        onQueueClick = model::playQueueIndex,
     )
 }
 

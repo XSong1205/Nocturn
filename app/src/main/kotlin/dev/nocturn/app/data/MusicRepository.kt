@@ -24,6 +24,8 @@ import dev.nocturn.app.data.model.SearchSongsPage
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.localapi.client.ImmerseType
+import dev.nocturn.localapi.client.RoamingMode
+import dev.nocturn.localapi.client.RoamingScene
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -141,6 +143,12 @@ interface MusicRepository {
 
     /** Private FM and homepage style picks, separate from daily picks. */
     suspend fun personalizedSongs(): List<Song>
+
+    /** One private-roaming recommendation batch. An empty list is not a failure. */
+    suspend fun personalRoaming(mode: RoamingMode, scene: RoamingScene? = null): List<Song> = emptyList()
+
+    /** Removes [songId] from private FM. True only when the service confirmed the change. */
+    suspend fun trashPersonalRoamingSong(songId: Long): Boolean = false
 
     suspend fun recentSongs(): List<Song>
 

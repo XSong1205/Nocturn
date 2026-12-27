@@ -313,6 +313,7 @@ internal fun DesktopShell(ui: DesktopState, snackbar: SnackbarHostState) {
             ui.settings -> DesktopSettings(ui)
             ui.help -> ShortcutDialog { ui.help = false }
             ui.addTrack != null -> AddToPlaylistDialog(ui, requireNotNull(ui.addTrack))
+            ui.roamingOpen -> RoamingDialog(ui)
         }
     }
 }

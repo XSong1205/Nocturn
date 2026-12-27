@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
@@ -105,6 +106,9 @@ fun PlayerMoreSheet(
     onLoginRequested: () -> Unit = {},
     message: String? = null,
     onOpenMediaOutput: () -> Boolean = rememberMediaOutputLauncher(),
+    roamingActive: Boolean = false,
+    roamingBusy: Boolean = false,
+    onRemoveFromRoaming: () -> Unit = {},
 ) {
     val song = state.song ?: return
     val sheetState = rememberBottomSheetState(
@@ -176,6 +180,17 @@ fun PlayerMoreSheet(
                         },
                         onAlbum = { song.album?.let { onOpenAlbum(it.id) } },
                     )
+                    if (roamingActive) {
+                        OutlinedButton(
+                            onClick = onRemoveFromRoaming,
+                            enabled = !roamingBusy,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("player-more-roaming-dislike"),
+                        ) {
+                            Icon(Icons.Rounded.RemoveCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (roamingBusy) "正在移出漫游…" else "不喜欢，移出私人漫游")
+                        }
+                    }
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 20.dp),
                         color = MaterialTheme.colorScheme.outlineVariant,

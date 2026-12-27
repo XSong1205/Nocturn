@@ -11,11 +11,14 @@ import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.PlaybackMode
+import dev.nocturn.app.data.model.RoamingPreset
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.data.model.defaultColorEngine
 import dev.nocturn.app.data.model.isDynamic
 import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.localapi.client.ImmerseType
+import dev.nocturn.localapi.client.RoamingMode
+import dev.nocturn.localapi.client.RoamingScene
 
 /**
  * Small, unencrypted preferences: appearance, preferred audio quality and local search
@@ -26,6 +29,22 @@ class SettingsStore(context: Context) {
         .getSharedPreferences("nocturn-settings", Context.MODE_PRIVATE)
 
     private val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+
+    /** The last successfully applied private-roaming choice; it never identifies a queue. */
+    var roamingPreset: RoamingPreset
+        get() {
+            val mode = RoamingMode.entries.find { it.name == preferences.getString(KEY_ROAMING_MODE, null) }
+                ?: RoamingMode.Default
+            val scene = RoamingScene.entries.find { it.name == preferences.getString(KEY_ROAMING_SCENE, null) }
+            return if (mode == RoamingMode.Scene && scene != null) RoamingPreset(mode, scene)
+            else RoamingPreset(if (mode == RoamingMode.Scene) RoamingMode.Default else mode)
+        }
+        set(value) {
+            preferences.edit {
+                putString(KEY_ROAMING_MODE, value.mode.name)
+                putString(KEY_ROAMING_SCENE, value.scene?.name)
+            }
+        }
 
     fun activeStreamingNetwork(): StreamingNetwork {
         val network = connectivity?.activeNetwork ?: return StreamingNetwork.Mobile
@@ -316,5 +335,7 @@ class SettingsStore(context: Context) {
         const val KEY_FREE_LISTEN_ENTRY_UNLOCKED = "free-listen-entry-unlocked"
         const val KEY_QQ_LYRIC_FALLBACK = "qq-lyric-fallback"
         const val KEY_HISTORY = "search-history"
+        const val KEY_ROAMING_MODE = "roaming-mode"
+        const val KEY_ROAMING_SCENE = "roaming-scene"
     }
 }

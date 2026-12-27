@@ -411,6 +411,45 @@ class MusicDataTest {
         }
     }
 
+    @Test
+    fun privateRoamingSendsOnlyDocumentedModeAndSceneFields() = runTest {
+        val requests = mutableListOf<Pair<String, JsonObject>>()
+        withApi({ route, body ->
+            requests += route to body
+            """{"code":200,"data":[]}"""
+        }) { api ->
+            api.personalFm(RoamingMode.Default, cookie = "MUSIC_U=token")
+            api.personalFm(RoamingMode.Scene, RoamingScene.Focus, "MUSIC_U=token")
+            assertFailsWith<IllegalArgumentException> {
+                api.personalFm(RoamingMode.Scene, cookie = "MUSIC_U=token")
+            }
+            assertFailsWith<IllegalArgumentException> {
+                api.personalFm(RoamingMode.Explore, RoamingScene.Focus, "MUSIC_U=token")
+            }
+            assertFailsWith<IllegalArgumentException> {
+                api.personalFm(RoamingMode.Default, cookie = " ")
+            }
+        }
+        assertEquals(2, requests.size)
+        assertEquals("personal/fm/mode", requests[0].first)
+        assertEquals(json("""{"mode":"DEFAULT","cookie":"MUSIC_U=token"}"""), requests[0].second)
+        assertEquals("personal/fm/mode", requests[1].first)
+        assertEquals(json("""{"mode":"SCENE_RCMD","submode":"FOCUS","cookie":"MUSIC_U=token"}"""), requests[1].second)
+    }
+
+    @Test
+    fun privateRoamingTrashUsesStringSongIdAndAccountCookie() = runTest {
+        withApi({ route, body ->
+            assertEquals("fm_trash", route)
+            assertEquals(json("""{"id":"9007199254740993","cookie":"MUSIC_U=token"}"""), body)
+            """{"code":200}"""
+        }) { api ->
+            api.trashPersonalFmSong(9_007_199_254_740_993L, "MUSIC_U=token")
+            assertFailsWith<IllegalArgumentException> { api.trashPersonalFmSong(0, "MUSIC_U=token") }
+            assertFailsWith<IllegalArgumentException> { api.trashPersonalFmSong(1, "") }
+        }
+    }
+
     private suspend fun withApi(
         handler: (String, JsonObject) -> String,
         block: suspend (LocalApiClient) -> Unit,

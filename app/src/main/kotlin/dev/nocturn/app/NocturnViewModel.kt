@@ -31,6 +31,9 @@ import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.PlaylistDetail
 import dev.nocturn.app.data.model.PlaylistSongsPage
 import dev.nocturn.app.data.model.PlaylistSummary
+import dev.nocturn.app.data.model.RoamingPreset
+import dev.nocturn.app.data.model.label
+import dev.nocturn.app.data.model.mergeRoamingSongs
 import dev.nocturn.app.data.model.SearchAlbumsPage
 import dev.nocturn.app.data.model.SearchArtistsPage
 import dev.nocturn.app.data.model.SearchPlaylistsPage
@@ -64,6 +67,7 @@ import dev.nocturn.app.ui.state.PlaylistUiState
 import dev.nocturn.app.ui.state.Screen
 import dev.nocturn.app.ui.state.SearchTab
 import dev.nocturn.app.ui.state.SearchUiState
+import dev.nocturn.app.ui.state.RoamingUiState
 import dev.nocturn.app.ui.state.SettingsUiState
 import dev.nocturn.app.ui.state.SongActionsUiState
 import java.io.File
@@ -72,6 +76,8 @@ import kotlinx.coroutines.Dispatchers
 import dev.nocturn.app.ui.util.greetingForHour
 import dev.nocturn.localapi.client.AudioQuality
 import dev.nocturn.localapi.client.ImmerseType
+import dev.nocturn.localapi.client.RoamingMode
+import dev.nocturn.localapi.client.RoamingScene
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -191,6 +197,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     )
     val player: StateFlow<PlayerUiState> = mutablePlayer.asStateFlow()
 
+    private val mutableRoaming = MutableStateFlow(RoamingUiState(preset = settings.roamingPreset))
+    val roaming: StateFlow<RoamingUiState> = mutableRoaming.asStateFlow()
+
     private val mutableMiniPlayer = MutableStateFlow(MiniPlayerUiState())
     val miniPlayer: StateFlow<MiniPlayerUiState> = mutableMiniPlayer.asStateFlow()
 
@@ -248,6 +257,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var playbackRequest: Job? = null
     private var installedQueueRequest: Job? = null
     private var queuePlaylist: QueuePlaylist? = null
+    private var roamingToken: Long? = null
+    private var roamingNextToken = 0L
+    private var roamingLoadJob: Job? = null
+    private var roamingMoreJob: Job? = null
+    private var continueRoamingAfterLoad = false
+    private val roamingRemoved = linkedSetOf<Long>()
+    private var playbackModeBeforeRoaming: PlaybackMode? = null
     private var heartbeatRequest: Job? = null
     private var queueRestoreRequest: Job? = null
     private var playbackModeBeforeHeartbeat = PlaybackMode.Sequence
@@ -327,6 +343,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     mutableLibrary.update { it.copy(loggedIn = true, profile = profile) }
                     mutableHome.update { it.copy(isLoggedIn = true, isVip = profile.vipLevel > 0) }
                     if (previousAccountId != null && previousAccountId != profile.id) {
+                        if (mutableRoaming.value.active || mutableRoaming.value.pendingPreset != null || roamingToken != null) {
+                            clearRoamingSession()
+                        }
                         viewModelScope.launch {
                             try {
                                 favorites.ensureLoaded()
@@ -342,6 +361,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         loadSearchLanding()
                     }
                 } else if (mutableLibrary.value.loggedIn || mutableLibrary.value.profile != null) {
+                    if (mutableRoaming.value.active || mutableRoaming.value.pendingPreset != null || roamingToken != null) {
+                        clearRoamingSession()
+                    }
                     likedSongIds.clear()
                     mutableLibrary.update {
                         it.copy(
@@ -1447,7 +1469,284 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openRoaming() {
-        notify("私人漫游暂未开放")
+        if (!repository.isLoggedIn()) {
+            notify("登录后即可开启私人漫游")
+            selectTab(AppTab.Library)
+            return
+        }
+        mutableNavigation.update {
+            if (it.stack.lastOrNull() == Screen.Roaming) it else it.copy(stack = it.stack + Screen.Roaming)
+        }
+    }
+
+    /** Home's independent play target resumes an existing radio or starts the saved choice. */
+    fun playRoaming() {
+        if (!repository.isLoggedIn()) {
+            openRoaming()
+            return
+        }
+        if (mutableRoaming.value.active) {
+            openRoaming()
+            if (!mutablePlayer.value.playing) togglePlayback()
+        } else {
+            startRoaming()
+        }
+    }
+
+    fun startRoaming() {
+        changeRoamingPreset(mutableRoaming.value.preset)
+    }
+
+    fun selectRoamingMode(mode: RoamingMode) {
+        // Scene has no implicit choice; the page opens the documented scene picker first.
+        if (mode == RoamingMode.Scene) return
+        changeRoamingPreset(RoamingPreset(mode))
+    }
+
+    fun selectRoamingScene(scene: RoamingScene) {
+        changeRoamingPreset(RoamingPreset(RoamingMode.Scene, scene))
+    }
+
+    private fun changeRoamingPreset(preset: RoamingPreset) {
+        if (!repository.isLoggedIn()) {
+            openRoaming()
+            return
+        }
+        val state = mutableRoaming.value
+        if (state.active && state.pendingPreset == null && state.preset == preset) return
+        if (state.pendingPreset == preset) return
+        val generation = ++roamingNextToken
+        val wasActive = state.active
+        val shouldPlay = if (wasActive) mutablePlayer.value.playing || mutablePlayer.value.buffering else true
+        roamingLoadJob?.cancel()
+        roamingMoreJob?.cancel()
+        mutableRoaming.update { it.copy(pendingPreset = preset, error = null, loginRequired = false, nextError = null) }
+        roamingLoadJob = viewModelScope.launch {
+            try {
+                if (!connectEngine()) {
+                    mutableRoaming.update { it.copy(pendingPreset = null, error = "播放服务还没准备好，请稍后再试。") }
+                    return@launch
+                }
+                val batch = repository.personalRoaming(preset.mode, preset.scene)
+                val fresh = mergeRoamingSongs(emptyList(), batch, roamingRemoved)
+                val playable = resolvePlayableSongs(fresh)
+                val playableIds = playable.mapTo(hashSetOf()) { it.id }
+                val songs = fresh.filter { it.id in playableIds }
+                ensureActive()
+                if (roamingNextToken != generation) return@launch
+                if (songs.isEmpty()) {
+                    val message = if (fresh.isEmpty()) "这个模式下暂时没有可播放的歌曲" else "这些歌曲暂时没有可用音源"
+                    mutableRoaming.update { it.copy(pendingPreset = null, error = message) }
+                    notify(message)
+                    return@launch
+                }
+                if (!wasActive) {
+                    if (playbackModeBeforeRoaming == null) playbackModeBeforeRoaming = currentPlaybackMode
+                    currentPlaybackMode = PlaybackMode.Sequence
+                    applyPlaybackModeToEngine(PlaybackMode.Sequence)
+                }
+                val installed = playResolvedSongs(
+                    songs = songs,
+                    startIndex = 0,
+                    autoPlay = shouldPlay,
+                    roamingGeneration = generation,
+                )
+                if (!installed) {
+                    if (!wasActive) restorePlaybackModeAfterRoaming()
+                    mutableRoaming.update { it.copy(pendingPreset = null, error = "当前歌曲没有可用音源") }
+                    return@launch
+                }
+                roamingRemoved.removeAll(songs.map { it.id }.toSet())
+                settings.roamingPreset = preset
+                mutableRoaming.update {
+                    it.copy(
+                        active = true,
+                        preset = preset,
+                        pendingPreset = null,
+                        songs = songs,
+                        error = null,
+                        nextError = null,
+                        exhausted = false,
+                        loadingMore = false,
+                        loginRequired = false,
+                        trashSongId = null,
+                    )
+                }
+                maybeLoadRoamingMore()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (roamingNextToken == generation) {
+                    if (!wasActive && roamingToken == null) restorePlaybackModeAfterRoaming()
+                    val message = error.userMessage()
+                    val expired = error is MusicRepositoryException && error.message?.contains("登录") == true
+                    mutableRoaming.update {
+                        it.copy(
+                            pendingPreset = null,
+                            error = message,
+                            loginRequired = expired,
+                        )
+                    }
+                    notify(message)
+                }
+            } finally {
+                if (roamingNextToken == generation) {
+                    mutableRoaming.update { it.copy(pendingPreset = null) }
+                }
+            }
+        }
+    }
+
+    /** Retries the next batch after a failure or an exhausted batch. */
+    fun continueRoaming() {
+        if (roamingMoreJob?.isActive == true) return
+        val state = mutableRoaming.value
+        if (!state.active) {
+            startRoaming()
+            return
+        }
+        loadRoamingMore(playAfterAppend = true)
+    }
+
+    fun trashCurrentRoamingSong() {
+        val state = mutableRoaming.value
+        val song = mutablePlayer.value.song ?: return
+        if (!state.active || state.songs.none { it.id == song.id } || state.trashSongId != null) return
+        val generation = roamingToken ?: return
+        val currentIndex = state.songs.indexOfFirst { it.id == song.id }
+        val hadUpcoming = currentIndex >= 0 && currentIndex < state.songs.lastIndex
+        val wasPlaying = mutablePlayer.value.playing
+        mutableRoaming.update { it.copy(trashSongId = song.id) }
+        viewModelScope.launch {
+            try {
+                if (!repository.trashPersonalRoamingSong(song.id)) {
+                    notify("暂时无法移出这首歌，请稍后再试")
+                    return@launch
+                }
+                if (roamingToken != generation || mutableRoaming.value.preset != state.preset) return@launch
+                roamingRemoved += song.id
+                engine.removeQueueItem(song.id)
+                queue = queue.filterNot { it.id == song.id }
+                mutablePlayer.update { it.copy(queue = queue) }
+                mutableRoaming.update { it.copy(songs = it.songs.filterNot { item -> item.id == song.id }) }
+                notify("已移出私人漫游推荐")
+                if (!hadUpcoming) {
+                    continueRoamingAfterLoad = wasPlaying
+                    loadRoamingMore(playAfterAppend = false)
+                } else {
+                    maybeLoadRoamingMore()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                notify("暂时无法移出这首歌，请稍后再试")
+            } finally {
+                if (mutableRoaming.value.trashSongId == song.id) {
+                    mutableRoaming.update { it.copy(trashSongId = null) }
+                }
+            }
+        }
+    }
+
+    private fun restorePlaybackModeAfterRoaming() {
+        playbackModeBeforeRoaming?.let { mode ->
+            currentPlaybackMode = mode
+            applyPlaybackModeToEngine(mode)
+        }
+        playbackModeBeforeRoaming = null
+    }
+
+    private fun clearRoamingSession(restorePlaybackMode: Boolean = true) {
+        roamingLoadJob?.cancel()
+        roamingLoadJob = null
+        roamingMoreJob?.cancel()
+        roamingMoreJob = null
+        roamingToken = null
+        continueRoamingAfterLoad = false
+        if (restorePlaybackMode) restorePlaybackModeAfterRoaming()
+        mutingRoamingStateForLeave()
+    }
+
+    private fun mutingRoamingStateForLeave() {
+        // Kept separate so account changes can clear the UI without touching a queue owned by another source.
+        mutableRoaming.update {
+            it.copy(
+                active = false,
+                songs = emptyList(),
+                pendingPreset = null,
+                loadingMore = false,
+                exhausted = false,
+                nextError = null,
+                trashSongId = null,
+            )
+        }
+    }
+
+    private fun maybeLoadRoamingMore() {
+        val state = mutableRoaming.value
+        if (!state.active || state.loadingMore || state.nextError != null) return
+        val currentId = mutablePlayer.value.song?.id ?: return
+        val index = state.songs.indexOfFirst { it.id == currentId }
+        if (index < 0) return
+        if (state.songs.lastIndex - index <= 1) loadRoamingMore(playAfterAppend = false)
+    }
+
+    private fun loadRoamingMore(playAfterAppend: Boolean) {
+        val state = mutableRoaming.value
+        val generation = roamingToken ?: return
+        if (!state.active || state.loadingMore) return
+        mutableRoaming.update { it.copy(loadingMore = true, nextError = null, exhausted = false) }
+        roamingMoreJob = viewModelScope.launch {
+            try {
+                val batch = repository.personalRoaming(state.preset.mode, state.preset.scene)
+                ensureActive()
+                if (roamingToken != generation) return@launch
+                val current = mutableRoaming.value
+                val fresh = mergeRoamingSongs(current.songs, batch, roamingRemoved)
+                if (fresh.isEmpty()) {
+                    mutableRoaming.update { it.copy(loadingMore = false, exhausted = true, nextError = "暂时没有更多新歌") }
+                    return@launch
+                }
+                val playable = resolvePlayableSongs(fresh)
+                val ids = playable.mapTo(hashSetOf()) { it.id }
+                val songs = fresh.filter { it.id in ids }
+                ensureActive()
+                if (roamingToken != generation) return@launch
+                if (songs.isEmpty()) {
+                    mutableRoaming.update { it.copy(loadingMore = false, exhausted = true, nextError = "新歌曲暂时没有可用音源") }
+                    return@launch
+                }
+                engine.addQueueItems(playable, prepend = false)
+                queue = queue + songs
+                mutablePlayer.update { it.copy(queue = queue) }
+                mutableRoaming.update {
+                    it.copy(
+                        songs = it.songs + songs,
+                        loadingMore = false,
+                        nextError = null,
+                        exhausted = false,
+                    )
+                }
+                val advance = playAfterAppend || continueRoamingAfterLoad
+                continueRoamingAfterLoad = false
+                if (advance && !mutablePlayer.value.playing) {
+                    engine.next()
+                    engine.play()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (roamingToken == generation) {
+                    mutableRoaming.update {
+                        it.copy(loadingMore = false, nextError = "下一批加载失败，请重试")
+                    }
+                }
+            } finally {
+                if (roamingToken == generation) {
+                    mutableRoaming.update { it.copy(loadingMore = false) }
+                }
+            }
+        }
     }
 
     fun playPlaylist(playlistId: Long, startSongId: Long? = null) {
@@ -1692,6 +1991,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         requireStartSong: Boolean = false,
         playlist: QueuePlaylist? = null,
         unavailablePrefix: Int = 0,
+        autoPlay: Boolean = true,
+        roamingGeneration: Long? = null,
     ): Boolean {
         val selected = resolvePlayableSongs(listOf(songs[startIndex]))
         coroutineContext.ensureActive()
@@ -1706,6 +2007,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         val song = songs[queueIndex]
         installedQueueRequest = coroutineContext[Job]
         queuePlaylist = playlist
+        if (roamingGeneration != null) {
+            // Radio owns its order and never lets list repeat hide a failed continuation.
+            roamingToken = roamingGeneration
+            currentPlaybackMode = PlaybackMode.Sequence
+        } else if (roamingToken != null) {
+            clearRoamingSession(restorePlaybackMode = true)
+        }
         if (currentPlaybackMode != PlaybackMode.Heartbeat) {
             applyPlaybackModeToEngine(currentPlaybackMode)
             playbackModeSyncedToEngine = true
@@ -1714,7 +2022,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         queueEnrichJob?.cancel()
         queue = songs
         engine.setQueue(playable, 0)
-        engine.play()
+        if (autoPlay) engine.play()
         mutablePlayer.update {
             it.copy(
                 song = song,
@@ -1773,6 +2081,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun next() {
         cancelEndOfTrackSleepTimer()
+        if (mutableRoaming.value.active && mutablePlayer.value.currentIndex >= mutableRoaming.value.songs.lastIndex) {
+            continueRoaming()
+            return
+        }
         engine.next()
     }
 
@@ -1788,6 +2100,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleShuffle() {
+        if (mutableRoaming.value.active) {
+            notify("私人漫游会按顺序自动续播")
+            return
+        }
         cancelHeartbeatPreparation()
         val enabled = !mutablePlayer.value.shuffle
         engine.setShuffle(enabled)
@@ -1802,6 +2118,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun cycleRepeatMode() {
+        if (mutableRoaming.value.active) {
+            notify("私人漫游会自动准备下一批歌曲")
+            return
+        }
         cancelHeartbeatPreparation()
         val next = when (mutablePlayer.value.repeatMode) {
             RepeatMode.Off -> RepeatMode.All
@@ -1818,6 +2138,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun beginHeartbeatPreparation() {
+        if (roamingToken != null) clearRoamingSession()
         cancelHeartbeatPreparation()
         queueRestoreRequest?.cancel()
         playbackModeBeforeHeartbeat = currentPlaybackMode
@@ -1865,6 +2186,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     /** Cycles through sequence, heartbeat, shuffle, and single-track repeat. */
     fun cyclePlaybackMode() {
+        if (mutableRoaming.value.active) {
+            notify("私人漫游会自动准备下一批歌曲")
+            return
+        }
         when (currentPlaybackMode) {
             PlaybackMode.Sequence -> {
                 val current = mutablePlayer.value.song
@@ -2443,6 +2768,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
         applyNowPlaying(song?.id)
         updatePlaybackTracking(song, snapshot, playingChanged)
+        if (songChanged) maybeLoadRoamingMore()
         if (song == null && mutableShowPlayerMore.value) {
             // The player-more sheet has nothing to act on once the queue is gone.
             mutableShowPlayerMore.value = false

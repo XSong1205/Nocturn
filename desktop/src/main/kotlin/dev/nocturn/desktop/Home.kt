@@ -43,15 +43,14 @@ internal fun Home(ui: DesktopState) {
             item(key = "hero") {
                 val daily = Playlist(DesktopState.DAILY, "每日推荐", home.daily.firstOrNull()?.cover, "每天更新")
                 val radar = state.radarPlaylist?.target()
-                val picks = Playlist(DesktopState.DISCOVERY, "私人漫游", songs.firstOrNull()?.cover, "歌曲推荐")
                 HomeHeroRow(
                     state = state.copy(refreshing = ui.home.loading),
                     onOpenDaily = { ui.open(daily) }, onPlayAllDaily = { ui.playCard(daily) },
                     onPlaylistClick = { radar?.let(ui::open) }, onPlayPlaylist = { radar?.let(ui::playCard) },
                     onRadarUnavailable = ui::refresh,
-                    onRoamingClick = { ui.open(picks) }, onPlayRoaming = { ui.playCard(picks) },
-                    roamingCover = picks.cover,
-                    roamingSubtitle = if (state.isLoggedIn) "为你精选" else "探索推荐歌曲",
+                    onRoamingClick = ui::openRoaming, onPlayRoaming = ui::playRoaming,
+                    roamingCover = songs.firstOrNull()?.cover,
+                    roamingSubtitle = if (state.isLoggedIn) "按你的口味连续播放" else "登录后开启",
                     onAccountClick = ui.account::openLogin,
                 )
             }

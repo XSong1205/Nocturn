@@ -71,6 +71,13 @@ export const endpoints = Object.freeze({
   'artist/sub': { module: 'artist_sub', params: ['id', 't'], required: ['id', 't', 'cookie'] },
   'artist/sublist': { module: 'artist_sublist', params: ['limit', 'offset'], required: ['cookie'] },
   'personal/fm': { module: 'personal_fm', params: [] },
+  'personal/fm/mode': {
+    module: 'personal_fm_mode',
+    params: ['mode', 'submode'],
+    required: ['mode', 'cookie'],
+  },
+  // Explicitly removing a song from private FM; the local adapter defaults the module's alg/time.
+  'fm_trash': { module: 'fm_trash', params: ['id'], required: ['id', 'cookie'] },
   'ad/listening/rights': { module: 'ad_listening_rights', params: [], keys: 'xeapi' },
   'ad/listening/rights/gain': { module: 'ad_listening_rights_gain', params: ['reqUid', 'uid', 'rightsGainMethod', 'type_ids', 'creativeType', 'exposureTime', 'clickTime'], keys: 'xeapi' },
   'ad/get': { module: 'ad_get', params: ['type_ids'], keys: 'xeapi' },
@@ -96,8 +103,21 @@ export const audioQualities = Object.freeze([
   'jyeffect', 'dolby', 'vivid', 'jymaster', 'sky'
 ]);
 export const immerseTypes = Object.freeze(['c512', 'ste2', 'aac2', 'c51', 'ste', 'aac']);
+export const personalFmModes = Object.freeze([
+  'DEFAULT', 'FAMILIAR', 'EXPLORE', 'SCENE_RCMD', 'PUZZLE_MODE_RCMD',
+]);
+export const personalFmScenes = Object.freeze([
+  'EXERCISE', 'FOCUS', 'NIGHT_EMO', 'SLEEP_HELP', 'RELAX', 'CHEERFUL', 'LYRICAL', 'CURE',
+  'SWEET', 'RHYTHM_BLUES', 'RAINY', 'GAMES', 'RAP', 'K_POP', 'ORIGINAL_MUSICIAL',
+  'ELECTRONIC', 'COMMUTE', 'TAKE_SHOWER', 'COFFEE_SHOP', 'ROCK', 'INSPIRATIONAL', 'CHINESE',
+  'ENGLISH', 'YUEYU', 'MANYAO', 'JINGDIAN', 'LIGHT', 'GUOFENG', 'FOLK', 'ACG', 'GUDIAN',
+  'JAZZ', 'JAPANESE', 'GLOBAL', 'FRANCH', 'BLUE', 'DANCE', 'LATIN', 'PUNK', 'COUNTRY',
+  'MUSICAL', 'YINGSHI',
+]);
 const levels = new Set(audioQualities);
 const immerseTypeSet = new Set(immerseTypes);
+const personalFmModeSet = new Set(personalFmModes);
+const personalFmSceneSet = new Set(personalFmScenes);
 const idFields = new Set(['id', 'uid', 'pid', 'sid']);
 const countFields = new Set(['limit', 'offset', 's', 'count']);
 const positiveId = /^[1-9]\d{0,19}$/;
@@ -134,6 +154,8 @@ export function validateParameters(endpoint, body) {
     if (key === 'songmid' && (typeof value !== 'string' || !/^[A-Za-z0-9]{1,32}$/.test(value))) return 'Invalid songmid.';
     if (key === 'level' && !levels.has(value)) return 'Unsupported audio quality.';
     if (key === 'immerseType' && !immerseTypeSet.has(value)) return 'Unsupported immerse type.';
+    if (key === 'mode' && !personalFmModeSet.has(value)) return 'Unsupported private FM mode.';
+    if (key === 'submode' && !personalFmSceneSet.has(value)) return 'Unsupported private FM scene.';
     if (key === 'unblock' && ![true, false, 'true', 'false'].includes(value)) return 'unblock must be boolean.';
     if (key === 't' && !['1', '2'].includes(String(value))) return 't must be 1 or 2.';
     if (['name', 'cat'].includes(key)) {
@@ -190,6 +212,11 @@ export function validateParameters(endpoint, body) {
   }
   if (endpoint === 'login/cellphone' && Object.hasOwn(body, 'captcha') === Object.hasOwn(body, 'password')) {
     return 'Supply exactly one of captcha or password.';
+  }
+  if (endpoint === 'personal/fm/mode') {
+    const sceneMode = body.mode === 'SCENE_RCMD';
+    if (sceneMode && !Object.hasOwn(body, 'submode')) return 'Missing parameter: submode.';
+    if (!sceneMode && Object.hasOwn(body, 'submode')) return 'submode is only valid for SCENE_RCMD.';
   }
   return null;
 }

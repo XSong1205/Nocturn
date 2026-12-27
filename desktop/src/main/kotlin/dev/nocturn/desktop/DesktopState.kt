@@ -5,9 +5,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
 import dev.nocturn.app.data.model.HomeFeed
 import dev.nocturn.app.data.model.PlaylistDetail
+import dev.nocturn.app.data.model.RoamingPreset
+import dev.nocturn.app.data.model.label
+import dev.nocturn.app.data.model.mergeRoamingSongs
 import dev.nocturn.app.ui.state.HomeUiState
+import dev.nocturn.app.ui.state.RoamingUiState
 import dev.nocturn.app.ui.state.SearchTab
+import dev.nocturn.localapi.client.RoamingMode
+import dev.nocturn.localapi.client.RoamingScene
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.File
 
 internal class HomeContent(feed: HomeFeed = HomeFeed()) {
@@ -76,11 +83,19 @@ internal class DesktopState(
     var lyrics by mutableStateOf(false)
     var volumeOpen by mutableStateOf(false)
     var fullPlayer by mutableStateOf(false)
+    var roamingOpen by mutableStateOf(false)
+    var roaming by mutableStateOf(RoamingUiState())
+        private set
+    private var roamingToken = 0L
+    private var roamingJob: Job? = null
+    private var roamingMoreJob: Job? = null
+    private var playModeBeforeRoaming: PlayMode? = null
+    private val roamingRemoved = linkedSetOf<Long>()
     var queueOpen by mutableStateOf(false)
     var help by mutableStateOf(false)
     var settings by mutableStateOf(false)
     var addTrack by mutableStateOf<Track?>(null)
-    val hasModal get() = settings || help || addTrack != null || account.loginState.visible || account.confirmLogout
+    val hasModal get() = settings || help || addTrack != null || account.loginState.visible || account.confirmLogout || roamingOpen
     var openFiles: () -> Unit = {}
     var filterFocus by mutableIntStateOf(0)
         private set
@@ -137,6 +152,186 @@ internal class DesktopState(
             account.profile != null -> account.toggleFavorite(track)
             else -> toggleLocal(track)
         }
+    }
+
+    init {
+        player.onNextGuard = {
+            val state = roaming
+            val index = state.songs.indexOfFirst { it.id == player.current?.id }
+            if (state.active && index == state.songs.lastIndex) {
+                continueRoaming()
+                true
+            } else false
+        }
+        scope.launch {
+            snapshotFlow { player.current?.id to roaming.active }.distinctUntilChanged().collect { (id, active) ->
+                if (!active) return@collect
+                if (id == null || roaming.songs.none { it.id == id }) {
+                    leaveRoaming()
+                } else {
+                    maybeLoadRoamingMore()
+                }
+            }
+        }
+    }
+
+    fun openRoaming() {
+        if (account.profile == null) {
+            notify("登录后即可开启私人漫游")
+            account.openLogin()
+        } else roamingOpen = true
+    }
+
+    fun playRoaming() {
+        if (account.profile == null) openRoaming()
+        else if (roaming.active) {
+            roamingOpen = true
+            if (!player.playing) player.toggle()
+        } else startRoaming()
+    }
+
+    fun startRoaming() = changeRoamingPreset(roaming.preset)
+
+    fun selectRoamingMode(mode: RoamingMode) {
+        if (mode != RoamingMode.Scene) changeRoamingPreset(RoamingPreset(mode))
+    }
+
+    fun selectRoamingScene(scene: RoamingScene) {
+        changeRoamingPreset(RoamingPreset(RoamingMode.Scene, scene))
+    }
+
+    private fun changeRoamingPreset(preset: RoamingPreset) {
+        if (account.profile == null) {
+            openRoaming()
+            return
+        }
+        val state = roaming
+        if (state.active && state.pendingPreset == null && state.preset == preset) return
+        if (state.pendingPreset == preset) return
+        val generation = ++roamingToken
+        roamingJob?.cancel()
+        roamingMoreJob?.cancel()
+        roaming = state.copy(pendingPreset = preset, error = null, nextError = null)
+        roamingJob = scope.launch {
+            try {
+                val batch = music.personalRoaming(preset.mode, preset.scene)
+                val fresh = mergeRoamingSongs(emptyList(), batch, roamingRemoved)
+                val tracks = fresh.map(Track::online)
+                ensureActive()
+                if (roamingToken != generation) return@launch
+                if (tracks.isEmpty()) {
+                    roaming = roaming.copy(pendingPreset = null, error = "这个模式下暂时没有可播放的歌曲")
+                    return@launch
+                }
+                if (!state.active) {
+                    playModeBeforeRoaming = player.mode
+                    player.mode = PlayMode.Order
+                }
+                roaming = roaming.copy(
+                    active = true, preset = preset, pendingPreset = null,
+                    songs = fresh, error = null, nextError = null, exhausted = false, loadingMore = false,
+                )
+                player.play(tracks.first(), tracks)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (roamingToken == generation) {
+                    roaming = roaming.copy(pendingPreset = null, error = "暂时无法开始私人漫游，请稍后再试")
+                    notify("暂时无法开始私人漫游，请稍后再试")
+                }
+            } finally {
+                if (roamingToken == generation) roaming = roaming.copy(pendingPreset = null)
+            }
+        }
+    }
+
+    fun continueRoaming() {
+        if (roamingMoreJob?.isActive == true) return
+        if (!roaming.active) startRoaming() else loadRoamingMore(playAfterAppend = true)
+    }
+
+    private fun maybeLoadRoamingMore() {
+        val state = roaming
+        if (!state.active || state.loadingMore || state.nextError != null) return
+        val index = state.songs.indexOfFirst { it.id == player.current?.id }
+        if (index >= 0 && state.songs.lastIndex - index <= 1) loadRoamingMore(playAfterAppend = false)
+    }
+
+    private fun loadRoamingMore(playAfterAppend: Boolean) {
+        val state = roaming
+        if (!state.active || state.loadingMore) return
+        val generation = roamingToken
+        roaming = state.copy(loadingMore = true, nextError = null, exhausted = false)
+        roamingMoreJob = scope.launch {
+            try {
+                val batch = music.personalRoaming(state.preset.mode, state.preset.scene)
+                val fresh = mergeRoamingSongs(roaming.songs, batch, roamingRemoved)
+                ensureActive()
+                if (roamingToken != generation) return@launch
+                if (fresh.isEmpty()) {
+                    roaming = roaming.copy(loadingMore = false, exhausted = true, nextError = "暂时没有更多新歌")
+                    return@launch
+                }
+                player.appendToQueue(fresh.map(Track::online))
+                roaming = roaming.copy(
+                    songs = roaming.songs + fresh, loadingMore = false, nextError = null, exhausted = false,
+                )
+                if (playAfterAppend) {
+                    if (player.current == null) player.play(fresh.first().let(Track::online), player.queue)
+                    else player.nextInQueue()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (roamingToken == generation) roaming = roaming.copy(loadingMore = false, nextError = "下一批加载失败，请重试")
+            } finally {
+                if (roamingToken == generation) roaming = roaming.copy(loadingMore = false)
+            }
+        }
+    }
+
+    fun trashCurrentRoamingSong() {
+        val state = roaming
+        val current = player.current ?: return
+        val id = current.id ?: return
+        if (!state.active || state.songs.none { it.id == id } || state.trashSongId != null) return
+        val generation = roamingToken
+        roaming = state.copy(trashSongId = id)
+        scope.launch {
+            try {
+                if (!music.trashPersonalRoamingSong(id)) {
+                    notify("暂时无法移出这首歌，请稍后再试")
+                    return@launch
+                }
+                if (roamingToken != generation) return@launch
+                roamingRemoved += id
+                player.remove(current)
+                roaming = roaming.copy(songs = roaming.songs.filterNot { it.id == id })
+                notify("已移出私人漫游推荐")
+                if (roaming.songs.none { it.id == player.current?.id } && roaming.songs.isNotEmpty()) {
+                    loadRoamingMore(playAfterAppend = true)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notify("暂时无法移出这首歌，请稍后再试")
+            } finally {
+                if (roaming.trashSongId == id) roaming = roaming.copy(trashSongId = null)
+            }
+        }
+    }
+
+    private fun leaveRoaming() {
+        roamingJob?.cancel()
+        roamingMoreJob?.cancel()
+        roamingJob = null
+        roamingMoreJob = null
+        playModeBeforeRoaming?.let { if (player.mode == PlayMode.Order) player.mode = it }
+        playModeBeforeRoaming = null
+        roaming = roaming.copy(
+            active = false, songs = emptyList(), pendingPreset = null, loadingMore = false,
+            nextError = null, error = null, exhausted = false, trashSongId = null,
+        )
     }
 
     fun toggleLocal(track: Track) {
@@ -303,6 +498,10 @@ internal class DesktopState(
     }
 
     private fun identityChanged(clearOnline: Boolean) {
+        if (roaming.active || roaming.pendingPreset != null || roamingJob?.isActive == true) {
+            leaveRoaming()
+            roamingOpen = false
+        }
         if (clearOnline) {
             player.clearOnlineQueue()
             if (player.current == null) {

@@ -312,6 +312,17 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         current.addMediaItems(if (prepend) 0 else current.mediaItemCount, items)
     }
 
+    override fun removeQueueItem(songId: Long): Boolean {
+        val current = controller ?: return false
+        val mediaId = MediaItemMapping.mediaIdFor(songId)
+        val index = (0 until current.mediaItemCount).firstOrNull {
+            current.getMediaItemAt(it).mediaId == mediaId
+        } ?: return false
+        current.removeMediaItem(index)
+        publishSnapshot(current)
+        return true
+    }
+
     override fun playQueueItem(songId: Long): Boolean {
         val current = controller ?: return false
         val mediaId = MediaItemMapping.mediaIdFor(songId)
