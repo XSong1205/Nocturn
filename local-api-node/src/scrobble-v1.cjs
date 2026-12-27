@@ -79,6 +79,20 @@ function buildPld(ctx, resource, source, played) {
   };
 }
 
+// NCBL rejects files inside the batch (e.g. dedup / rate limit) while still returning outer
+// code 200 with an empty successfiles list. Never propagate a 200 code on a failed upload or
+// the caller will mistake a rejected listen for a completed one.
+function failureCode(respBody, fallback = 502) {
+  const raw = respBody?.code;
+  const code = typeof raw === 'number' ? raw
+    : typeof raw === 'string' && /^-?\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  return Number.isInteger(code) && code !== 200 ? code : fallback;
+}
+
+function safeDetails(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
+
 function createScrobbleV1({ upload = doUpload } = {}) {
   return async function scrobbleV1(query) {
     const songId = Number(query.id);
@@ -106,17 +120,18 @@ function createScrobbleV1({ upload = doUpload } = {}) {
       name: typeof query.name === 'string' ? query.name : '',
       artist: typeof query.artist === 'string' ? query.artist : '',
       bitrate: Number(query.bitrate) > 0 ? Number(query.bitrate) : 320,
-      level: typeof query.level === 'string' ? query.level : 'exhigh',
+      level: typeof query.level === 'string' && query.level ? query.level : 'exhigh',
       fee,
       time: totalTime,
     };
-    // NCBL logs describe exactly one played track. Never put the queue playlist id here:
-    // the server may treat a list source as the whole playlist being played, which made one
-    // playback look like uploading a full playlist. Desktop `/scrobble` still receives the
-    // documented playlist/album sourceid on the fallback path.
-    const source = resourceType === 'dj'
-      ? { id: String(songId), type: 'djradio', name: 'list' }
-      : { id: String(songId), type: 'track', name: 'list' };
+    // Documented params: sourceid = source list id (falls back to the song id when omitted),
+    // source = source name (defaults to 'list'). The logged resource itself stays a single track.
+    const rawSourceId = String(query.sourceid ?? '').trim();
+    const source = {
+      id: /^[1-9]\d*$/.test(rawSourceId) ? rawSourceId : String(songId),
+      type: resourceType === 'dj' ? 'djradio' : 'track',
+      name: typeof query.source === 'string' && query.source.trim() ? query.source.trim() : 'list',
+    };
     const metaJson = buildMetaJson(ctx);
     const cookieStr = buildCookieStr(ctx);
     const ts = Math.floor(Date.now() / 1000);
@@ -129,25 +144,25 @@ function createScrobbleV1({ upload = doUpload } = {}) {
     ]);
     try {
       const plv = await upload(ctx, metaJson, plvBody, cookieStr, 'PLV');
-      if (!plv.success) {
-        const rate = plv.respBody?.data?.rate;
+      if (plv?.success !== true) {
+        const rate = plv?.respBody?.data?.rate;
         return {
           status: 200,
           body: {
-            code: plv.respBody?.code || 502,
+            code: failureCode(plv?.respBody),
             msg: `PLV upload failed${rate != null ? ` (rate=${rate})` : ''}`,
-            details: plv.respBody,
+            details: safeDetails(plv?.respBody),
           },
         };
       }
       const pld = await upload(ctx, metaJson, pldBody, cookieStr, 'PLD');
-      if (!pld.success) {
+      if (pld?.success !== true) {
         return {
           status: 200,
           body: {
-            code: pld.respBody?.code || 502,
+            code: failureCode(pld?.respBody),
             msg: 'PLV succeeded but PLD failed',
-            details: { plv: plv.respBody, pld: pld.respBody },
+            details: { plv: safeDetails(plv.respBody), pld: safeDetails(pld?.respBody) },
           },
         };
       }
@@ -157,15 +172,15 @@ function createScrobbleV1({ upload = doUpload } = {}) {
           code: 200,
           data: 'scrobble_v1 上报成功',
           details: {
-            plv: { fileName: plv.fileName, payloadSize: plv.payload.length },
-            pld: { fileName: pld.fileName, payloadSize: pld.payload.length },
+            plv: { fileName: plv.fileName || '', payloadSize: plv.payload?.length ?? 0 },
+            pld: { fileName: pld.fileName || '', payloadSize: pld.payload?.length ?? 0 },
           },
         },
       };
-    } catch (error) {
+    } catch {
       return {
         status: 502,
-        body: { code: 502, msg: `Upload exception: ${error?.message || error}` },
+        body: { code: 502, msg: 'Upload exception' },
       };
     }
   };

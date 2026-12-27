@@ -285,3 +285,58 @@ test('provider installs the zstd fallback before upstream NCBL checks for it', a
     zlib.zstdCompressSync = original;
   }
 });
+
+test('scrobble primary rejects missing, malformed or contradictory details envelopes', async () => {
+  const createScrobbleFallback = require('../src/scrobble-fallback.cjs');
+  const { primarySucceeded } = createScrobbleFallback;
+  for (const bad of [
+    { body: { code: 200, data: 'success' } },
+    { body: { code: 200, details: {} } },
+    { body: { code: 200, details: 'broken' } },
+    { body: { code: 200, details: { startplay: { code: 200 } } } },
+    { body: { code: 200, details: { startplay: { code: 200 }, play: { code: 301, data: 'success' } } } },
+    { body: { code: 301, data: 'success', details: { startplay: { code: 200 }, play: { code: 200 } } } },
+    { body: null },
+  ]) {
+    assert.equal(primarySucceeded(bad), false, JSON.stringify(bad));
+  }
+
+  // When primary returns an unconfirmable envelope, web fallback must run and its own code decides.
+  const calls = [];
+  const report = createScrobbleFallback({
+    primary: async () => ({ status: 200, body: { code: 200, data: 'success', details: {} } }),
+    web: async (action) => {
+      calls.push(action);
+      return { status: 200, body: { code: action === 'startPlay' ? 200 : 250, msg: 'rejected' } };
+    },
+  });
+  const result = await report({ id: '347230', sourceid: '12345', time: 120 }, {});
+  assert.deepEqual(calls, ['startPlay', 'play']);
+  assert.equal(result.body.code, 250);
+});
+
+test('scrobble fallback normalizes malformed or throwing web responses to non-200 codes', async () => {
+  const createScrobbleFallback = require('../src/scrobble-fallback.cjs');
+  for (const badPlay of [undefined, null, {}, { body: null }, { body: 'bad' }, { body: {} }]) {
+    const report = createScrobbleFallback({
+      primary: async () => ({ status: 200, body: { code: 200, details: { startplay: { code: 200 }, play: { code: 250 } } } }),
+      web: async (action) => (action === 'startPlay' ? { status: 200, body: { code: 200 } } : badPlay),
+    });
+    const result = await report({ id: '347230', sourceid: '12345', time: 120 }, {});
+    assert.equal(typeof result.body.code, 'number');
+    assert.notEqual(result.body.code, 200);
+  }
+
+  const throwingReport = createScrobbleFallback({
+    primary: async () => { throw Object.assign(new Error('eapi down'), { body: { code: 502 } }); },
+    web: async () => { throw Object.assign(new Error('web down'), { body: { code: 301 } }); },
+  });
+  const thrown = await throwingReport({ id: '347230', sourceid: '12345', time: 120 }, {});
+  assert.equal(thrown.body.code, 301);
+
+  const webOk = createScrobbleFallback({
+    primary: async () => { throw new Error('eapi network error'); },
+    web: async (action) => ({ status: 200, body: { code: action === 'startPlay' ? 200 : '200', data: 'success' } }),
+  });
+  assert.equal((await webOk({ id: '347230', sourceid: '12345' }, {})).body.code, 200);
+});

@@ -38,17 +38,16 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -67,22 +66,36 @@ import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeBreathingDo
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsMotionConfig
 import dev.nocturn.app.data.model.LyricLine
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.ui.components.rememberHaptics
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-// Fluid, critically-damped Apple Music style animation curves.
-// When seeking or rewinding backwards, the per-row spring chain is bypassed to prevent row overlap.
-private val LineScrollChain = LyricsScrollChain(
-    stiffness = 200f,
-    damping = 28f,
-    coupling = 0.15f,
-    distanceFalloff = 0.15f,
-    minResponse = 0.75f,
+// Fluid, near-critically-damped scroll with smooth neighbor coupling. Distant rows are slightly
+// overdamped so the cascade converges without jelly wobble; `minResponse` 0.5 lets far rows trail
+// instead of clamping at 0.75 and bunching behind the leader.
+internal val LineScrollChain = LyricsScrollChain(
+    stiffness = 280f,
+    damping = 32f,
+    coupling = 0.28f,
+    distanceFalloff = 0.10f,
+    minResponse = 0.50f,
 )
-private val LineScrollAnimation = tween<Float>(580, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
+// Non-zero initial slope (0.12 y handle) moves with the vocal onset, with a long soft tail (0.2, 1)
+// so arrival at the reading anchor is gradual rather than a hard stop.
+internal val LineScrollAnimation = tween<Float>(560, easing = CubicBezierEasing(0.22f, 0.12f, 0.2f, 1f))
+
+/** Per-line distance step (dp) for progressive row blur; converted to px for upstream `blurDelta`. */
+internal val LyricBlurDeltaPerLine = 1.35.dp
+
+/** Pure direction tracker for the renderer's non-observable IntArray [lastIndex, isBackward]. */
+internal fun updateLyricDirection(state: IntArray, index: Int) {
+    val previous = state[0]
+    if (index < previous) state[1] = 1 else if (index > previous) state[1] = 0
+    state[0] = index
+}
 
 internal fun Typography.lyricLineStyle(compact: Boolean) = if (compact) {
     headlineMedium
@@ -124,6 +137,7 @@ internal fun LyricsView(
     positionOverride: Boolean = false,
     songId: Long? = null,
     onLineLongClick: ((Int) -> Unit)? = null,
+    motionConfig: LyricsMotionConfig = LyricsMotionConfig.Default,
 ) {
     val currentStage = when {
         lyrics.isEmpty && loading -> LyricsStage.Loading
@@ -169,7 +183,8 @@ internal fun LyricsView(
                         )
                         LyricsRenderer(
                             lyrics, synced, order, listState, position, onLineClick, interaction,
-                            showTranslation, showRomanization, positionOverride, Modifier.fillMaxSize(),
+                            showTranslation, showRomanization, positionOverride, motionConfig,
+                            Modifier.fillMaxSize(),
                         )
                     }
                 }
@@ -191,24 +206,19 @@ private fun LyricsRenderer(
     showTranslation: Boolean,
     showRomanization: Boolean,
     scrubbing: Boolean,
+    motionConfig: LyricsMotionConfig,
     modifier: Modifier,
 ) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
-    val currentLineIndex by remember(lyrics, position) {
-        derivedStateOf { lyrics.indexAt(position.intValue.toLong()) }
-    }
-    val previousIndexRef = remember(lyrics) { intArrayOf(currentLineIndex) }
-    var isBackward by remember(lyrics) { mutableStateOf(false) }
-
-    val activeIndex = currentLineIndex
-    if (activeIndex != previousIndexRef[0]) {
-        if (activeIndex < previousIndexRef[0]) {
-            isBackward = true
-        } else if (activeIndex > previousIndexRef[0]) {
-            isBackward = false
+    // Track [lastIndex, isBackward] in a plain IntArray inside derivedStateOf so no Compose state
+    // is written during composition (avoids snapshot churn and keeps chain bypass stateless).
+    val directionState = remember(lyrics, position) { intArrayOf(lyrics.indexAt(position.intValue.toLong()), 0) }
+    val isBackward by remember(lyrics, position, directionState) {
+        derivedStateOf {
+            updateLyricDirection(directionState, lyrics.indexAt(position.intValue.toLong()))
+            directionState[1] != 0
         }
-        previousIndexRef[0] = activeIndex
     }
 
     val currentLine by remember(lyrics, position) {
@@ -216,16 +226,11 @@ private fun LyricsRenderer(
     }
     val timeProvider = remember(position) { { position.intValue } }
     val typography = MaterialTheme.typography
-    val onClick = remember(lyrics, synced, order, onLineClick, haptics) {
+    val onClick = remember(lyrics, synced, order, onLineClick, haptics, directionState) {
         { clicked: ISyncedLine ->
             val index = order.getOrNull(synced.lines.indexOfFirst { it === clicked }) ?: -1
             if (index in lyrics.lines.indices) {
-                if (index < previousIndexRef[0]) {
-                    isBackward = true
-                } else if (index > previousIndexRef[0]) {
-                    isBackward = false
-                }
-                previousIndexRef[0] = index
+                updateLyricDirection(directionState, index)
                 if (onLineClick != null) {
                     lyrics.lines.getOrNull(index)?.let { haptics.confirm(); onLineClick(it) }
                 }
@@ -234,6 +239,7 @@ private fun LyricsRenderer(
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val compact = maxHeight < 320.dp || maxWidth < 300.dp
+        val density = LocalDensity.current
         val colors = MaterialTheme.colorScheme
         val mainStyle = typography.lyricLineStyle(compact)
         val captionStyle = typography.lyricCaptionStyle(compact, colors.onSurface)
@@ -265,17 +271,20 @@ private fun LyricsRenderer(
             blendMode = BlendMode.SrcOver,
             // Blur cached row layers, never the whole scrolling viewport. Browsing removes the blur.
             useBlurEffect = lyricsBlurAvailable,
-            blurDelta = 1.5f,
+            // Upstream blurDelta is in pixels (per distance step), not dp. Convert explicitly so
+            // high-density screens get consistent soft blur instead of sub-pixel step rounding.
+            blurDelta = with(density) { LyricBlurDeltaPerLine.toPx() },
             showTranslation = showTranslation,
             showPhonetic = showRomanization,
             anchor = LyricsAnchor.Fraction(if (compact) 0.20f else 0.13f),
-            topFade = LyricsFade.Fraction(if (compact) 0.06f else 0.10f),
-            bottomFade = LyricsFade.Fraction(if (compact) 0.10f else 0.18f),
+            topFade = LyricsFade.Fraction(if (compact) 0.08f else 0.12f),
+            bottomFade = LyricsFade.Fraction(if (compact) 0.14f else 0.20f),
             itemSpacing = if (compact) 12.dp else 22.dp,
-            keepAliveZone = 24.dp,
+            keepAliveZone = 48.dp,
             scrollAnimationSpec = LineScrollAnimation,
             scrollChain = if (scrubbing || isBackward) null else LineScrollChain,
             autoScrollResumeDelayMillis = 3_500,
+            motionConfig = motionConfig,
         )
         androidx.compose.animation.AnimatedVisibility(
             visible = listState.isManualScrolling,

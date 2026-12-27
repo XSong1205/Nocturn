@@ -37,6 +37,7 @@ import dev.nocturn.localapi.client.relayPlayStateSubmit
 import dev.nocturn.localapi.client.playStart
 import dev.nocturn.localapi.client.scrobble
 import dev.nocturn.localapi.client.scrobbleV1
+import dev.nocturn.localapi.client.uploadDeviceName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -681,6 +682,28 @@ internal class SharedMusicRepository(
         guarded { sessionStore.restore(api) }
     }
 
+    override suspend fun uploadLoginDeviceName(deviceName: String): String = withContext(Dispatchers.IO) {
+        guarded {
+            val cleaned = deviceName.trim()
+            require(
+                cleaned.length in 1..LoginDeviceBranding.MAX_DEVICE_NAME_LENGTH &&
+                    cleaned.none { it == '\r' || it == '\n' || it == '\u0000' },
+            ) { "Device name must contain 1 to ${LoginDeviceBranding.MAX_DEVICE_NAME_LENGTH} characters." }
+            val (cookie, _) = loginIdentity()
+            try {
+                NeteaseJson.ensureSuccess(api().uploadDeviceName(cleaned, cookie))
+            } catch (error: NeteaseBusinessException) {
+                // 400 is normally mapped to "没有找到相关内容"; give rename-specific feedback instead.
+                when (error.businessCode) {
+                    400, 422 -> throw MusicRepositoryException(Kind.Service, "设备名称不符合要求，请缩短或更换文案。", error)
+                    509 -> throw MusicRepositoryException(Kind.Service, "操作太频繁，请稍后再试。", error)
+                    else -> throw error
+                }
+            }
+            cleaned
+        }
+    }
+
     override suspend fun musicMembership(): MusicMembership = withContext(Dispatchers.IO) {
         guarded {
             val (cookie, profile) = loginIdentity()
@@ -1019,6 +1042,7 @@ internal class SharedMusicRepository(
             require(songId > 0 && timeSeconds > 0) { "A positive song ID and positive played time are required." }
             val cookie = cookieOrNull()
             val resolvedSourceId = sourceId?.takeIf { it > 0 } ?: songId
+            val resolvedSourceName = source.ifBlank { "list" }
             // NCBL is primary: its desktop PLV/PLD logs carry the metadata used for cross-device
             // listening state. Embedded Node 18 gets a zstd polyfill so the upload is accepted.
             val encrypted = try {
@@ -1026,11 +1050,11 @@ internal class SharedMusicRepository(
                     id = songId,
                     time = timeSeconds,
                     total = totalSeconds?.takeIf { it > 0 } ?: timeSeconds,
-                    // NCBL logs a single played track. Passing the playlist id here made the
-                    // server treat one listen as the whole playlist; keep the queue source only
-                    // for the documented non-encrypted fallback below.
-                    sourceId = songId,
-                    source = "song",
+                    // Documented /scrobble/v1 params: sourceid is the source list id and source
+                    // is the source name (defaults to "list" upstream). Each log record still
+                    // describes one song (id = songId).
+                    sourceId = resolvedSourceId,
+                    source = resolvedSourceName,
                     name = songName,
                     artist = artistName,
                     bitrate = level?.let { ncblBitrate(it) },
@@ -1044,7 +1068,11 @@ internal class SharedMusicRepository(
             } catch (_: Exception) {
                 null
             }
-            if (encrypted?.int("code") == 200) return@guarded true
+            if (isScrobbleSuccess(encrypted)) return@guarded true
+            // 401 is produced locally before any NCBL upload when MUSIC_U is absent. Falling
+            // back to unauthenticated desktop/web logs can ACK with code 200 without ever
+            // counting the listen on an account, so report failure without a duplicate send.
+            if (encrypted?.int("code") == 401) return@guarded false
             // Fallback: documented non-encrypted desktop /scrobble, then (inside Node) web logs.
             val fallback = try {
                 api().scrobble(
@@ -1058,8 +1086,19 @@ internal class SharedMusicRepository(
             } catch (_: Exception) {
                 null
             }
-            fallback?.int("code") == 200
+            isScrobbleSuccess(fallback)
         }
+    }
+
+    private fun isScrobbleSuccess(body: JsonObject?): Boolean {
+        if (body?.int("code") != 200) return false
+        val details = body["details"] ?: return true
+        if (details !is JsonObject) return false
+        val hasDesktopLogs = "startplay" in details || "play" in details
+        if (!hasDesktopLogs) return true
+        val startplay = details["startplay"] as? JsonObject
+        val play = details["play"] as? JsonObject
+        return startplay?.int("code") == 200 && play?.int("code") == 200
     }
 
     private fun ncblBitrate(quality: AudioQuality): Int = when (quality) {

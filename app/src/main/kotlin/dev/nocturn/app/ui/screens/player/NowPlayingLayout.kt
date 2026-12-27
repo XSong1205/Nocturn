@@ -427,7 +427,7 @@ private fun SinglePaneLyrics(
     }
 }
 
-private val ImmersionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+internal val ImmersionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 @Composable
 private fun PlayerHeader(

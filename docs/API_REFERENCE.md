@@ -4,7 +4,7 @@
 
 来源：[部署服务文档](https://ncmapi.rpixel.online/docs/)；Docsify 页面实际加载 [home.md](https://ncmapi.rpixel.online/docs/home.md)。2026-11-01 19:21 重新抓取完整正文，发现相较上次快照新增 41 个正式接口声明，以及仅在示例中新增的 `/comment/add`，共 42 个新文档路径。完整目录、响应核对和证据见 [Docs 重抓记录](DOCS_REFRESH_2026-11-01.md)。本文保留现有实现对照。
 
-参考服务此前返回 `4.36.2`，本次重抓时 `/inner/version` 已返回 `4.41.1`，与当前内置 npm 版本号相同。但新文档中的新版搜索、banner v3 等模块仍不在锁定 npm 包中，不能只按版本号推断模块集合。当前白名单共 80 个接口（其中 `qq/search`、`qq/lyric/qrc` 是非上游的 QQ 音乐路由：匿名、目标主机写死、不转发 Cookie；前者返回规范化歌曲列表，后者返回未解密的 QRC 密文，由 Kotlin 侧解密转换）；上轮新增的 16 个接口重点覆盖歌单发现、歌单维护及收藏库，本轮新增首页用的 `/personalized/newsong`。
+参考服务此前返回 `4.36.2`，本次重抓时 `/inner/version` 已返回 `4.41.1`，与当前内置 npm 版本号相同。但新文档中的新版搜索、banner v3 等模块仍不在锁定 npm 包中，不能只按版本号推断模块集合。当前白名单共 81 个接口（其中 `qq/search`、`qq/lyric/qrc` 是非上游的 QQ 音乐路由：匿名、目标主机写死、不转发 Cookie；前者返回规范化歌曲列表，后者返回未解密的 QRC 密文，由 Kotlin 侧解密转换）；上轮新增的 16 个接口重点覆盖歌单发现、歌单维护及收藏库，本轮新增首页用的 `/personalized/newsong`。
 
 ## 通用调用规则
 
@@ -34,6 +34,15 @@
 `pollQrLogin` 返回类型化扫码状态，只有 803 才接受 Cookie，toString 会脱敏。`restoreSession` 验证已有 Cookie，不重新登录或自动刷新；安全持久化凭证由宿主应用负责。
 
 `/vip/info/v2` 使用锁定的 `vip_info_v2.js` 模块，仅接受当前账号的非空 `cookie`，不开放查询其他用户的 `uid` 参数。Android 登录或切换账号后立即检查，之后每 15 分钟检查一次。以 `data.now` 对照 `redplus` 和 `associator` 的到期时间。网络失败保留同账号最近一次结果，退出账号后恢复非会员音质。
+
+## 登录设备名称上报
+
+- 文档接口 `/deviceinfo/center/upload`（说明章节「上报设备中心设备名称」）：登录后调用，修改当前设备在网易云「登录设备管理」列表里显示的名称。上游 npm `4.41.1` 模块为 `deviceinfo_center_upload.js`，内部以 `eapi` 请求 `/api/deviceinfo/center/upload`，仅提交 `deviceName`（模块支持别名 `name`，本地白名单不开放别名）。
+- 本地白名单路由 `/api/deviceinfo/center/upload`：`deviceName` 与 `cookie` 均为必填，`deviceName` 去首尾空白后须为 1–60 字符且不含换行／NUL；不允许透传 `os`、`deviceId` 等传输层参数。上传沿用请求 Cookie 对象里的 `deviceId`（缺省回退 `global.deviceId`）与 `os`（缺省 `pc`），与登录及后续 eapi 请求的设备标识一致，避免改到同名型号下的其他设备记录。
+- KMP 封装为 `LocalApiEndpoint.DeviceInfoCenterUpload` 与 `LocalApiClient.uploadDeviceName(deviceName, cookie)`，仓储入口为 `MusicRepository.uploadLoginDeviceName(deviceName)`（`SharedMusicRepository` 实现，校验 `code == 200`；业务码 400/422 映射为名称不合规，509 映射为操作频繁，301 沿用登录失效提示，均不重试、不回显上游 `msg`）。
+- 机型与文案（`data/LoginDeviceBranding.kt`，纯 Kotlin，桌面端同样编译）：从 `Build.BRAND` / `MANUFACTURER` / `MODEL` / `DEVICE` 读取并规范化品牌（如 `Redmi` → `REDMI`），去掉型号里重复的品牌前缀（`Redmi K90` + `redmi` → `REDMI K90`）。固定输出 `机型 · Nocturn`（如 `REDMI K90 · Nocturn`），总长限制在 60 字符内。
+- Android 触发与提示（内置隐藏行为，无开关、不在设置页展示）：仅在每次登录成功回调（扫码 / 验证码 / 密码登录统一走 `LoginController` 的 `onAuthenticated`，即 `NocturnViewModel.reportLoginDeviceNameOnLogin`）异步触发，不在 `restoreSession` 恢复本地会话时触发；每次登录均真实上报一次，不做 `uid` 持久去重（仅单次在途任务重叠保护），不阻塞登录流程。成功后只弹 Snackbar `已以 “设备名” 身份登录`；上报失败静默处理，不影响已完成的登录，也不弹额外提示。
+- 文档核对快照与哈希记录保存在已忽略的 `build/reference/deviceinfo-upload-2026-12-27/`（`home.md` SHA-256 `8cd1a20b7b859972a9cc664302f6522d7f0fd213c2ceae4544cfb264e50d94ea`，参考服务 `/inner/version` 为 `4.41.1`）。
 
 ## 找歌、歌曲与播放地址
 
@@ -110,8 +119,8 @@ Android 播放器、网络设置和新音源请求共用会员限制。非会员
 
 约定与实现要点：
 
-- 「听歌打卡」主路径是 NCBL `/scrobble/v1`：Node 适配器写入真实 `fee`、`bitrate_level`、`resource_time` 和实际收听秒数 `time/realtime`，以支持跨端续播状态。NCBL 的 PLV/PLD 始终只描述当前单曲：`sourceId` 使用歌曲自身 id、`sourcetype = "track"`、`source = "list"`；**不能把队列歌单 id 写进 NCBL 来源**，否则一次播放会被服务端当成整张歌单上传。队列来源歌单 id 只在第二层非加密桌面 `/scrobble` 回退时按文档传入。
-- NCBL 失败（未登录/401、PLV 或 PLD 上传失败、业务码非 200、网络异常）时，才回退到文档中的非加密桌面 `/scrobble`（`id`、`sourceid`、`time`）。该路由内部再失败时才回退官方网页日志：`clientlogusf.music.163.com` 的 weapi `/weapi/feedback/weblog`，带 `x-music-web-os: web3`、`Origin/Referer: https://music.163.com`、`csrf_token` 和 `mainSite/mainSiteWeb = "2"`、`content: ""`，先发 `startPlay` 再发 `play`（`time/wifi/download`）。网页接口仅作最后备用，避免 PC 登录态直接调用网页接口触发风控。
+- 「听歌打卡」主路径是 NCBL `/scrobble/v1`：Node 适配器写入真实 `fee`、`bitrate_level`、`resource_time` 和实际收听秒数 `time/realtime`，以支持跨端续播状态。参数按文档对齐：记录内 `id` 始终是当前单曲 id，`sourceId` 取 `sourceid`（未传或非法时回退为歌曲 id），`sourcetype = "track"`，`source` 取来源名称（未传时默认 `list`）；`total` 缺省回退为 `time`。`fee` 仅传 0/1/4/8，其他上游标记省略后由适配器取默认，避免本地参数校验 400。
+- NCBL 失败（PLV 或 PLD 上传失败、业务码非 200、`successfiles` 未包含本次文件但外层仍为 200、网络异常）时才回退到文档中的非加密桌面 `/scrobble`（必选 `id`、`sourceid`，可选 `time`）；外层 200 但文件被拒的情况在适配器内统一映射为非 200 业务码。缺少 `MUSIC_U` 的本地 401 直接判定失败、不再回退，避免匿名 `/scrobble` 返回 200 却未计入账号。同一收听轮次由 `roundSettled` 只结算一次，重复回调不会二次打卡。该路由内部再失败时才回退官方网页日志：`clientlogusf.music.163.com` 的 weapi `/weapi/feedback/weblog`，带 `x-music-web-os: web3`、`Origin/Referer: https://music.163.com`、`csrf_token` 和 `mainSite/mainSiteWeb = "2"`、`content: ""`，先发 `startPlay` 再发 `play`（`time/wifi/download`）。网页接口仅作最后备用，避免 PC 登录态直接调用网页接口触发风控。
 - 内置 Node 18 没有原生 `zlib.zstdCompressSync`。LocalAPI 在加载上游模块前注入一个纯 JS 的 RFC 8878 合法 zstd Raw_Block 帧编码器，因此 NCBL 上传不再错误退回 gzip；`/api/scrobble/v1` 现在是打卡主路径。
 - 客户端把一轮收听建模为「首次真实播放 → 轮次结束」：`播放信息上传` 在首次真实播放时单独发送桌面 `startplay`；`听歌打卡` 只在切歌、自然播完、单曲循环重新开始或停止时按实际累计播放时长结算一次。暂停不结算，暂停恢复不重复发送开始日志，单曲循环每一遍重新开始新轮次。
 - 触发以「已上报的歌曲」为基准（`trackedSong`），不能用 UI 状态推导的换歌标记：`playResolvedSongs` 会在媒体会话确认前把新歌写进 `player.song`，导致首首歌的换歌标记恒为 `false`，整条上报链路不会启动。

@@ -22,6 +22,7 @@ enum class LocalApiEndpoint(val path: String) {
     CaptchaVerify("captcha/verify"),
     LoginCellphone("login/cellphone"),
     Logout("logout"),
+    DeviceInfoCenterUpload("deviceinfo/center/upload"),
     SearchHotDetail("search/hot/detail"),
     LyricNew("lyric/new"),
     Personalized("personalized"),

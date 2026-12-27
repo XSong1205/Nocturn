@@ -10,7 +10,7 @@ function parseRecord(body) {
   return { time: Number(time), action, json: JSON.parse(json) };
 }
 
-test('scrobble/v1 uploads one track (never the queue playlist) with NCBL metadata', async () => {
+test('scrobble/v1 uploads one track record with NCBL metadata and documented source params', async () => {
   const uploads = [];
   const report = createScrobbleV1({
     upload: async (_ctx, _meta, body, cookie, label) => {
@@ -59,7 +59,7 @@ test('scrobble/v1 uploads one track (never the queue playlist) with NCBL metadat
       id: '347230',
       bitrate: 999,
       bitrate_level: 'lossless',
-      sourceId: '347230',
+      sourceId: '12345',
       sourcetype: 'track',
       source: 'list',
       fee: 1,
@@ -72,26 +72,53 @@ test('scrobble/v1 uploads one track (never the queue playlist) with NCBL metadat
   assert.equal(pld.record.json.resource_time, 240);
   assert.equal(pld.record.json.end, 'interrupt');
   assert.equal(pld.record.json.fee, 1);
-  assert.equal(pld.record.json.sourceId, '347230');
+  assert.equal(pld.record.json.sourceId, '12345');
   assert.equal(pld.record.json.sourcetype, 'track');
   assert.match(plv.cookie, /MUSIC_U=token/);
   assert.doesNotMatch(plv.cookie, /HttpOnly|Max-Age/);
 });
 
-test('scrobble/v1 falls back to track source when no queue source is available', async () => {
-  let captured;
+test('scrobble/v1 falls back to track id and documented list source defaults when omitted', async () => {
+  const captured = [];
   const report = createScrobbleV1({
     upload: async (_ctx, _meta, body, _cookie, label) => {
-      if (label === 'PLV') captured = parseRecord(body);
+      captured.push(parseRecord(body));
       return { success: true, fileName: 'x', payload: Buffer.alloc(1), respBody: { code: 200 } };
     },
   });
-  await report({ id: '347230', time: 30, source: 'song', cookie: 'MUSIC_U=token' });
-  assert.equal(captured.json.sourceId, '347230');
-  assert.equal(captured.json.sourcetype, 'track');
-  assert.equal(captured.json.source, 'list');
-  assert.equal(captured.json.resource_time, 30);
-  assert.equal(captured.json.fee, 0);
+  await report({ id: '347230', time: 30, cookie: 'MUSIC_U=token' });
+  assert.equal(captured.length, 2);
+  for (const entry of captured) {
+    assert.equal(entry.json.id, '347230');
+    assert.equal(entry.json.sourceId, '347230');
+    assert.equal(entry.json.sourcetype, 'track');
+    assert.equal(entry.json.source, 'list');
+    assert.equal(entry.json.resource_time, 30);
+    assert.equal(entry.json.fee, 0);
+  }
+});
+
+test('scrobble/v1 honors explicit source name and defaults omitted source to list', async () => {
+  let captured;
+  const report = createScrobbleV1({
+    upload: async (_ctx, _meta, body, _cookie, label) => {
+      if (label === 'PLV') captured = parseRecord(body).json;
+      return { success: true, fileName: 'x', payload: Buffer.alloc(1), respBody: { code: 200 } };
+    },
+  });
+  await report({ id: '347230', time: 30, sourceid: '12345', source: 'song', cookie: 'MUSIC_U=token' });
+  assert.equal(captured.id, '347230');
+  assert.equal(captured.sourceId, '12345');
+  assert.equal(captured.source, 'song');
+  // Clamps played time to total and caps played time at total duration.
+  const times = [];
+  await createScrobbleV1({
+    upload: async (_ctx, _meta, body, _cookie, label) => {
+      if (label === 'PLD') times.push(parseRecord(body).json.time);
+      return { success: true, fileName: 'x', respBody: { code: 200, data: { successfiles: ['x'] } } };
+    },
+  })({ id: '347230', time: 500, total: 240, cookie: 'MUSIC_U=token' });
+  assert.deepEqual(times, [240]);
 });
 
 test('scrobble/v1 reports upload failures instead of pretending success', async () => {
@@ -110,4 +137,57 @@ test('scrobble/v1 reports upload failures instead of pretending success', async 
     cookie: 'MUSIC_A=guest',
   });
   assert.equal(unauthorized.body.code, 401);
+});
+
+test('scrobble/v1 never returns code 200 when server accepts HTTP/batch but rejects our file', async () => {
+  const okPlv = { success: true, fileName: 'plv', payload: Buffer.alloc(1), respBody: { code: 200, data: { successfiles: ['plv'] } } };
+  const reportPlvRejected = createScrobbleV1({
+    upload: async (_ctx, _meta, _body, _cookie, label) =>
+      label === 'PLV'
+        ? { success: false, fileName: 'plv', payload: Buffer.alloc(1), respBody: { code: 200, data: { successfiles: [], rate: 0, xinfo: 'dedup' }, message: '' } }
+        : okPlv,
+  });
+  const plvResult = await reportPlvRejected({ id: '347230', time: 120, cookie: 'MUSIC_U=token' });
+  assert.notEqual(plvResult.body.code, 200);
+  assert.equal(plvResult.body.code, 502);
+  assert.match(plvResult.body.msg, /PLV upload failed.*rate=0/);
+
+  const reportPldRejected = createScrobbleV1({
+    upload: async (_ctx, _meta, _body, _cookie, label) =>
+      label === 'PLV'
+        ? okPlv
+        : { success: false, fileName: 'pld', payload: Buffer.alloc(1), respBody: { code: 200, data: { successfiles: [] } } },
+  });
+  const pldResult = await reportPldRejected({ id: '347230', time: 120, cookie: 'MUSIC_U=token' });
+  assert.notEqual(pldResult.body.code, 200);
+  assert.equal(pldResult.body.code, 502);
+  assert.match(pldResult.body.msg, /PLD failed/);
+});
+
+test('scrobble/v1 handles abnormal uploader results and network exceptions without throwing', async () => {
+  for (const bad of [undefined, null, {}, 'bad', { success: 'true' }]) {
+    const report = createScrobbleV1({ upload: async () => bad });
+    const result = await report({ id: '347230', time: 10, cookie: 'MUSIC_U=token' });
+    assert.equal(result.body.code, 502, `unexpected success for ${JSON.stringify(bad)}`);
+  }
+  const throwing = createScrobbleV1({
+    upload: async () => { throw new Error('TLS failed https://clientlog3.music.163.com?MUSIC_U=secret'); },
+  });
+  const thrown = await throwing({ id: '347230', time: 10, cookie: 'MUSIC_U=token' });
+  assert.equal(thrown.body.code, 502);
+  assert.doesNotMatch(thrown.body.msg, /MUSIC_U|clientlog3/);
+
+  const noPayload = createScrobbleV1({
+    upload: async () => ({ success: true }),
+  });
+  const ok = await noPayload({ id: '347230', time: 10, cookie: 'MUSIC_U=token' });
+  assert.equal(ok.body.code, 200);
+  assert.equal(ok.body.details.pld.payloadSize, 0);
+
+  const badParams = await reportBadParams();
+  async function reportBadParams() {
+    const r = createScrobbleV1({ upload: async () => assert.fail('invalid params must not upload') });
+    return [await r({ id: '0', time: 10 }), await r({ id: '347230', time: 0 })];
+  }
+  assert.deepEqual(badParams.map((item) => item.body.code), [400, 400]);
 });

@@ -8,6 +8,7 @@ import dev.nocturn.app.data.model.Song
 data class PlaylistUiState(
     val playlistId: Long = 0,
     val loading: Boolean = true,
+    val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val preparingPlayback: Boolean = false,
     val error: String? = null,

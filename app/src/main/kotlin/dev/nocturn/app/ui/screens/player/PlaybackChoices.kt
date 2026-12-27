@@ -1,6 +1,5 @@
 package dev.nocturn.app.ui.screens.player
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -25,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -33,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import dev.nocturn.app.R
 import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.app.data.model.displayName
+import dev.nocturn.app.ui.components.NeteaseMembershipBadge
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.util.formatCountdown
@@ -169,15 +168,10 @@ private fun QualityMembership(membership: MusicMembership, loggedIn: Boolean, mo
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = modifier,
         )
-        MusicMembership.Vip -> Image(
-            painter = painterResource(R.drawable.netease_vip),
-            contentDescription = "当前身份：黑胶 VIP",
-            modifier = modifier.size(width = 43.5.dp, height = 24.dp),
-        )
-        MusicMembership.Svip -> Image(
-            painter = painterResource(R.drawable.netease_svip),
-            contentDescription = "当前身份：黑胶 SVIP",
-            modifier = modifier.size(width = 44.dp, height = 27.5.dp),
+        MusicMembership.Vip, MusicMembership.Svip -> NeteaseMembershipBadge(
+            membership = membership,
+            height = 20.dp,
+            modifier = modifier,
         )
     }
 }

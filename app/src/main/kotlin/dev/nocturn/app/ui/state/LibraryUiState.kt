@@ -5,6 +5,7 @@ import dev.nocturn.app.data.model.AccountStats
 import dev.nocturn.app.data.model.ColorEngine
 import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
+import dev.nocturn.app.data.model.MusicMembership
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.QrChallenge
 import dev.nocturn.app.data.model.QrLoginState
@@ -32,6 +33,7 @@ data class LibraryUiState(
     val loading: Boolean = true,
     val error: String? = null,
     val profile: AccountProfile? = null,
+    val membership: MusicMembership = MusicMembership.Free,
     val stats: AccountStats? = null,
     val playlists: List<PlaylistSummary> = emptyList(),
     val recentSongs: List<Song> = emptyList(),

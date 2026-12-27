@@ -276,6 +276,7 @@ class LocalApiClientTest {
                     assertEquals("120", body["time"]?.jsonPrimitive?.content)
                     assertEquals("240", body["total"]?.jsonPrimitive?.content)
                     assertEquals("12345", body["sourceid"]?.jsonPrimitive?.content)
+                    assertEquals("list", body["source"]?.jsonPrimitive?.content)
                     assertEquals("夜曲", body["name"]?.jsonPrimitive?.content)
                     assertEquals("周杰伦", body["artist"]?.jsonPrimitive?.content)
                     assertEquals("lossless", body["level"]?.jsonPrimitive?.content)

@@ -175,8 +175,10 @@ Layouts must design for the **available window width** and **platform form facto
   - Top-level tab switching: smooth crossfade animation.
   - Reduced-motion: respect system animation scales; zero-duration instant swaps when animations are disabled.
 - **Accompanist Fluid Lyrics Engine (`docs/LYRICS_UI.md`)**:
-  - Fluid scrolling using 580ms Apple Music fluid curve: `CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)` paired with high-damping spring chains (`stiffness = 200f`, `damping = 28f`, `coupling = 0.15f`).
-  - Monotonic clock: Media3 playback sampling (`elapsedRealtimeNanos`) feeds a single Compose highlight clock.
+  - Fluid scrolling using 560ms fluid curve `CubicBezierEasing(0.22f, 0.12f, 0.2f, 1f)` paired with near-critically damped spring chains (`stiffness = 280f`, `damping = 32f`, `coupling = 0.28f`, `minResponse = 0.50f`). Chain toggles preserve row offsets and ease them to zero.
+  - Motion/blur tuning is exposed via `LyricsMotionConfig` (optional trailing `motionConfig` on `KaraokeLyricsView`/`LyricsView`); prefer tuning existing `KaraokeLyricsView` parameters (`scrollAnimationSpec`, `scrollChain`, `blurDelta` in px, `topFade`/`bottomFade`) first.
+  - Progressive blur is soft-knee capped (`maxRowBlurRadius`), RenderEffects come from the shared sub-pixel `LyricsBlurCache` (disabled below 0.5 px), and layer outsets scale with active blur instead of a fixed 24 dp.
+  - Monotonic clock: Media3 playback sampling (`elapsedRealtimeNanos`) feeds a single Compose highlight clock; sweep position is monotone cubic across syllables.
   - Negative offset prevention: backward seeking, scrubbing, or repeat immediately bypasses the per-line spring chain to eliminate negative-offset row collisions.
 - **Glassmorphism & Backdrop Blur (`GlassBars.kt`, `Blur.kt`)**:
   - Android 12+ (API 31+): hardware-accelerated `layerBackdrop` and `RenderEffect` blur (`blurAvailable`).
@@ -268,6 +270,46 @@ Before publishing, verify the APK's signing certificate with `apksigner verify -
 2. Write user-facing update notes in `docs/releases/v<versionName>.md`, such as `docs/releases/v0.1.122.md`. Summarize notable features, fixes, and any applicable upgrade steps. Commit the notes and `app/version.properties` together so CI reads both from the same revision.
 3. Merge the release commit into `main` or run **Build & Release** manually on the intended revision. CI publishes a new base version under `v<versionName>`. Further commits with the same base version get SemVer build metadata `+fix1`, `+fix2`, and so on in the tag and APK version name. A rerun for the same commit reuses its tag. The existing tags and Android `versionCode` stay unchanged. For a fix release, name the notes file after its tag, for example `docs/releases/v0.1.122+fix1.md`. CI includes the matching Markdown file alongside the generated notes. Docs-only changes require a manual run to publish.
 4. After a successful release from `main`, the cleanup job removes the published notes file from `main` if it still matches the published revision. Verify that the GitHub Release shows the expected tag, APKs, and written update notes.
+
+### 7.2 Release Notes Format (`docs/releases/`)
+
+`docs/releases/v<versionName>.md`（修复发布为 `v<versionName>+fixN.md`）是面向用户的简明发布说明，不是提交日志、代码审查摘要或技术文档。
+
+**分组与格式**
+
+- 常规版本从 `## 更新内容` 开始，用 `###` 按变更大类分组，优先使用 `### UI与交互`、`### 功能与体验`、`### 修复与稳定性` 这类覆盖全篇的标题。所有页面布局、视觉、动画、徽标和控件交互的改动都统一放在 `### UI与交互`，不要再按「歌单」「我的」或单个页面拆节。
+- 安卓与 Windows 桌面预览版都有重要差异时，可按 `## 安卓与平板`、`## Windows x64 桌面预览版` 分平台。单点小修复用一段简短说明或几条列表即可，不必勉强分节。
+- 只有需要用户操作或可能影响数据、兼容性时才加 `## 升级说明`，否则省略。
+
+```markdown
+## 更新内容
+
+### UI与交互
+
+- <用户会看到或感受到的变化。>
+
+### 功能与体验
+
+- <新能力、行为变化或用户可感知的修复。>
+```
+
+**写法与篇幅**
+
+- 用简洁自然的简体中文，从用户视角说明“更新了什么”和“对使用有什么影响”。页面、按钮和模式名称与界面一致，界面标签用「」，`ExoPlayer`、`Windows x64`、`VIP`、`SVIP` 等专有名称保留原写法。
+- 只写结论和必要的适用条件。每条聚焦一件事，一般 1–2 句；每个大类只留最重要的几条，整篇通常不超过约 10 条。次要改动合并或省略，不按文件、提交逐项罗列。
+- 不写内部实现、技术参数、类名、函数名、接口名、状态码、排查过程、测试细节或构建日志；不写空泛夸张和没有依据的承诺，尚未实现或未验证的能力不得写入。完整技术细节留在提交说明和工程文档。
+- 修复条目直接说明原来的用户可见问题和现在的表现；Windows 共享的改动也应在对应平台说明中体现。
+
+**升级与附件**
+
+- 升级说明只写用户需要做的事，或可能受影响的登录状态、本地数据和设置，例如覆盖安装、重新登录、权限、备份恢复；没有适用内容时整节省略。
+- 附件说明必须与本次 CI 实际产物一致。未提供 Windows 安装包时不要写成已附上，需要时沿用「本页附件为 Android APK，Windows 免安装版按 `desktop/README.md` 的说明构建」。
+- 不写账号信息、本机路径或调试信息。
+
+**落盘与提交前核对**
+
+- 基础版本说明与 `app/version.properties` 的版本变更放在同一提交；修复发布按 CI 将使用的完整标签命名。名称必须与版本号或标签一致，否则发布时不会带上对应说明。
+- 提交前对照未发布的代码、资源和文档核对关键事实，但不要照抄提交标题或逐项转述实现；也不要因只改文档而声称已完成构建验证。
 
 ---
 

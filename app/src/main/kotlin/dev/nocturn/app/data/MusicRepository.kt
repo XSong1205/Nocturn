@@ -111,6 +111,13 @@ interface MusicRepository {
     /** Restores and validates the stored account session. Null means anonymous. */
     suspend fun restoreSession(): AccountProfile?
 
+    /**
+     * Reports a custom display name to NetEase 「登录设备管理」 for the current session's device
+     * (upstream `/deviceinfo/center/upload`). Returns the applied name; implementations that do
+     * not support device branding may treat it as a no-op.
+     */
+    suspend fun uploadLoginDeviceName(deviceName: String): String = deviceName.trim()
+
     /** Current account's streaming rights. Offline repositories can use the login profile. */
     suspend fun musicMembership(): MusicMembership = session.value.initialMembership()
 

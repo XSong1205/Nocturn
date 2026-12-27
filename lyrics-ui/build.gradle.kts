@@ -24,11 +24,17 @@ dependencies {
     upstreamLyricsSources("com.mocharealm.accompanist:lyrics-ui-android:$lyricsUiVersion:sources@jar")
 }
 
-// Apply Nocturn's caption spacing, colors and press shape to the pinned Apache-2.0 engine.
+// Apply Nocturn's caption spacing, colors and motion/blur tuning to the pinned Apache-2.0 engine.
+// Files placed under src/commonMain/kotlin replace the upstream commonMain file of the same path,
+// so non-trivial overrides stay reviewable Kotlin source instead of string-patching build logic.
 abstract class PrepareLyricsSources : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val archive: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val localCommonDir: DirectoryProperty
 
     @get:OutputDirectory
     abstract val commonSources: DirectoryProperty
@@ -46,45 +52,26 @@ abstract class PrepareLyricsSources : DefaultTask() {
             from(upstream) { extractSourceSet("androidMain") }
             into(androidSources)
         }
+        val localDir = localCommonDir.get().asFile
+        val overrides = localCommonDir.get().asFileTree.files
+            .map { it.relativeTo(localDir).invariantSeparatorsPath }
+            .toSet()
         val captionGap = "5f"
         files.sync {
-            from(upstream) { extractSourceSet("commonMain") }
-            into(commonSources)
-            filesMatching("**/LyricsLineItem.kt") {
-                filter { line: String ->
-                    line.replace(
-                        "import com.mocharealm.gaze.capsule.ContinuousRoundedRectangle",
-                        "import androidx.compose.material3.MaterialTheme",
-                    ).replace("clip(ContinuousRoundedRectangle(8.dp))", "clip(MaterialTheme.shapes.small)")
-                        // The interaction box covers every wrapped row and both captions. Keep
-                        // upstream hit testing, ripple clipping and click-to-follow behavior.
-                        .replace(
-                            "isInteractive: Boolean = true,",
-                            "isInteractive: Boolean = true,\n    interaction: (@Composable (() -> Unit) -> Modifier)? = null,",
-                        )
-                        .replace(
-                            ".combinedClickable(onClick = onLineClicked, onLongClick = onLinePressed)",
-                            ".then(interaction?.invoke(onLineClicked) ?: Modifier.combinedClickable(onClick = onLineClicked, onLongClick = onLinePressed))",
-                        )
-                }
-            }
-            filesMatching("**/PreparedLineText.kt") {
-                filter { line: String ->
-                    when (line.trim()) {
-                        "activeColor.copy(alpha = activeColor.alpha * FocusedRowUnlitAlpha)," ->
-                            line.replace(line.trim(), "layout.layoutInput.style.color.takeOrElse { activeColor },")
-                        "drawText(layout, paints.phoneticColor)" ->
-                            line.replace("paints.phoneticColor", "layout.layoutInput.style.color.takeOrElse { paints.phoneticColor }")
-                        "8f" -> line.replace("8f", captionGap)
-                        else -> line
+            from(upstream) {
+                extractSourceSet("commonMain")
+                eachFile {
+                    val segments = relativePath.segments.drop(1)
+                    val targetRel = segments.joinToString("/")
+                    if (targetRel in overrides) {
+                        exclude()
+                    } else {
+                        relativePath = RelativePath(true, *segments.toTypedArray())
                     }
                 }
             }
-            filesMatching("**/LyricsItemHeight.kt") {
-                filter { line: String -> line.replace("extent += 8f * density", "extent += $captionGap * density") }
-            }
-            // Publish a complete replacement atomically. Width and typography changes must
-            // keep the previous scene attached, while new lyrics start with a clean scene.
+            into(commonSources)
+            // Scene identity survives width/typography/color updates so active animations continue.
             filesMatching("**/RememberLyricsScene.kt") {
                 filter { line: String ->
                     line.replace("remember(request, preparedLyrics)", "remember(request.lyrics, preparedLyrics)")
@@ -93,17 +80,20 @@ abstract class PrepareLyricsSources : DefaultTask() {
                         .replace("LaunchedEffect(sceneState, color", "LaunchedEffect(sceneState, session, color")
                 }
             }
-            filesMatching("**/KaraokeLyricsView.kt") {
+            filesMatching("**/LyricsItemHeight.kt") {
+                filter { line: String -> line.replace("extent += 8f * density", "extent += $captionGap * density") }
+            }
+            // Route per-syllable glow blur through the shared sub-pixel RenderEffect cache instead
+            // of allocating 64 BlurEffect objects per line and per raster.
+            filesMatching("**/PreparedTextRaster.kt") {
                 filter { line: String ->
-                    line.replace("8f * density.density", "$captionGap * density.density")
-                        .replace(
-                            "scrollChain: LyricsScrollChain? = LyricsScrollChain(),",
-                            "scrollChain: LyricsScrollChain? = LyricsScrollChain(),\n    lineInteraction: (@Composable (Int, () -> Unit) -> Modifier)? = null,",
-                        )
-                        .replace(
-                            "onLinePressed = { onLinePressed(line) },",
-                            "onLinePressed = { onLinePressed(line) },\n                            interaction = lineInteraction?.let { row -> { click -> row(index, click) } },",
-                        )
+                    when {
+                        "paints.blurEffects[shadowIndex]" in line ->
+                            line.replace("paints.blurEffects[shadowIndex]", "LyricsBlurCache.glowEffect(shadowIndex)")
+                        line.trim() == "import com.mocharealm.accompanist.lyrics.ui.internal.diagnostics.traceLyrics" ->
+                            line + "\nimport com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsBlurCache"
+                        else -> line
+                    }
                 }
             }
         }
@@ -112,14 +102,12 @@ abstract class PrepareLyricsSources : DefaultTask() {
     private fun CopySpec.extractSourceSet(sourceSet: String) {
         include("$sourceSet/com/mocharealm/accompanist/lyrics/ui/**/*.kt")
         includeEmptyDirs = false
-        eachFile {
-            relativePath = RelativePath(true, *relativePath.segments.drop(1).toTypedArray())
-        }
     }
 }
 
 val prepareLyricsSources by tasks.registering(PrepareLyricsSources::class) {
     archive.set(layout.file(upstreamLyricsSources.elements.map { it.single().asFile }))
+    localCommonDir.set(layout.projectDirectory.dir("src/commonMain/kotlin"))
     // AGP looks for baselineProfiles beside Kotlin source directories.
     commonSources.set(layout.buildDirectory.dir("generated/lyrics/commonMain/kotlin"))
     androidSources.set(layout.buildDirectory.dir("generated/lyrics/androidMain/kotlin"))
@@ -160,6 +148,12 @@ kotlin {
         }
         androidMain {
             kotlin.srcDir(prepareLyricsSources.flatMap { it.androidSources })
+        }
+        jvmTest {
+            dependencies {
+                implementation(kotlin("test-junit"))
+                implementation("junit:junit:4.13.2")
+            }
         }
     }
     jvmToolchain(21)

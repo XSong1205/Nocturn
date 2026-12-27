@@ -759,14 +759,33 @@ private fun PlaylistRoute(id: Long, model: NocturnViewModel) {
     // The expanded player owns back; the page must not swallow that gesture to close its search.
     val playerState = model.player.collectAsStateWithLifecycle()
     val playerVisible by remember { derivedStateOf { playerState.value.visible } }
+    val playlistState = rememberLastNonNull(entry) ?: PlaylistUiState(playlistId = id, loading = true)
+    // Full-playlist playback pages through the API in default order; client-side sorted or
+    // filtered lists play the exact order on screen.
+    val isDefaultOrder: (List<Song>) -> Boolean = { list ->
+        val base = playlistState.songs
+        base.isNotEmpty() && list.size >= base.size &&
+            list.take(base.size).map { it.id } == base.map { it.id }
+    }
     PlaylistScreen(
-        state = rememberLastNonNull(entry) ?: PlaylistUiState(playlistId = id, loading = true),
+        state = playlistState,
         onBack = { model.back() },
-        onPlayAll = { model.playPlaylist(id) },
-        onSongClick = { song, _ -> model.playPlaylist(id, song.id) },
+        onPlayAll = { songs ->
+            if (isDefaultOrder(songs)) model.playPlaylist(id) else model.playAll(songs)
+        },
+        onSongClick = { song, list ->
+            if (isDefaultOrder(list)) {
+                model.playPlaylist(id, song.id)
+            } else {
+                model.playSongs(list, list.indexOfFirst { it.id == song.id }.coerceAtLeast(0))
+            }
+        },
         onSongMore = model::openSongActions,
         onLoadMore = { model.loadMorePlaylist(id) },
         onRetry = { model.loadPlaylist(id) },
+        onRefresh = { model.refreshPlaylist(id) },
+        onShufflePlay = { model.playPlaylistShuffle(id) },
+        onNotify = model::notifyUser,
         onSubscribeToggle = { model.togglePlaylistSubscription(id) },
         searchBackEnabled = !playerVisible,
         onHeartbeatMode = {

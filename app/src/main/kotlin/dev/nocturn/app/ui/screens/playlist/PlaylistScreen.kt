@@ -5,50 +5,74 @@
 
 package dev.nocturn.app.ui.screens.playlist
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -63,6 +87,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -88,7 +114,6 @@ import dev.nocturn.app.ui.components.LocalBottomChromePadding
 import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.ScreenError
 import dev.nocturn.app.ui.components.ScreenLoading
-import dev.nocturn.app.ui.components.SectionHeader
 import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberHaptics
@@ -98,18 +123,18 @@ import dev.nocturn.app.ui.components.songListItems
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.state.PlaylistUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
+import java.text.Collator
+import java.util.Locale
 
 /**
- * 歌单 / 排行榜详情页。
+ * 歌单 / 排行榜详情页（Material 3 Expressive）。
  *
- * 沉浸式头部（大封面 + 渐变环境光 + 名称 / 创建者 / 播放量 / 标签 / 可展开简介）+ 悬浮返回栏，
- * 动作区用一个 Expressive ButtonGroup 承载播放全部、收藏切换与心动模式，曲目列表触底自动分页。
- *
- * 右上角搜索图标打开 **本歌单内搜索**：只在当前歌单已加载的歌曲里筛选，不跳转全局搜索，
- * 退出搜索（关闭按钮 / 返回手势）后仍停留在本页，并恢复原来的滚动位置。
- * 歌曲行保持简洁：只在行尾保留一个「更多」入口，收藏、下载等操作都在共享的更多菜单里。
- *
- * [searchBackEnabled] 由宿主在播放器等覆盖层占用返回时置为 false，避免本页抢走那次返回。
+ * - Hero：大封面、强调标题、创建者与播放量、标签与可展开简介。
+ * - 动作层级：Filled 主按钮「播放全部」（ButtonShapes 按压形变）+ FilledTonal 次动作「心动模式」
+ *   与订阅开关；窄屏 / 大字体下自动切换紧凑排列，绝不把「播放全部」塞进溢出菜单。
+ * - 驻留「全部播放」：内联动作区随 Hero 滚出视口后，顶栏下方出现毛玻璃驻留操作条，提供
+ *   「播放全部」、随机播放与心动模式；顶栏本身保留搜索与歌单菜单。
+ * - 列表工具：默认 / 倒序 / 歌名 / 歌手排序、随机播放、下拉刷新、歌单内搜索与触底分页。
  */
 @Composable
 fun PlaylistScreen(
@@ -121,8 +146,11 @@ fun PlaylistScreen(
     onSongMore: (Song) -> Unit = {},
     onLoadMore: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onRefresh: () -> Unit = onRetry,
     onSubscribeToggle: () -> Unit = {},
     onHeartbeatMode: () -> Unit = {},
+    onShufflePlay: (() -> Unit)? = null,
+    onNotify: (String) -> Unit = {},
     searchBackEnabled: Boolean = true,
 ) {
     val detail = state.detail
@@ -149,6 +177,8 @@ fun PlaylistScreen(
                     else -> EmptyState(
                         title = "找不到这个歌单",
                         message = "可能已下架或设为私密",
+                        actionLabel = "重试",
+                        onAction = onRetry,
                     )
                 }
             }
@@ -166,8 +196,11 @@ fun PlaylistScreen(
         onSongMore = onSongMore,
         onLoadMore = onLoadMore,
         onRetry = onRetry,
+        onRefresh = onRefresh,
         onSubscribeToggle = onSubscribeToggle,
         onHeartbeatMode = onHeartbeatMode,
+        onShufflePlay = onShufflePlay,
+        onNotify = onNotify,
         searchBackEnabled = searchBackEnabled,
     )
 }
@@ -183,28 +216,36 @@ private fun PlaylistContent(
     onSongMore: (Song) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
+    onRefresh: () -> Unit,
     onSubscribeToggle: () -> Unit,
     onHeartbeatMode: () -> Unit,
+    onShufflePlay: (() -> Unit)?,
+    onNotify: (String) -> Unit,
     searchBackEnabled: Boolean,
 ) {
     val listState = rememberLazyListState()
-    var descriptionExpanded by rememberSaveable { mutableStateOf(false) }
+    var descriptionExpanded by rememberSaveable(detail.id) { mutableStateOf(false) }
 
     // In-page search. It only filters this playlist's own tracks and never hands control to the
     // global search tab, so leaving it always lands back on this page.
     var searchActive by rememberSaveable(detail.id) { mutableStateOf(false) }
     var query by rememberSaveable(detail.id) { mutableStateOf("") }
+    var sortOrderName by rememberSaveable(detail.id) { mutableStateOf(PlaylistSortOrder.Default.name) }
+    val sortOrder = PlaylistSortOrder.entries.firstOrNull { it.name == sortOrderName }
+        ?: PlaylistSortOrder.Default
+
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val haptics = rememberHaptics()
+    val context = LocalContext.current
+    val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
 
     val exitSearch = {
         searchActive = false
         query = ""
     }
 
-    // Back first leaves search, then (once it is closed) the page's normal back applies.
     BackHandler(enabled = searchActive && searchBackEnabled) {
         haptics.tap()
         exitSearch()
@@ -221,6 +262,13 @@ private fun PlaylistContent(
             focusManager.clearFocus()
             keyboard?.hide()
         }
+    }
+
+    val collator = remember {
+        runCatching { Collator.getInstance(Locale.CHINA) }.getOrElse { null }
+    }
+    val displayedSongs = remember(state.songs, sortOrder, collator) {
+        sortSongs(state.songs, sortOrder, collator)
     }
 
     val normalizedQuery = query.trim()
@@ -247,57 +295,131 @@ private fun PlaylistContent(
             onLoadMore()
         }
     }
-    // Once the hero has scrolled away the playlist name appears in the frosted bar.
-    val heroScrolledAway by listState.scrolledPast(160)
 
-    val widthClass = LocalWindowWidthClass.current
-    // One column count for every track list in the app, so the playlist breaks at the same width
-    // as the daily picks and the recent history.
-    val columns = songListColumns()
-    val isWide = widthClass.isAtLeastMedium
+    // Sticky "Play all" appears once the inline action row has scrolled under the top bar.
+    val density = LocalDensity.current
+    val topBarBottomPx = WindowInsets.statusBars.getTop(density) + with(density) { 68.dp.roundToPx() }
+    val actionsPinned by remember(listState, topBarBottomPx) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val actionItem = info.visibleItemsInfo.firstOrNull { it.key == "actions" }
+            if (actionItem != null) {
+                actionItem.offset + actionItem.size <= topBarBottomPx
+            } else {
+                listState.firstVisibleItemIndex >= 2
+            }
+        }
+    }
+    val heroScrolledAway by listState.scrolledPast(140)
+
+    val shuffleAction = {
+        haptics.confirm()
+        if (onShufflePlay != null) onShufflePlay() else onPlayAll(displayedSongs.shuffled())
+    }
+    val sharePlaylist = {
+        haptics.tap()
+        val link = playlistWebLink(detail.id)
+        val text = "${detail.name} · 歌单\n$link"
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, detail.name)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        val shared = runCatching {
+            context.startActivity(Intent.createChooser(intent, "分享歌单"))
+        }.isSuccess
+        if (!shared) {
+            clipboard?.setPrimaryClip(ClipData.newPlainText("歌单链接", link))
+            onNotify("未找到分享应用，已复制歌单链接")
+        }
+    }
+    val copyLink = {
+        haptics.tap()
+        clipboard?.setPrimaryClip(ClipData.newPlainText("歌单链接", playlistWebLink(detail.id)))
+        onNotify("已复制歌单链接")
+    }
+    val toggleSubscribe = {
+        haptics.toggle(on = !detail.subscribed)
+        onSubscribeToggle()
+    }
+    val totalCount = detail.trackCount.coerceAtLeast(state.songs.size)
+    val widthClassColumns = songListColumns()
+    val refreshState = rememberPullToRefreshState()
 
     GlassScaffold(
         modifier = modifier,
         topBar = {
-            if (searchActive) {
-                GlassTopBar(scrolled = true) {
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            exitSearch()
-                        },
-                        modifier = Modifier.testTag("playlist-search-close"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "退出歌单内搜索",
+            Column {
+                if (searchActive) {
+                    GlassTopBar(scrolled = true) {
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                exitSearch()
+                            },
+                            modifier = Modifier.size(48.dp).testTag("playlist-search-close"),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "退出歌单内搜索",
+                            )
+                        }
+                        PlaylistSearchField(
+                            value = query,
+                            onValueChange = { query = it.take(MAX_PLAYLIST_QUERY_LENGTH) },
+                            focusRequester = searchFocusRequester,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
                         )
                     }
-                    PlaylistSearchField(
-                        value = query,
-                        onValueChange = { query = it.take(MAX_PLAYLIST_QUERY_LENGTH) },
-                        focusRequester = searchFocusRequester,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                    )
-                }
-            } else {
-                GlassTopBar(scrolled = heroScrolledAway) {
-                    BarBackButton(onBack = onBack, testTag = "playlist-back")
-                    BarTitle(text = detail.name, visible = heroScrolledAway)
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            query = ""
-                            searchActive = true
-                        },
-                        modifier = Modifier.testTag("playlist-search"),
+                } else {
+                    GlassTopBar(scrolled = heroScrolledAway || actionsPinned) {
+                        BarBackButton(onBack = onBack, testTag = "playlist-back")
+                        BarTitle(text = detail.name, visible = heroScrolledAway || actionsPinned)
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                query = ""
+                                searchActive = true
+                            },
+                            modifier = Modifier.size(48.dp).testTag("playlist-search"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = "搜索歌单",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        PlaylistOverflowMenu(
+                            detail = detail,
+                            onShuffle = shuffleAction,
+                            onRefresh = {
+                                haptics.tap()
+                                onRefresh()
+                            },
+                            onShare = sharePlaylist,
+                            onCopyLink = copyLink,
+                            onSubscribeToggle = toggleSubscribe,
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = actionsPinned,
+                        enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+                            expandVertically(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+                        exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+                            shrinkVertically(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
                     ) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = "搜索歌单",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                        PinnedPlaylistActions(
+                            state = state,
+                            totalCount = totalCount,
+                            sortOrder = sortOrder,
+                            onPlayAll = { onPlayAll(displayedSongs) },
+                            onShuffle = shuffleAction,
+                            onHeartbeatMode = {
+                                haptics.confirm()
+                                onHeartbeatMode()
+                            },
                         )
                     }
                 }
@@ -312,6 +434,8 @@ private fun PlaylistContent(
                 results = results,
                 positions = songPositions,
                 topPadding = topPadding,
+                columns = widthClassColumns,
+                onPlayResults = { onPlayAll(results) },
                 onSongClick = onSongClick,
                 onSongMore = onSongMore,
                 onLoadMore = onLoadMore,
@@ -319,74 +443,293 @@ private fun PlaylistContent(
             )
             return@GlassScaffold
         }
-        // Immersive: the hero's ambient gradient runs under the frosted bar, its content starts
-        // below it.
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("playlist-list"),
-            contentPadding = PaddingValues(bottom = bottomContentPadding(32.dp)),
+        // Immersive: the hero runs under the frosted bar and draws its own topInset; once the
+        // sticky action strip is shown it sits in the same frosted header stack.
+        PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+            state = refreshState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = refreshState,
+                    isRefreshing = state.refreshing,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topPadding),
+                )
+            },
         ) {
-            item(key = "hero") {
-                PlaylistHero(
-                    topInset = topPadding,
-                    detail = detail,
-                    wide = LocalWindowWidthClass.current.isAtLeastMedium,
-                    expanded = descriptionExpanded,
-                    onToggleDescription = { descriptionExpanded = !descriptionExpanded },
-                )
-            }
-            item(key = "actions") {
-                PlaylistActions(
-                    state = state,
-                    detail = detail,
-                    onPlayAll = onPlayAll,
-                    onSubscribeToggle = onSubscribeToggle,
-                    onHeartbeatMode = onHeartbeatMode,
-                )
-            }
-            item(key = "tracks-header") {
-                SectionHeader(
-                    title = "歌曲列表",
-                    subtitle = buildString {
-                        append(detail.trackCount.coerceAtLeast(state.songs.size))
-                        append(" 首")
-                        if (state.hasMore) append("，上滑加载更多")
-                    },
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                    compact = true,
-                )
-            }
-            if (state.songs.isEmpty() && !state.loadingMore) {
-                item(key = "empty-tracks") {
-                    EmptyState(
-                        title = "歌单是空的",
-                        message = "这个歌单里还没有歌曲",
-                        modifier = Modifier.padding(top = 24.dp),
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("playlist-list"),
+                contentPadding = PaddingValues(bottom = bottomContentPadding(32.dp)),
+            ) {
+                item(key = "hero") {
+                    PlaylistHero(
+                        topInset = topPadding,
+                        detail = detail,
+                        wide = LocalWindowWidthClass.current.isAtLeastMedium,
+                        expanded = descriptionExpanded,
+                        onToggleDescription = { descriptionExpanded = !descriptionExpanded },
                     )
                 }
-            }
-            songListItems(
-                songs = state.songs,
-                keyPrefix = "playlist-song",
-                nowPlayingSongId = state.nowPlayingSongId,
-                onSongClick = onSongClick,
-                onSongMore = onSongMore,
-                columns = columns,
-                itemTag = { _, index -> "playlist-song-$index" },
-            )
-            if (state.loadingMore) {
-                item(key = "loading-more") { LoadingMoreRow() }
-            } else if (!state.hasMore && state.songs.isNotEmpty()) {
-                item(key = "list-end") { ListEnd() }
-            }
-            val inlineError = state.error
-            if (inlineError != null) {
-                item(key = "inline-error") {
-                    InlineError(message = inlineError, onRetry = onRetry)
+                item(key = "actions") {
+                    PlaylistActions(
+                        state = state,
+                        detail = detail,
+                        onPlayAll = { onPlayAll(displayedSongs) },
+                        onSubscribeToggle = toggleSubscribe,
+                        onHeartbeatMode = onHeartbeatMode,
+                    )
+                }
+                item(key = "tracks-header") {
+                    PlaylistTracksHeader(
+                        sortOrder = sortOrder,
+                        onSortSelected = { option ->
+                            sortOrderName = option.name
+                        },
+                        totalCount = totalCount,
+                        loadedCount = state.songs.size,
+                        hasMore = state.hasMore,
+                        sortOrderLabel = sortOrder.shortLabel,
+                        onShuffle = shuffleAction,
+                        shuffleEnabled = state.songs.isNotEmpty(),
+                    )
+                }
+                when {
+                    state.songs.isEmpty() && state.loading -> item(key = "tracks-loading") {
+                        ScreenLoading(label = "正在加载歌曲", modifier = Modifier.padding(top = 16.dp))
+                    }
+
+                    state.songs.isEmpty() && !state.loading -> item(key = "empty-tracks") {
+                        EmptyState(
+                            title = "歌单是空的",
+                            message = "这个歌单里还没有歌曲",
+                            modifier = Modifier.padding(top = 16.dp),
+                        )
+                    }
+                }
+                songListItems(
+                    songs = displayedSongs,
+                    keyPrefix = "playlist-song",
+                    nowPlayingSongId = state.nowPlayingSongId,
+                    onSongClick = onSongClick,
+                    onSongMore = onSongMore,
+                    columns = widthClassColumns,
+                    itemTag = { _, index -> "playlist-song-$index" },
+                )
+                if (state.loadingMore) {
+                    item(key = "loading-more") { LoadingMoreRow() }
+                } else if (!state.hasMore && state.songs.isNotEmpty()) {
+                    item(key = "list-end") { ListEnd() }
+                }
+                val inlineError = state.error
+                if (inlineError != null) {
+                    item(key = "inline-error") {
+                        InlineError(message = inlineError, onRetry = onRetry)
+                    }
                 }
             }
+        }
+    }
+}
+
+internal enum class PlaylistSortOrder(val label: String, val shortLabel: String) {
+    Default("默认顺序", "默认"),
+    Reverse("倒序排列", "倒序"),
+    Title("按歌名排序", "歌名"),
+    Artist("按歌手排序", "歌手"),
+}
+
+internal fun sortSongs(
+    songs: List<Song>,
+    order: PlaylistSortOrder,
+    collator: Collator? = runCatching { Collator.getInstance(Locale.CHINA) }.getOrNull(),
+): List<Song> {
+    val compare: (String, String) -> Int = { a, b ->
+        collator?.compare(a, b) ?: a.compareTo(b, ignoreCase = true)
+    }
+    return when (order) {
+        PlaylistSortOrder.Default -> songs
+        PlaylistSortOrder.Reverse -> songs.asReversed()
+        PlaylistSortOrder.Title -> songs.sortedWith { a, b -> compare(a.name, b.name) }
+        PlaylistSortOrder.Artist -> songs.sortedWith { a, b ->
+            val byArtist = compare(a.artistText, b.artistText)
+            if (byArtist != 0) byArtist else compare(a.name, b.name)
+        }
+    }
+}
+
+private fun playlistWebLink(playlistId: Long): String = "https://music.163.com/playlist?id=$playlistId"
+
+// ---------------------------------------------------------------------------------------------
+// Top bar menus and pinned actions
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun PlaylistOverflowMenu(
+    detail: PlaylistDetail,
+    onShuffle: () -> Unit,
+    onRefresh: () -> Unit,
+    onShare: () -> Unit,
+    onCopyLink: () -> Unit,
+    onSubscribeToggle: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            modifier = Modifier.size(48.dp).testTag("playlist-more"),
+        ) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = "歌单更多操作")
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.testTag("playlist-more-menu"),
+        ) {
+            DropdownMenuItem(
+                text = { Text("随机播放") },
+                leadingIcon = { Icon(Icons.Rounded.Shuffle, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onShuffle()
+                },
+                modifier = Modifier.testTag("playlist-menu-shuffle"),
+            )
+            DropdownMenuItem(
+                text = { Text("刷新歌单") },
+                leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onRefresh()
+                },
+                modifier = Modifier.testTag("playlist-menu-refresh"),
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("分享歌单") },
+                leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onShare()
+                },
+                modifier = Modifier.testTag("playlist-menu-share"),
+            )
+            DropdownMenuItem(
+                text = { Text("复制歌单链接") },
+                leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onCopyLink()
+                },
+                modifier = Modifier.testTag("playlist-menu-copy-link"),
+            )
+            if (detail.canSubscribe) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(if (detail.subscribed) "取消收藏歌单" else "收藏歌单") },
+                    leadingIcon = {
+                        Icon(
+                            if (detail.subscribed) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSubscribeToggle()
+                    },
+                    modifier = Modifier.testTag("playlist-menu-subscribe"),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Frosted strip pinned directly under the top bar once the hero's inline actions leave the screen.
+ * Keeps "播放全部" (primary Button), shuffle and heartbeat reachable anywhere in the list.
+ */
+@Composable
+private fun PinnedPlaylistActions(
+    state: PlaylistUiState,
+    totalCount: Int,
+    sortOrder: PlaylistSortOrder,
+    onPlayAll: () -> Unit,
+    onShuffle: () -> Unit,
+    onHeartbeatMode: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    val playEnabled = state.songs.isNotEmpty() && !state.preparingPlayback
+    GlassTopBar(
+        scrolled = true,
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = Modifier.testTag("playlist-pinned-bar"),
+    ) {
+        Button(
+            onClick = {
+                haptics.confirm()
+                onPlayAll()
+            },
+            enabled = playEnabled,
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+            modifier = Modifier
+                .padding(start = 16.dp)
+                .heightIn(min = 44.dp)
+                .weight(1f, fill = false)
+                .testTag("playlist-play-all-pinned"),
+        ) {
+            if (state.preparingPlayback) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .semantics { contentDescription = "正在准备队列" },
+                )
+            } else {
+                Icon(
+                    Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text("播放全部", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = if (sortOrder == PlaylistSortOrder.Default) "共 $totalCount 首" else "${sortOrder.shortLabel} · $totalCount 首",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onShuffle,
+            enabled = state.songs.isNotEmpty(),
+            modifier = Modifier.size(48.dp).testTag("playlist-shuffle-pinned"),
+        ) {
+            Icon(
+                Icons.Rounded.Shuffle,
+                contentDescription = "随机播放",
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        IconButton(
+            onClick = onHeartbeatMode,
+            enabled = state.songs.isNotEmpty(),
+            modifier = Modifier.size(48.dp).testTag("playlist-heartbeat-pinned"),
+        ) {
+            HeartbeatModeIcon(
+                contentDescription = "心动模式",
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -417,21 +760,22 @@ private fun PlaylistSearchField(
     val haptics = rememberHaptics()
     val keyboard = LocalSoftwareKeyboardController.current
     Surface(
-        modifier = modifier.height(44.dp),
+        modifier = modifier.heightIn(min = 52.dp),
         shape = MaterialTheme.shapes.extraLarge,
         color = colors.surfaceContainerHigh,
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 12.dp, end = 4.dp),
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(start = 16.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 Icons.Rounded.Search,
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -464,15 +808,14 @@ private fun PlaylistSearchField(
                         haptics.tap()
                         onValueChange("")
                     },
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("playlist-search-clear"),
+                    // Default IconButton touch target is 48x48 dp (never shrink to 36 dp).
+                    modifier = Modifier.size(48.dp).testTag("playlist-search-clear"),
                 ) {
                     Icon(
                         Icons.Rounded.Close,
                         contentDescription = "清空搜索",
                         tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -492,6 +835,8 @@ private fun PlaylistSearchResults(
     results: List<Song>,
     positions: Map<Long, Int>,
     topPadding: Dp,
+    columns: Int,
+    onPlayResults: () -> Unit,
     onSongClick: (Song, List<Song>) -> Unit,
     onSongMore: (Song) -> Unit,
     onLoadMore: () -> Unit,
@@ -512,16 +857,48 @@ private fun PlaylistSearchResults(
         contentPadding = PaddingValues(top = topPadding, bottom = bottomContentPadding(32.dp)),
     ) {
         item(key = "search-header") {
-            SectionHeader(
-                title = if (query.isEmpty()) "搜索这个歌单" else "搜索结果",
-                subtitle = if (query.isEmpty()) {
-                    "共 $totalCount 首歌曲"
-                } else {
-                    "「$query」找到 ${results.size} 首"
-                },
-                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                compact = true,
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (query.isEmpty()) "搜索这个歌单" else "搜索结果",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (query.isEmpty()) {
+                            "已加载 $loadedCount 首，共 $totalCount 首"
+                        } else {
+                            "「$query」找到 ${results.size} 首"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (query.isNotEmpty() && results.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = {
+                            onPlayResults()
+                        },
+                        modifier = Modifier.testTag("playlist-search-play"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("播放结果", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
         }
         when {
             query.isEmpty() -> item(key = "search-hint") {
@@ -531,12 +908,13 @@ private fun PlaylistSearchResults(
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
+
             results.isEmpty() -> item(key = "search-empty") {
                 Column {
                     EmptyState(
                         title = "没有找到相关歌曲",
                         message = if (state.hasMore) {
-                            "可以加载更多歌曲后再试"
+                            "换个关键词试试，或加载更多歌曲扩大搜索范围"
                         } else {
                             "换个关键词试试"
                         },
@@ -547,17 +925,17 @@ private fun PlaylistSearchResults(
                     if (state.loadingMore) LoadingMoreRow()
                 }
             }
+
             else -> {
-                itemsIndexed(
+                songListItems(
                     items = results,
-                    key = { _, song -> "search-${song.id}" },
-                ) { index, song ->
+                    columns = columns,
+                    key = { "search-${it.id}" },
+                ) { song, index, rowModifier ->
                     SongRow(
                         song = song,
                         onClick = { onSongClick(song, results) },
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .testTag("playlist-search-result-$index"),
+                        modifier = rowModifier.testTag("playlist-search-result-$index"),
                         index = (positions[song.id] ?: index) + 1,
                         isPlaying = state.nowPlayingSongId == song.id,
                         onMoreClick = { onSongMore(song) },
@@ -602,7 +980,7 @@ private fun SearchScopeFooter(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (loadingMore) {
-            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            LoadingIndicator(modifier = Modifier.size(32.dp))
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "正在加载更多歌曲",
@@ -611,7 +989,7 @@ private fun SearchScopeFooter(
             )
         } else {
             Text(
-                text = "已显示 $loadedCount 首，共 $totalCount 首",
+                text = "搜索范围：已加载 $loadedCount 首 / 共 $totalCount 首",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -621,7 +999,9 @@ private fun SearchScopeFooter(
                     haptics.tap()
                     onLoadMore()
                 },
-                modifier = Modifier.testTag("playlist-search-load-more"),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("playlist-search-load-more"),
             ) {
                 Text("加载更多歌曲")
             }
@@ -629,226 +1009,305 @@ private fun SearchScopeFooter(
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Action area and track toolbar
+// ---------------------------------------------------------------------------------------------
+
 @Composable
 private fun PlaylistActions(
     state: PlaylistUiState,
     detail: PlaylistDetail,
-    onPlayAll: (List<Song>) -> Unit,
+    onPlayAll: () -> Unit,
     onSubscribeToggle: () -> Unit,
     onHeartbeatMode: () -> Unit,
 ) {
+    val haptics = rememberHaptics()
+    val openHeartbeat = {
+        haptics.confirm()
+        onHeartbeatMode()
+    }
+    val wide = LocalWindowWidthClass.current.isAtLeastMedium
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier = Modifier.then(if (wide) Modifier.widthIn(max = 640.dp) else Modifier).fillMaxWidth(),
     ) {
-        val haptics = rememberHaptics()
-        // Play, subscribe and heartbeat are one ButtonGroup: they sit together at the leading
-        // edge, share the expressive press animation, and overflow into the group's menu on narrow
-        // windows or at large font scales instead of overlapping or wrapping as stray pills.
-        // Let the group wrap its content: forcing fillMaxWidth keeps the parent's full-width
-        // minWidth when Material3 shrinks the overflow indicator's maxWidth, which throws as soon
-        // as the actions overflow on a narrow window or at a large font scale.
-        ButtonGroup(
-            overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState) },
-            modifier = Modifier
-                .testTag("playlist-actions"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val playEnabled = state.songs.isNotEmpty() && !state.preparingPlayback
-            val heartbeatEnabled = state.songs.isNotEmpty()
-            val playNow = {
-                haptics.confirm()
-                onPlayAll(state.songs)
-            }
-            val openHeartbeat = {
-                haptics.confirm()
-                onHeartbeatMode()
-            }
-
-            // Keep both primary actions inside one connected capsule. The label stays fixed while
-            // the queue is being prepared and the play icon becomes a spinner, so the buttons do
-            // not resize, jump or collapse into overflow during a short loading state.
-            customItem(
-                buttonGroupContent = {
-                    Row(
-                        modifier = Modifier.testTag("playlist-primary-pair"),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FilledTonalButton(
-                            onClick = playNow,
-                            enabled = playEnabled,
-                            shape = RoundedCornerShape(
-                                topStart = 24.dp,
-                                bottomStart = 24.dp,
-                                topEnd = 8.dp,
-                                bottomEnd = 8.dp,
-                            ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("playlist-play-all"),
-                        ) {
-                            if (state.preparingPlayback) {
-                                CircularProgressIndicator(
-                                    color = LocalContentColor.current,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .semantics { contentDescription = "正在准备队列" },
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text("播放全部", maxLines = 1, softWrap = false)
-                        }
-
-                        FilledTonalButton(
-                            onClick = openHeartbeat,
-                            enabled = heartbeatEnabled,
-                            shape = RoundedCornerShape(
-                                topStart = 8.dp,
-                                bottomStart = 8.dp,
-                                topEnd = 24.dp,
-                                bottomEnd = 24.dp,
-                            ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("playlist-heartbeat"),
-                        ) {
-                            HeartbeatModeIcon(
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("心动模式", maxLines = 1, softWrap = false)
-                        }
-                    }
-                },
-                menuContent = { menuState ->
-                    DropdownMenuItem(
-                        text = { Text("播放全部") },
-                        onClick = {
-                            menuState.dismiss()
-                            playNow()
-                        },
-                        enabled = playEnabled,
-                        leadingIcon = {
-                            if (state.preparingPlayback) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        },
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // Below this width (or extreme font scale) a three-part row would squeeze labels;
+            // switch to a compact row that still never puts "播放全部" into an overflow menu.
+            val fontScale = LocalDensity.current.fontScale
+            val compact = maxWidth < 280.dp || fontScale > 1.35f
+            if (compact) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .testTag("playlist-actions"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlaylistPrimaryPlayButton(
+                        state = state,
+                        onPlayAll = onPlayAll,
+                        modifier = Modifier.weight(1f),
                     )
-                    DropdownMenuItem(
-                        text = { Text("心动模式") },
-                        onClick = {
-                            menuState.dismiss()
-                            openHeartbeat()
-                        },
-                        enabled = heartbeatEnabled,
-                        leadingIcon = {
-                            HeartbeatModeIcon(
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                    )
-                },
-            )
-
-            val toggleSubscribe = {
-                haptics.toggle(on = !detail.subscribed)
-                onSubscribeToggle()
-            }
-            val subscribeDescription = if (detail.subscribed) "已收藏歌单" else "收藏歌单"
-            customItem(
-                buttonGroupContent = {
-                    val subscribeInteraction = remember { MutableInteractionSource() }
                     FilledTonalIconButton(
-                        onClick = {
-                            toggleSubscribe()
-                        },
+                        onClick = openHeartbeat,
+                        enabled = state.songs.isNotEmpty(),
+                        shape = CircleShape,
                         modifier = Modifier
-                            .testTag("playlist-subscribe")
-                            .animateWidth(subscribeInteraction),
-                        enabled = !state.subscribing,
-                        interactionSource = subscribeInteraction,
+                            .size(48.dp)
+                            .testTag("playlist-heartbeat-compact"),
                     ) {
-                        Icon(
-                            imageVector = if (detail.subscribed) {
-                                Icons.Rounded.Favorite
-                            } else {
-                                Icons.Rounded.FavoriteBorder
-                            },
-                            contentDescription = subscribeDescription,
-                            modifier = Modifier.size(20.dp),
+                        HeartbeatModeIcon(contentDescription = "心动模式", modifier = Modifier.size(20.dp))
+                    }
+                    if (detail.canSubscribe) {
+                        SubscribeToggle(
+                            detail = detail,
+                            state = state,
+                            onToggle = onSubscribeToggle,
+                            compact = true,
                         )
                     }
-                },
-                menuContent = { menuState ->
-                    DropdownMenuItem(
-                        text = { Text(if (detail.subscribed) "已收藏" else "收藏") },
-                        onClick = {
-                            menuState.dismiss()
-                            toggleSubscribe()
-                        },
-                        enabled = !state.subscribing,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (detail.subscribed) {
-                                    Icons.Rounded.Favorite
-                                } else {
-                                    Icons.Rounded.FavoriteBorder
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .testTag("playlist-actions"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlaylistPrimaryPlayButton(
+                        state = state,
+                        onPlayAll = onPlayAll,
+                        modifier = Modifier.weight(1f),
                     )
-                },
-            )
+                    FilledTonalButton(
+                        onClick = openHeartbeat,
+                        enabled = state.songs.isNotEmpty(),
+                        shapes = ButtonDefaults.shapesFor(56.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier
+                            .heightIn(min = 56.dp)
+                            .testTag("playlist-heartbeat"),
+                    ) {
+                        HeartbeatModeIcon(
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "心动模式",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    if (detail.canSubscribe) {
+                        SubscribeToggle(
+                            detail = detail,
+                            state = state,
+                            onToggle = onSubscribeToggle,
+                            compact = false,
+                        )
+                    }
+                }
+            }
         }
         val subscribeError = state.subscribeError
         if (subscribeError != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = subscribeError,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 8.dp)
+                    .testTag("playlist-subscribe-error"),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ) {
+                Text(
+                    text = subscribeError,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistPrimaryPlayButton(
+    state: PlaylistUiState,
+    onPlayAll: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    Button(
+        onClick = {
+            haptics.confirm()
+            onPlayAll()
+        },
+        enabled = state.songs.isNotEmpty() && !state.preparingPlayback,
+        shapes = ButtonDefaults.shapesFor(56.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp),
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .testTag("playlist-play-all"),
+    ) {
+        if (state.preparingPlayback) {
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 2.4.dp,
+                modifier = Modifier
+                    .size(20.dp)
+                    .semantics { contentDescription = "正在准备队列" },
             )
+        } else {
+            Icon(
+                Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "播放全部",
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SubscribeToggle(
+    detail: PlaylistDetail,
+    state: PlaylistUiState,
+    onToggle: () -> Unit,
+    compact: Boolean,
+) {
+    val description = if (detail.subscribed) "已收藏歌单" else "收藏歌单"
+    FilledTonalIconToggleButton(
+        checked = detail.subscribed,
+        onCheckedChange = { onToggle() },
+        enabled = !state.subscribing,
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        modifier = Modifier
+            .size(if (compact) 48.dp else 56.dp)
+            .testTag("playlist-subscribe"),
+    ) {
+        Icon(
+            imageVector = if (detail.subscribed) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            contentDescription = description,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlaylistTracksHeader(
+    sortOrder: PlaylistSortOrder,
+    onSortSelected: (PlaylistSortOrder) -> Unit,
+    totalCount: Int,
+    loadedCount: Int,
+    hasMore: Boolean,
+    sortOrderLabel: String,
+    onShuffle: () -> Unit,
+    shuffleEnabled: Boolean,
+) {
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)
+            .testTag("playlist-tracks-header"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "歌曲列表",
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = if (hasMore) "已加载 $loadedCount / $totalCount 首" else "共 $totalCount 首",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(
+            onClick = onShuffle,
+            enabled = shuffleEnabled,
+            modifier = Modifier.size(48.dp).testTag("playlist-shuffle"),
+        ) {
+            Icon(
+                Icons.Rounded.Shuffle,
+                contentDescription = "随机播放",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Box {
+            TextButton(
+                onClick = { sortMenuOpen = true },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("playlist-sort"),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.Sort,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(sortOrderLabel, style = MaterialTheme.typography.labelLarge)
+            }
+            DropdownMenu(
+                expanded = sortMenuOpen,
+                onDismissRequest = { sortMenuOpen = false },
+            ) {
+                PlaylistSortOrder.entries.forEach { option ->
+                    val selected = option == sortOrder
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        trailingIcon = {
+                            if (selected) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                        onClick = {
+                            sortMenuOpen = false
+                            onSortSelected(option)
+                        },
+                        modifier = Modifier.testTag("playlist-sort-${option.name}"),
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun LoadingMoreRow() {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 40.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(vertical = 20.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "正在加载更多",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        LoadingIndicator(modifier = Modifier.size(32.dp))
     }
 }
 
@@ -861,41 +1320,49 @@ private fun ListEnd() {
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 22.dp),
+            .padding(vertical = 24.dp),
     )
 }
 
 @Composable
 private fun InlineError(message: String, onRetry: () -> Unit) {
     val haptics = rememberHaptics()
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
-        Icon(
-            Icons.Rounded.CloudOff,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = {
-            haptics.tap()
-            onRetry()
-        }) { Text("重试") }
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Rounded.CloudOff,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = {
+                    haptics.tap()
+                    onRetry()
+                },
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("重试") }
+        }
     }
 }
 

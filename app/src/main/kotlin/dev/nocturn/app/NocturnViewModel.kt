@@ -2,10 +2,12 @@ package dev.nocturn.app
 
 import android.app.Application
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.nocturn.app.data.LoginDeviceBranding
 import dev.nocturn.app.data.MusicRepository
 import dev.nocturn.app.data.MusicRepositoryException
 import dev.nocturn.app.data.SettingsStore
@@ -96,6 +98,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private val repository: MusicRepository = container.repository
     private val engine: PlaybackEngine = container.playback
     private val settings: SettingsStore = container.settings
+    private val deviceModelLabel: String by lazy {
+        LoginDeviceBranding.deviceModelLabel(Build.BRAND, Build.MANUFACTURER, Build.MODEL, Build.DEVICE)
+    }
 
     private var freeListenEntryUnlocked = settings.freeListenEntryUnlocked
     private var aboutLogoTaps = 0
@@ -988,6 +993,53 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Pull-to-refresh / manual refresh that keeps the current hero and rows on screen. */
+    fun refreshPlaylist(playlistId: Long) {
+        val current = playlistStates[playlistId] ?: return
+        if (current.detail == null) {
+            loadPlaylist(playlistId)
+            return
+        }
+        if (current.refreshing || current.loading) return
+        playlistStates.update(playlistId) { it.copy(refreshing = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val page = repository.playlistSongs(playlistId, 0, 50)
+                val detail = page.detail ?: repository.playlistDetail(playlistId)
+                playlistStates.update(playlistId) {
+                    it.copy(
+                        refreshing = false,
+                        detail = detail,
+                        songs = page.songs,
+                        hasMore = page.nextOffset != null,
+                        nextOffset = page.nextOffset,
+                        likedSongIds = likedSongIds.toSet(),
+                        error = null,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                playlistStates.update(playlistId) { it.copy(refreshing = false) }
+                throw cancelled
+            } catch (error: Exception) {
+                playlistStates.update(playlistId) { it.copy(refreshing = false) }
+                notify("刷新失败：${error.userMessage()}")
+            }
+        }
+    }
+
+    /** Starts playback of a playlist with shuffle enabled and repeat-all selected. */
+    fun playPlaylistShuffle(playlistId: Long) {
+        cancelHeartbeatPreparation()
+        engine.setShuffle(true)
+        engine.setRepeatMode(RepeatMode.All)
+        currentPlaybackMode = PlaybackMode.Shuffle
+        persistPlaybackMode(currentPlaybackMode)
+        mutablePlayer.update {
+            it.copy(shuffle = true, repeatMode = RepeatMode.All, playbackMode = currentPlaybackMode)
+        }
+        playPlaylist(playlistId)
+    }
+
     fun togglePlaylistSubscription(playlistId: Long) {
         val detail = playlistStates[playlistId]?.detail ?: return
         if (!repository.isLoggedIn()) {
@@ -1162,6 +1214,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         ) { profile ->
             libraryRequest?.cancel()
             mutableLibrary.update { it.copy(loggedIn = true, profile = profile) }
+            reportLoginDeviceNameOnLogin()
             refreshLibrary()
             syncHomeAccount()
             loadSearchLanding()
@@ -1239,6 +1292,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private fun applyMembership(membership: MusicMembership, accountChanged: Boolean = false) {
         val quality = container.qualityProfile
         quality.updateMembership(membership, accountChanged)
+        mutableLibrary.update { it.copy(membership = membership) }
         mutablePlayer.update {
             it.copy(
                 isLoggedIn = repository.session.value != null,
@@ -1369,6 +1423,27 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     fun setRelayPlayStateEnabled(enabled: Boolean) {
         settings.relayPlayStateEnabled = enabled
         mutableSettings.update { it.copy(relayPlayStateEnabled = enabled) }
+    }
+
+    private var loginDeviceNameJob: Job? = null
+
+    /**
+     * 内置行为（无开关、不在设置页展示）：每次登录成功后异步上报 `机型 · Nocturn` 作为设备名。
+     * 不阻塞登录，也不按账号跳过重复上报；成功时仅弹出指定文案提示，失败静默、不影响已登录会话。
+     */
+    private fun reportLoginDeviceNameOnLogin() {
+        if (loginDeviceNameJob?.isActive == true) return
+        val deviceName = LoginDeviceBranding.format(deviceModelLabel)
+        loginDeviceNameJob = viewModelScope.launch {
+            try {
+                val applied = repository.uploadLoginDeviceName(deviceName)
+                notify("已以 “$applied” 身份登录")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Upload failure never fails an already-succeeded login.
+            }
+        }
     }
 
     fun openRoaming() {
@@ -2725,8 +2800,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * Uploads the desktop `startplay` entry once real playback has begun when 播放信息上传 is
-     * enabled. 听歌打卡 does not depend on this request: its primary `/scrobble` call carries
-     * its own start/play pair and only uses the web-player fallback when necessary.
+     * enabled. 听歌打卡 does not depend on this request: its primary NCBL `/scrobble/v1` call
+     * carries its own PLV/PLD pair and only falls back to `/scrobble` on failure.
      */
     private fun maybeSendStartLog(song: Song) {
         if (!roundStarted || startLogSent) return
@@ -2758,14 +2833,18 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         val playedSec = ((trackedPlayedMs + 500L) / 1000L).toInt()
         if (playedSec <= 0) return
         val safePlayedSec = playedSec.coerceAtMost(MAX_REPORTED_SECONDS)
+        // Capture round-scoped values before launching: a rapid track change must not overwrite
+        // the queue source of the round that just settled.
+        val reportSourceId = trackedSourceId ?: song.id
+        val reportSource = if (trackedSourceId != null) "list" else "song"
         viewModelScope.launch {
             try {
                 repository.scrobble(
                     songId = song.id,
                     timeSeconds = safePlayedSec,
                     totalSeconds = (song.durationMs / 1000L).toInt().takeIf { it > 0 },
-                    sourceId = trackedSourceId ?: song.id,
-                    source = if (trackedSourceId != null) "list" else "song",
+                    sourceId = reportSourceId,
+                    source = reportSource,
                     songName = song.name,
                     artistName = song.artists.joinToString(" / ") { it.name },
                     fee = song.fee,
@@ -2902,6 +2981,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             it.copy(liked = it.song?.id?.let { id -> id in snapshot } ?: it.liked)
         }
     }
+
+    /** Surfaces a shell snackbar for one-off UI actions such as copying or sharing a playlist link. */
+    fun notifyUser(message: String) = notify(message)
 
     private fun notify(
         message: String,

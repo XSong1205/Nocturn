@@ -115,6 +115,23 @@ suspend fun LocalApiClient.guestLogin(): JsonObject = request(LocalApiEndpoint.G
 suspend fun LocalApiClient.refreshLogin(cookie: String): JsonObject =
     requestWithCookie(LocalApiEndpoint.LoginRefresh, cookie)
 
+/**
+ * 上报设备中心设备名称（上游 `/deviceinfo/center/upload`）：登录后修改当前设备在
+ * 网易云「登录设备管理」列表中显示的名称。Cookie 同时用于鉴权与定位当前登录设备。
+ */
+suspend fun LocalApiClient.uploadDeviceName(deviceName: String, cookie: String): JsonObject {
+    val cleaned = deviceName.trim()
+    require(
+        cleaned.length in 1..MAX_DEVICE_NAME_LENGTH &&
+            cleaned.none { it == '\r' || it == '\n' || it == '\u0000' },
+    ) { "Device name must contain 1 to $MAX_DEVICE_NAME_LENGTH characters without line breaks." }
+    require(cookie.isNotBlank()) { "An account cookie is required." }
+    return request(LocalApiEndpoint.DeviceInfoCenterUpload, buildJsonObject {
+        put("deviceName", cleaned)
+        put("cookie", cookie)
+    })
+}
+
 suspend fun LocalApiClient.userAccount(cookie: String): JsonObject =
     requestWithCookie(LocalApiEndpoint.UserAccount, cookie)
 
@@ -349,6 +366,10 @@ suspend fun LocalApiClient.scrobbleV1(
     cookie: String? = null,
 ): JsonObject {
     require(id > 0 && time > 0) { "A positive song ID and positive played time are required." }
+    require(total == null || total > 0) { "total must be positive when supplied." }
+    require(sourceId == null || sourceId > 0) { "sourceId must be positive when supplied." }
+    require(bitrate == null || bitrate > 0) { "bitrate must be positive when supplied." }
+    require(source.isNotBlank()) { "source must not be blank." }
     return request(LocalApiEndpoint.ScrobbleV1, buildJsonObject {
         put("id", id.toString())
         put("time", time)
@@ -360,7 +381,9 @@ suspend fun LocalApiClient.scrobbleV1(
         bitrate?.let { put("bitrate", it) }
         level?.let { put("level", it.value) }
         vip?.let { put("vip", it) }
-        fee?.let { put("fee", it) }
+        // Only documented NCBL fee flags pass local HTTP validation; other upstream fee flags
+        // are omitted so the adapter can fall back to its default instead of failing with 400.
+        fee?.takeIf { it in NCBL_FEE_FLAGS }?.let { put("fee", it) }
         cookie?.takeIf { it.isNotBlank() }?.let { put("cookie", it) }
     })
 }
@@ -372,6 +395,8 @@ suspend fun LocalApiClient.scrobble(
     cookie: String? = null,
 ): JsonObject {
     require(id > 0) { "A positive song ID is required." }
+    require(time == null || time > 0) { "time must be positive when supplied." }
+    require(sourceId == null || sourceId > 0) { "sourceId must be positive when supplied." }
     return request(LocalApiEndpoint.Scrobble, buildJsonObject {
         put("id", id.toString())
         sourceId?.let { put("sourceid", it.toString()) }
@@ -436,6 +461,9 @@ suspend fun LocalApiClient.qqLyricQrc(songmid: String): JsonObject {
     require(Regex("[A-Za-z0-9]{1,32}").matches(songmid)) { "A valid QQ song mid is required." }
     return request(LocalApiEndpoint.QqLyricQrc, buildJsonObject { put("songmid", songmid) })
 }
+
+private val NCBL_FEE_FLAGS = setOf(0, 1, 4, 8)
+private const val MAX_DEVICE_NAME_LENGTH = 60
 
 private suspend fun LocalApiClient.requestWithCookie(endpoint: LocalApiEndpoint, cookie: String): JsonObject {
     require(cookie.isNotBlank()) { "An account cookie is required." }

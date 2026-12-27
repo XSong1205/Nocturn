@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- netease_vip_dot: base geometry (white fill) tinted per layer with MaterialTheme.colorScheme in Compose. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28.8dp"
+    android:height="16dp"
+    android:viewportWidth="28.8"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M7.8208 7.96864C7.8208 8.40189 8.17369 8.75295 8.60921 8.75295C9.04472 8.75295 9.39761 8.40189 9.39761 7.96864C9.39761 7.53538 9.04472 7.18433 8.60921 7.18433C8.17369 7.18433 7.8208 7.53538 7.8208 7.96864"
+        android:fillType="evenOdd"
+        android:fillColor="#FFFFFF" />
+</vector>

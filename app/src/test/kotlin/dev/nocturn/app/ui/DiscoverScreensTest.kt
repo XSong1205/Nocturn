@@ -3,7 +3,9 @@ package dev.nocturn.app.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -509,41 +511,129 @@ class DiscoverScreensTest {
     }
 
     @Test
-    fun playlistPrimaryActionsShareOneButtonGroup() {
+    fun playlistPrimaryActionsFormM3HierarchyOnOneLine() {
         setScreen { PlaylistScreen(state = PreviewData.playlistState) }
 
-        compose.onNodeWithTag("playlist-list")
-            .performScrollToNode(hasText("心动模式"))
-        val playAll = compose.onNodeWithText("播放全部").fetchSemanticsNode().boundsInRoot
+        val playAllNode = compose.onNodeWithTag("playlist-play-all")
+            .assertIsDisplayed()
+        val playAllButton = playAllNode.fetchSemanticsNode().boundsInRoot
+        val heartbeat = compose.onNodeWithTag("playlist-heartbeat").fetchSemanticsNode().boundsInRoot
         val subscribe = compose.onNodeWithTag("playlist-subscribe").fetchSemanticsNode().boundsInRoot
-        val heartbeat = compose.onNodeWithText("心动模式")
-            .fetchSemanticsNode().boundsInRoot
         val group = compose.onNodeWithTag("playlist-actions").fetchSemanticsNode().boundsInRoot
         val density = compose.density.density
 
         assertTrue(
-            "播放全部, 收藏 and 心动模式 share one line",
-            kotlin.math.abs(playAll.center.y - heartbeat.center.y) <= 4f * density &&
+            "播放全部, 心动模式 and 收藏 share one line",
+            kotlin.math.abs(playAllButton.center.y - heartbeat.center.y) <= 4f * density &&
                 kotlin.math.abs(subscribe.center.y - heartbeat.center.y) <= 4f * density,
         )
-        assertEquals(
-            "播放全部 and 心动模式 form one connected capsule",
-            2f,
-            (heartbeat.left - playAll.right) / density,
-            1.5f,
-        )
-        assertEquals(
-            "收藏 follows the two primary actions in the same ButtonGroup",
-            8f,
-            (subscribe.left - heartbeat.right) / density,
-            1.5f,
+        assertTrue("播放全部 is the dominant primary CTA", playAllButton.width > heartbeat.width)
+        assertTrue(
+            "touch targets stay >= 48dp",
+            playAllButton.height >= 48f * density &&
+                heartbeat.height >= 48f * density &&
+                subscribe.height >= 48f * density &&
+                subscribe.width >= 48f * density,
         )
         assertTrue(
-            "all three actions stay inside the ButtonGroup",
-            playAll.left >= group.left && playAll.right <= group.right &&
-                subscribe.left >= group.left && subscribe.right <= group.right &&
-                heartbeat.left >= group.left && heartbeat.right <= group.right,
+            "all three actions stay inside playlist-actions",
+            playAllButton.left >= group.left - 1f && playAllButton.right <= group.right + 1f &&
+                subscribe.left >= group.left - 1f && subscribe.right <= group.right + 1f &&
+                heartbeat.left >= group.left - 1f && heartbeat.right <= group.right + 1f,
         )
+    }
+
+    @Test
+    fun playlistPlayAllStaysPinnedWhileScrollingDeepIntoTracks() {
+        var playAllCalls = 0
+        setScreen {
+            PlaylistScreen(
+                state = PreviewData.playlistState,
+                onPlayAll = { playAllCalls += 1 },
+            )
+        }
+
+        compose.onNodeWithTag("playlist-pinned-bar").assertDoesNotExist()
+        compose.onNodeWithTag("playlist-list").performScrollToNode(hasTestTag("playlist-song-9"))
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("playlist-pinned-bar").assertIsDisplayed()
+        compose.onNodeWithTag("playlist-play-all-pinned").assertIsDisplayed().performClick()
+        assertEquals(1, playAllCalls)
+    }
+
+    @Test
+    fun playlistSortAndShuffleRespectVisibleOrder() {
+        var played: List<Long>? = null
+        var shuffled = 0
+        setScreen {
+            PlaylistScreen(
+                state = PreviewData.playlistState,
+                onPlayAll = { songs -> played = songs.map { it.id } },
+                onShufflePlay = { shuffled += 1 },
+            )
+        }
+
+        compose.onNodeWithTag("playlist-sort").performClick()
+        compose.onNodeWithTag("playlist-sort-Reverse").performClick()
+        compose.onNodeWithTag("playlist-song-0").assertExists()
+
+        val lastSongName = PreviewData.songs.last().name
+        compose.onNodeWithTag("playlist-song-0").assert(hasText(lastSongName))
+
+        compose.onNodeWithTag("playlist-play-all").performClick()
+        compose.runOnIdle {
+            assertEquals(PreviewData.songs.asReversed().map { it.id }, played)
+        }
+
+        compose.onNodeWithTag("playlist-shuffle").performClick()
+        assertEquals(1, shuffled)
+    }
+
+    @Test
+    fun playlistTagsShownAndSubscribeHiddenWhenCannotSubscribe() {
+        setScreen {
+            PlaylistScreen(
+                state = PreviewData.playlistState.copy(
+                    detail = PreviewData.playlistsDetail.copy(canSubscribe = false),
+                ),
+            )
+        }
+        PreviewData.playlistsDetail.tags.forEach { tag ->
+            compose.onNodeWithText(tag).assertExists()
+        }
+        compose.onNodeWithTag("playlist-subscribe").assertDoesNotExist()
+    }
+
+    @Test
+    fun playlistOverflowMenuCopyAndRefreshWork() {
+        var refreshCount = 0
+        val notifications = mutableListOf<String>()
+        setScreen {
+            PlaylistScreen(
+                state = PreviewData.playlistState,
+                onRefresh = { refreshCount += 1 },
+                onNotify = { notifications.add(it) },
+            )
+        }
+
+        compose.onNodeWithTag("playlist-more").performClick()
+        compose.onNodeWithTag("playlist-menu-copy-link").performClick()
+        assertTrue(notifications.contains("已复制歌单链接"))
+
+        compose.onNodeWithTag("playlist-more").performClick()
+        compose.onNodeWithTag("playlist-menu-refresh").performClick()
+        assertEquals(1, refreshCount)
+    }
+
+    @Test
+    fun playlistSearchClearButtonMeetsMinimumTouchTarget() {
+        setScreen { PlaylistScreen(state = PreviewData.playlistState) }
+        compose.onNodeWithTag("playlist-search").performClick()
+        compose.onNodeWithTag("playlist-search-field").performTextInput("晴")
+        val clear = compose.onNodeWithTag("playlist-search-clear").fetchSemanticsNode().boundsInRoot
+        val minPx = 48f * compose.density.density
+        assertTrue("clear target >= 48dp, was $clear", clear.width >= minPx - 1f && clear.height >= minPx - 1f)
     }
 
     @Test

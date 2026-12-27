@@ -386,6 +386,31 @@ class MusicDataTest {
         }
     }
 
+    @Test
+    fun deviceNameUploadTrimsAndSendsAccountCookie() = runTest {
+        withApi({ route, body ->
+            assertEquals("deviceinfo/center/upload", route)
+            assertEquals(setOf("deviceName", "cookie"), body.keys)
+            assertEquals("REDMI K90 · Nocturn", body["deviceName"]?.jsonPrimitive?.content)
+            assertEquals("MUSIC_U=token", body["cookie"]?.jsonPrimitive?.content)
+            """{"code":200}"""
+        }) { api ->
+            assertEquals(200, api.uploadDeviceName("  REDMI K90 · Nocturn  ", "MUSIC_U=token")["code"]?.jsonPrimitive?.content?.toInt())
+        }
+    }
+
+    @Test
+    fun deviceNameUploadRejectsInvalidArgumentsWithoutSendingRequests() = runTest {
+        withApi({ _, _ -> error("No request may be sent") }) { api ->
+            assertFailsWith<IllegalArgumentException> { api.uploadDeviceName("", "MUSIC_U=token") }
+            assertFailsWith<IllegalArgumentException> { api.uploadDeviceName("   ", "MUSIC_U=token") }
+            assertFailsWith<IllegalArgumentException> { api.uploadDeviceName("x".repeat(61), "MUSIC_U=token") }
+            assertFailsWith<IllegalArgumentException> { api.uploadDeviceName("K90\nforged", "MUSIC_U=token") }
+            assertFailsWith<IllegalArgumentException> { api.uploadDeviceName("K90", "") }
+            assertFailsWith<IllegalArgumentException> { api.uploadDeviceName("K90", "   ") }
+        }
+    }
+
     private suspend fun withApi(
         handler: (String, JsonObject) -> String,
         block: suspend (LocalApiClient) -> Unit,

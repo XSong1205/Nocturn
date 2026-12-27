@@ -12,6 +12,7 @@ export const endpoints = Object.freeze({
   'captcha/verify': { module: 'captcha_verify', params: ['phone', 'captcha', 'ctcode'], required: ['phone', 'captcha'] },
   'login/cellphone': { module: 'login_cellphone', params: ['phone', 'captcha', 'password', 'countrycode'], required: ['phone'] },
   logout: { module: 'logout', params: [] },
+  'deviceinfo/center/upload': { module: 'deviceinfo_center_upload', params: ['deviceName'], required: ['deviceName', 'cookie'] },
   search: { module: 'search', params: ['keywords', 'type', 'limit', 'offset'], required: ['keywords'] },
   cloudsearch: { module: 'cloudsearch', params: ['keywords', 'type', 'limit', 'offset'], required: ['keywords'] },
   'search/suggest': { module: 'search_suggest', params: ['keywords', 'type'], required: ['keywords'] },
@@ -175,6 +176,7 @@ export function validateParameters(endpoint, body) {
     if (['ctcode', 'countrycode'].includes(key) && (typeof value !== 'string' || !/^[1-9]\d{0,3}$/.test(value))) return 'Invalid country code.';
     if (key === 'captcha' && (typeof value !== 'string' || !/^\d{4,8}$/.test(value))) return 'Invalid verification code.';
     if (key === 'password' && (typeof value !== 'string' || value.length < 1 || value.length > 128)) return 'Invalid password.';
+    if (key === 'deviceName' && (typeof value !== 'string' || value.trim().length < 1 || value.trim().length > 60 || /[\r\n\0]/.test(value))) return 'deviceName must contain 1–60 characters without line breaks.';
     if (key === 'cursor' && (typeof value !== 'string' || value.length > 4096)) return 'Invalid cursor.';
     if (key === 'br' && (!['string', 'number'].includes(typeof value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 10000000)) return 'Invalid bitrate.';
     if (key === 'type_ids' && (typeof value !== 'string' || value.length > 200)) return 'Invalid type_ids.';

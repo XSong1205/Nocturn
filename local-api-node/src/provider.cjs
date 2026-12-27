@@ -31,6 +31,7 @@ module.exports = function createProvider(dataDirectory) {
   'captcha/verify': require('@neteasecloudmusicapienhanced/api/module/captcha_verify.js'),
   'login/cellphone': require('@neteasecloudmusicapienhanced/api/module/login_cellphone.js'),
   logout: require('@neteasecloudmusicapienhanced/api/module/logout.js'),
+  'deviceinfo/center/upload': require('@neteasecloudmusicapienhanced/api/module/deviceinfo_center_upload.js'),
   search: require('@neteasecloudmusicapienhanced/api/module/search.js'),
   cloudsearch: require('@neteasecloudmusicapienhanced/api/module/cloudsearch.js'),
   'search/suggest': require('@neteasecloudmusicapienhanced/api/module/search_suggest.js'),
