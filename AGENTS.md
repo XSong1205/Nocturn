@@ -53,8 +53,9 @@ Nocturn is a private, offline-first NetEase Cloud Music ecosystem providing a lo
 - **Gradle**: Pin Gradle `9.8.2` with AGP `9.5.0` and Kotlin `2.4.21` (always bump together due to minimum AGP version constraints).
 
 ### Root Gradle Commands (PowerShell)
+以下为全量校验命令，仅在改动跨模块、涉及公共契约、发布前，或用户明确要求时执行；日常修 Bug / 小改动只运行受影响模块或测试类（见第 6 节）。
 ```powershell
-# Build debug APK, run host unit tests, and execute Android lint
+# Full validation: build debug APK, run host unit tests, and execute Android lint
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 
 # Build KMP and Android local-api libraries
@@ -231,6 +232,9 @@ Use the deployed Docs (`https://ncmapi.rpixel.online/docs/`) and `home.md`, toge
 
 ## 6. Testing Guidelines
 
+- **按改动范围测试（默认）**：非必要不跑全量测试、全量构建或全量 lint。只执行与本次改动直接相关的模块、任务或测试类，避免耗时；例如仅改歌词渲染时运行 `:lyrics-ui:jvmTest` 及受影响的 `:desktop:test --tests "*DesktopLyricsTest"`、`:app:testDebugUnitTest --tests "dev.nocturn.app.ui.Lyrics*"`，仅改 Node 某个适配器时只跑对应测试文件。
+- **何时才全量**：仅当改动跨越多个模块、触及共享契约 / 公共 API、属于发布前检查，或用户明确要求时才跑完整测试、`assembleDebug` 和 lint。不要为了“保险”顺手执行与改动无关的任务。
+- **验证汇报**：完成说明中只列实际执行过的测试与结果；未执行的测试不要暗示已通过。
 - **Frameworks**: `kotlin.test`, Ktor `MockEngine`, coroutine `runTest`, Node `node:test`, AndroidJUnit4, and Robolectric + Compose UI tests.
 - **Naming**: Kotlin suites `*Test.kt`, Node suites `*.test.mjs`, test methods named after observable behavior.
 - **UI Screen Testing**: Compose tests render every screen with deterministic `PreviewData`. Host screenshots are saved to `app/build/screenshots/` (host renders, not device screenshots).
