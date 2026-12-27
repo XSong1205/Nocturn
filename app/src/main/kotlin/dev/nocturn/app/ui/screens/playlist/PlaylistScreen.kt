@@ -850,8 +850,22 @@ private fun PlaylistSearchResults(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    // A new keyword starts from the top of its own results. Pages that arrive for the same
+    // keyword only append below the viewport, so they must never re-anchor the user's scroll.
+    var scrolledForQuery by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(query) {
-        if (results.isNotEmpty()) listState.scrollToItem(0)
+        if (scrolledForQuery != query) {
+            scrolledForQuery = query
+            listState.scrollToItem(0)
+        }
+    }
+    // Searching covers the whole playlist without a manual "load more" tap: while a keyword is
+    // active, pull the next playlist page as long as one exists. A failed page waits for an
+    // explicit retry so a transient error can never turn into a request loop.
+    LaunchedEffect(query, state.hasMore, state.loadingMore, state.error, state.songs.size) {
+        if (query.isNotEmpty() && state.hasMore && !state.loadingMore && state.error == null) {
+            onLoadMore()
+        }
     }
     val loadedCount = state.songs.size
     val totalCount = detail.trackCount.coerceAtLeast(loadedCount)
@@ -917,12 +931,13 @@ private fun PlaylistSearchResults(
 
             results.isEmpty() -> item(key = "search-empty") {
                 Column {
+                    val canWiden = state.hasMore && state.error == null
                     EmptyState(
-                        title = "没有找到相关歌曲",
-                        message = if (state.hasMore) {
-                            "换个关键词试试，或加载更多歌曲扩大搜索范围"
-                        } else {
-                            "换个关键词试试"
+                        title = if (canWiden) "正在继续搜索" else "没有找到相关歌曲",
+                        message = when {
+                            canWiden -> "已加载范围内没有匹配，正在自动扩大搜索范围…"
+                            state.hasMore -> "加载更多歌曲失败，可重试后继续搜索"
+                            else -> "已搜索全部歌曲，换个关键词试试"
                         },
                         actionLabel = if (state.hasMore && !state.loadingMore) "加载更多" else null,
                         onAction = if (state.hasMore && !state.loadingMore) onLoadMore else null,
@@ -953,6 +968,7 @@ private fun PlaylistSearchResults(
                             loadedCount = loadedCount,
                             totalCount = totalCount,
                             loadingMore = state.loadingMore,
+                            autoLoading = state.error == null,
                             onLoadMore = onLoadMore,
                         )
                     }
@@ -964,18 +980,24 @@ private fun PlaylistSearchResults(
         val inlineError = state.error
         if (inlineError != null) {
             item(key = "search-error") {
-                InlineError(message = inlineError, onRetry = onRetry)
+                // A paging failure retries the next page instead of throwing away the songs
+                // already loaded (and with them the user's search scope and position).
+                InlineError(
+                    message = inlineError,
+                    onRetry = if (state.hasMore) onLoadMore else onRetry,
+                )
             }
         }
     }
 }
 
-/** Tells the user the search only covers loaded tracks and lets them widen that scope. */
+/** Reports paging progress while search keeps widening its scope; also a manual retry path. */
 @Composable
 private fun SearchScopeFooter(
     loadedCount: Int,
     totalCount: Int,
     loadingMore: Boolean,
+    autoLoading: Boolean,
     onLoadMore: () -> Unit,
 ) {
     val haptics = rememberHaptics()
@@ -997,6 +1019,12 @@ private fun SearchScopeFooter(
             Text(
                 text = "搜索范围：已加载 $loadedCount 首 / 共 $totalCount 首",
                 style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (autoLoading) "正在自动加载更多歌曲" else "加载更多歌曲以继续搜索",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(4.dp))

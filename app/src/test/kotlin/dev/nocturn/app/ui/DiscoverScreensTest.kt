@@ -2,10 +2,14 @@ package dev.nocturn.app.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -792,6 +796,105 @@ class DiscoverScreensTest {
 
         // The list was never re-anchored: the song the user scrolled to is still on screen.
         compose.onNodeWithTag("playlist-song-9").assertExists()
+    }
+
+    @Test
+    fun playlistSearchAutomaticallyWidensScopeUntilWholePlaylistIsSearched() {
+        val firstPage = PreviewData.songs
+        val target = PreviewData.songs.first().copy(id = 990001, name = "夜行曲")
+        var state by mutableStateOf(
+            PreviewData.playlistState.copy(
+                songs = firstPage,
+                hasMore = true,
+                nextOffset = firstPage.size,
+                detail = PreviewData.playlistsDetail.copy(trackCount = firstPage.size + 1),
+            ),
+        )
+        var loadMoreCalls = 0
+        setScreen {
+            PlaylistScreen(
+                state = state,
+                onLoadMore = {
+                    loadMoreCalls += 1
+                    state = state.copy(
+                        songs = state.songs + target,
+                        hasMore = false,
+                        nextOffset = null,
+                    )
+                },
+            )
+        }
+
+        compose.onNodeWithTag("playlist-search").performClick()
+        compose.waitForIdle()
+        // Merely opening the empty search screen must not page the playlist.
+        assertEquals(0, loadMoreCalls)
+
+        compose.onNodeWithTag("playlist-search-field").performTextInput("夜行")
+        compose.waitForIdle()
+
+        // No match is loaded yet, so search pulls the next page on its own and finds the track.
+        assertEquals(1, loadMoreCalls)
+        compose.onNodeWithTag("playlist-search-result-0").assertIsDisplayed()
+        compose.onNodeWithText("夜行曲").assertIsDisplayed()
+        compose.onNodeWithText("已显示全部歌曲").assertExists()
+    }
+
+    @Test
+    fun playlistSearchAutoPagingKeepsTheUsersScrollPosition() {
+        val firstPage = List(20) { index ->
+            PreviewData.songs.first().copy(id = 880000L + index, name = "夜行曲 ${index + 1}")
+        }
+        val secondPage = List(20) { index ->
+            PreviewData.songs.first().copy(id = 890000L + index, name = "夜行曲 ${index + 21}")
+        }
+        var state by mutableStateOf(
+            PreviewData.playlistState.copy(
+                songs = firstPage,
+                hasMore = true,
+                loadingMore = true,
+                detail = PreviewData.playlistsDetail.copy(trackCount = 40),
+            ),
+        )
+        var loadMoreCalls = 0
+        setScreen {
+            PlaylistScreen(
+                state = state,
+                onLoadMore = {
+                    loadMoreCalls += 1
+                    state = state.copy(
+                        songs = state.songs + secondPage,
+                        hasMore = false,
+                        loadingMore = false,
+                        nextOffset = null,
+                    )
+                },
+            )
+        }
+
+        compose.onNodeWithTag("playlist-search").performClick()
+        compose.onNodeWithTag("playlist-search-field").performTextInput("夜行")
+        compose.waitForIdle()
+        assertEquals(0, loadMoreCalls)
+
+        compose.onNodeWithTag("playlist-search-results")
+            .performScrollToNode(hasTestTag("playlist-search-result-19"))
+        compose.waitForIdle()
+        val before = compose.onNodeWithTag("playlist-search-result-19")
+            .fetchSemanticsNode().boundsInRoot
+
+        // The next page arrives while the user is already deep in the results.
+        compose.runOnIdle {
+            state = state.copy(loadingMore = false)
+        }
+        compose.waitForIdle()
+
+        assertEquals(1, loadMoreCalls)
+        val after = compose.onNodeWithTag("playlist-search-result-19")
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(before.top, after.top, 1f)
+        compose.onNodeWithTag("playlist-search-result-0").assertIsNotDisplayed()
+        compose.onNodeWithTag("playlist-search-result-19").assertIsDisplayed()
     }
 
     // -----------------------------------------------------------------------------------------
