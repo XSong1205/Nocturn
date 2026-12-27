@@ -29,7 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -298,7 +299,7 @@ private fun PlaylistContent(
 
     // Sticky "Play all" appears once the inline action row has scrolled under the top bar.
     val density = LocalDensity.current
-    val topBarBottomPx = WindowInsets.statusBars.getTop(density) + with(density) { 68.dp.roundToPx() }
+    var topBarBottomPx by remember { mutableIntStateOf(0) }
     val actionsPinned by remember(listState, topBarBottomPx) {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -374,7 +375,10 @@ private fun PlaylistContent(
                         )
                     }
                 } else {
-                    GlassTopBar(scrolled = heroScrolledAway || actionsPinned) {
+                    GlassTopBar(
+                        scrolled = heroScrolledAway || actionsPinned,
+                        modifier = Modifier.onSizeChanged { topBarBottomPx = it.height },
+                    ) {
                         BarBackButton(onBack = onBack, testTag = "playlist-back")
                         BarTitle(text = detail.name, visible = heroScrolledAway || actionsPinned)
                         IconButton(
@@ -469,7 +473,8 @@ private fun PlaylistContent(
             ) {
                 item(key = "hero") {
                     PlaylistHero(
-                        topInset = topPadding,
+                        // The animated strip must never move the row that triggers it.
+                        topInset = if (topBarBottomPx == 0) topPadding else with(density) { topBarBottomPx.toDp() },
                         detail = detail,
                         wide = LocalWindowWidthClass.current.isAtLeastMedium,
                         expanded = descriptionExpanded,
@@ -669,47 +674,48 @@ private fun PinnedPlaylistActions(
         windowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier.testTag("playlist-pinned-bar"),
     ) {
-        Button(
-            onClick = {
-                haptics.confirm()
-                onPlayAll()
-            },
-            enabled = playEnabled,
-            shapes = ButtonDefaults.shapes(),
-            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-            modifier = Modifier
-                .padding(start = 16.dp)
-                .heightIn(min = 44.dp)
-                .weight(1f, fill = false)
-                .testTag("playlist-play-all-pinned"),
-        ) {
-            if (state.preparingPlayback) {
-                CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .semantics { contentDescription = "正在准备队列" },
-                )
-            } else {
-                Icon(
-                    Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = {
+                    haptics.confirm()
+                    onPlayAll()
+                },
+                enabled = playEnabled,
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("playlist-play-all-pinned"),
+            ) {
+                if (state.preparingPlayback) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .semantics { contentDescription = "正在准备队列" },
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text("播放全部", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
             }
-            Spacer(Modifier.width(6.dp))
-            Text("播放全部", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = if (sortOrder == PlaylistSortOrder.Default) "共 $totalCount 首" else "${sortOrder.shortLabel} · $totalCount 首",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
         }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = if (sortOrder == PlaylistSortOrder.Default) "共 $totalCount 首" else "${sortOrder.shortLabel} · $totalCount 首",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
         IconButton(
             onClick = onShuffle,
             enabled = state.songs.isNotEmpty(),

@@ -18,6 +18,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
@@ -43,6 +46,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Robolectric 渲染测试：只使用 [PreviewData] 的离线状态，不发网络请求。
@@ -541,6 +545,33 @@ class DiscoverScreensTest {
                 subscribe.left >= group.left - 1f && subscribe.right <= group.right + 1f &&
                 heartbeat.left >= group.left - 1f && heartbeat.right <= group.right + 1f,
         )
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [36], qualifiers = "w320dp-h600dp-xhdpi")
+    fun playlistPinnedActionsStayStillAtThresholdAndFitLabel() {
+        setScreen { PlaylistScreen(state = PreviewData.playlistState) }
+        val list = compose.onNodeWithTag("playlist-list")
+        val actions = compose.onNodeWithTag("playlist-actions")
+        val target = 32f * compose.density.density
+        val delta = actions.fetchSemanticsNode().boundsInRoot.bottom -
+            list.fetchSemanticsNode().boundsInRoot.top - target
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, delta) }
+        compose.waitForIdle()
+        assertEquals(target, actions.fetchSemanticsNode().boundsInRoot.bottom -
+            list.fetchSemanticsNode().boundsInRoot.top, 1f)
+        compose.onNodeWithTag("playlist-pinned-bar").assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("playlist-play-all-pinned")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val label = layouts.single()
+        assertEquals("播放全部", label.layoutInput.text.text)
+        assertEquals(4, label.getLineEnd(0, visibleEnd = true))
+        assertTrue("Label width ${label.getLineRight(0)} exceeds ${label.size.width}", label.getLineRight(0) <= label.size.width)
+        assertTrue(!label.isLineEllipsized(0))
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -delta) }
+        compose.onNodeWithTag("playlist-pinned-bar").assertDoesNotExist()
     }
 
     @Test
