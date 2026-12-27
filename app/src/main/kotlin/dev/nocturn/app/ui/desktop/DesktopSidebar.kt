@@ -49,6 +49,7 @@ import dev.nocturn.app.data.model.AccountProfile
 import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.AppTab
+import dev.nocturn.app.ui.theme.navigationSelectionColors
 
 /**
  * Modern desktop navigation sidebar for PC / wide-screen experiences.
@@ -305,12 +306,13 @@ private fun DesktopSidebarItem(
     modifier: Modifier = Modifier,
     testTag: String = "",
 ) {
+    val selection = navigationSelectionColors(MaterialTheme.colorScheme)
     val backgroundColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        targetValue = if (selected) selection.indicator else Color.Transparent,
         label = "item-bg",
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (selected) selection.icon else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "item-color",
     )
 

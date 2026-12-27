@@ -26,6 +26,8 @@ import dev.nocturn.app.ui.screens.settings.SettingsAppearanceScreen
 import dev.nocturn.app.ui.theme.NocturnTheme
 import dev.nocturn.app.ui.theme.PalettePreviewColors
 import dev.nocturn.app.ui.theme.createMonetScheme
+import dev.nocturn.app.ui.theme.generateMonetColorScheme
+import dev.nocturn.app.ui.theme.navigationSelectionColors
 import dev.nocturn.app.ui.theme.resolveColorScheme
 import dev.nocturn.app.ui.theme.resolvePalettePreview
 import org.junit.Assert.assertEquals
@@ -140,6 +142,26 @@ class PersonalizationThemeTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun navigationSelectionFollowsPrimaryAccentEvenWhenExpressiveSecondaryIsGreen() {
+        val purpleSeed = Color(0xFF6750A4)
+        val scheme = generateMonetColorScheme(
+            purpleSeed,
+            dark = true,
+            engine = ColorEngine.Expressive2025,
+            variant = DynamicVariant.Expressive,
+        )
+        // The official SPEC 2025 Expressive palette rotates the secondary accent away from the
+        // purple seed, which is what used to leak into the navigation indicator.
+        assertNotEquals(scheme.primaryContainer, scheme.secondaryContainer)
+
+        val selection = navigationSelectionColors(scheme)
+        assertEquals(scheme.primaryContainer, selection.indicator)
+        assertEquals(scheme.onPrimaryContainer, selection.icon)
+        assertEquals(scheme.primary, selection.label)
+        assertNotEquals(scheme.secondaryContainer, selection.indicator)
     }
 
     @Test

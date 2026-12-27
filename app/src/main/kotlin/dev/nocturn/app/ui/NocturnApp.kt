@@ -42,8 +42,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItemDefaults
 import dev.nocturn.app.ui.components.GlassSheetHost
 import dev.nocturn.app.ui.components.glassHairlineColor
 import androidx.compose.ui.draw.drawWithContent
@@ -125,6 +127,7 @@ import dev.nocturn.app.ui.state.MiniPlayerUiState
 import dev.nocturn.app.ui.state.PlaylistUiState
 import dev.nocturn.app.ui.state.Screen
 import dev.nocturn.app.ui.theme.NocturnTheme
+import dev.nocturn.app.ui.theme.navigationSelectionColors
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 
@@ -943,7 +946,7 @@ private class LastValue<T : Any> {
 }
 
 @Composable
-private fun ClientNavigationBar(
+internal fun ClientNavigationBar(
     selectedTab: AppTab,
     onSelect: (AppTab) -> Unit,
     modifier: Modifier = Modifier,
@@ -952,8 +955,15 @@ private fun ClientNavigationBar(
     val backdrop = LocalShellBackdrop.current
     val material = GlassMaterials.chrome()
     val dividerColor = glassHairlineColor()
+    val selection = navigationSelectionColors(MaterialTheme.colorScheme)
+    val itemColors = ShortNavigationBarItemDefaults.colors(
+        selectedIconColor = selection.icon,
+        selectedTextColorTopIconPosition = selection.label,
+        selectedTextColorStartIconPosition = selection.icon,
+        selectedIndicatorColor = selection.indicator,
+    )
     ShortNavigationBar(
-        modifier = modifier.glass(backdrop, RectangleShape, material).drawWithContent {
+        modifier = modifier.testTag("client-navigation-bar").glass(backdrop, RectangleShape, material).drawWithContent {
             drawContent()
             drawLine(dividerColor, Offset(0f, 0.5f), Offset(size.width, 0.5f), strokeWidth = 1f)
         },
@@ -967,6 +977,7 @@ private fun ClientNavigationBar(
             },
             icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
             label = { Text("首页") },
+            colors = itemColors,
         )
         ShortNavigationBarItem(
             selected = selectedTab == AppTab.Search,
@@ -976,6 +987,7 @@ private fun ClientNavigationBar(
             },
             icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             label = { Text("搜索") },
+            colors = itemColors,
         )
         ShortNavigationBarItem(
             selected = selectedTab == AppTab.Library,
@@ -985,6 +997,7 @@ private fun ClientNavigationBar(
             },
             icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
             label = { Text("我的") },
+            colors = itemColors,
         )
     }
 }
@@ -996,6 +1009,12 @@ internal fun ClientNavigationRail(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
+    val selection = navigationSelectionColors(MaterialTheme.colorScheme)
+    val itemColors = NavigationRailItemDefaults.colors(
+        selectedIconColor = selection.icon,
+        selectedTextColor = selection.label,
+        indicatorColor = selection.indicator,
+    )
     NavigationRail(
         modifier = modifier
             .fillMaxHeight()
@@ -1016,6 +1035,7 @@ internal fun ClientNavigationRail(
             icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
             label = { Text("首页") },
             modifier = Modifier.testTag("nav-rail-home"),
+            colors = itemColors,
         )
         Spacer(Modifier.height(6.dp))
         NavigationRailItem(
@@ -1027,6 +1047,7 @@ internal fun ClientNavigationRail(
             icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             label = { Text("搜索") },
             modifier = Modifier.testTag("nav-rail-search"),
+            colors = itemColors,
         )
         Spacer(Modifier.height(6.dp))
         NavigationRailItem(
@@ -1038,6 +1059,7 @@ internal fun ClientNavigationRail(
             icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
             label = { Text("我的") },
             modifier = Modifier.testTag("nav-rail-library"),
+            colors = itemColors,
         )
     }
 }
