@@ -14,12 +14,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.nocturn.app.ui.components.ChartCard
 import dev.nocturn.app.ui.components.HeroCard
+import dev.nocturn.app.ui.components.PlaylistCard
+import dev.nocturn.app.ui.components.RecommendationGroup
 import dev.nocturn.app.ui.components.SectionHeader
-import dev.nocturn.app.ui.components.SongListDensity
-import dev.nocturn.app.ui.screens.home.ChartsRow
+import dev.nocturn.app.ui.components.recommendationColumns
 import dev.nocturn.app.ui.screens.home.HomeHeroRow
-import dev.nocturn.app.ui.screens.home.PlaylistCarouselCard
 import kotlinx.coroutines.launch
 
 @Composable
@@ -29,8 +30,7 @@ internal fun Home(ui: DesktopState) {
     val songs = home.tracks
     val scroll = ui.lists.getValue(Destination.Home)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = if (maxWidth >= SongListDensity.pairThreshold * scale) 2 else 1
+        val columns = if (songs.size > 3) recommendationColumns(maxWidth, LocalDensity.current.fontScale) else 1
         val count = columns * 3
         var page by remember(songs, columns) { mutableIntStateOf(0) }
         val pages = (songs.size + count - 1) / count
@@ -44,19 +44,16 @@ internal fun Home(ui: DesktopState) {
                 val daily = Playlist(DesktopState.DAILY, "每日推荐", home.daily.firstOrNull()?.cover, "每天更新")
                 val radar = state.radarPlaylist?.target()
                 val picks = Playlist(DesktopState.DISCOVERY, "私人漫游", songs.firstOrNull()?.cover, "歌曲推荐")
-                Shelf(3, featured = true) { row, size ->
-                    HomeHeroRow(
-                        state = state, rowState = row, cardSize = size,
-                        artwork = { FeatureArtwork(it) },
-                        onOpenDaily = { ui.open(daily) }, onPlayAllDaily = { ui.playCard(daily) },
-                        onPlaylistClick = { radar?.let(ui::open) }, onPlayPlaylist = { radar?.let(ui::playCard) },
-                        onRadarUnavailable = { ui.notify("雷达歌单暂未更新，请稍后刷新") },
-                        onRoamingClick = { ui.open(picks) }, onPlayRoaming = { ui.playCard(picks) },
-                        roamingCover = picks.cover,
-                        roamingSubtitle = if (state.isLoggedIn) "为你精选" else "探索推荐歌曲",
-                        onAccountClick = ui.account::openLogin,
-                    )
-                }
+                HomeHeroRow(
+                    state = state.copy(refreshing = ui.home.loading),
+                    onOpenDaily = { ui.open(daily) }, onPlayAllDaily = { ui.playCard(daily) },
+                    onPlaylistClick = { radar?.let(ui::open) }, onPlayPlaylist = { radar?.let(ui::playCard) },
+                    onRadarUnavailable = ui::refresh,
+                    onRoamingClick = { ui.open(picks) }, onPlayRoaming = { ui.playCard(picks) },
+                    roamingCover = picks.cover,
+                    roamingSubtitle = if (state.isLoggedIn) "为你精选" else "探索推荐歌曲",
+                    onAccountClick = ui.account::openLogin,
+                )
             }
             if (songs.isNotEmpty()) {
                 item(key = "grid-title") {
@@ -71,13 +68,17 @@ internal fun Home(ui: DesktopState) {
                         }
                     }
                 }
-                items(3) { row ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        repeat(columns) { col ->
-                            val track = songs.getOrNull(page * count + col * 3 + row)
-                            if (track == null) Spacer(Modifier.weight(1f).height(64.dp))
-                            else SongRow(ui, track, songs, Modifier.weight(1f))
+                item(key = "grid-songs") {
+                    RecommendationGroup {
+                        repeat(3) { row ->
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                repeat(columns) { col ->
+                                    val track = songs.getOrNull(page * count + col * 3 + row)
+                                    if (track == null) Spacer(Modifier.weight(1f).height(64.dp))
+                                    else SongRow(ui, track, songs, Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
@@ -90,16 +91,24 @@ internal fun Home(ui: DesktopState) {
                 Shelf(playlists.size) { row, size ->
                     CardRow(row) {
                         items(playlists, key = { it.id }) { playlist ->
-                            PlaylistCarouselCard(playlist, isFocal = true, onClick = { ui.open(playlist.target()) },
-                                modifier = Modifier.size(size))
+                            PlaylistCard(playlist, onClick = { ui.open(playlist.target()) }, width = size.width)
                         }
                     }
                 }
             }
             if (state.charts.isNotEmpty()) item(key = "charts") {
                 Section("官方榜单")
-                Shelf(state.charts.size) { row, size ->
-                    ChartsRow(state.charts, { ui.open(it.target()) }, row, size, onPlayChart = { ui.playCard(it.target()) })
+                Shelf(state.charts.size, minWidth = 312.dp) { row, size ->
+                    CardRow(row) {
+                        items(state.charts, key = { it.id }) { chart ->
+                            ChartCard(
+                                toplist = chart,
+                                onClick = { ui.open(chart.target()) },
+                                modifier = Modifier.width(size.width),
+                                onPlay = { ui.playCard(chart.target()) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -127,29 +136,29 @@ internal fun AlbumShelf(albums: List<Playlist>, ui: DesktopState) {
 @Composable
 private fun CardRow(row: LazyListState, content: LazyListScope.() -> Unit) {
     LazyRow(
-        Modifier.fillMaxWidth(), state = row, contentPadding = PaddingValues(horizontal = 16.dp),
+        Modifier.fillMaxWidth(), state = row, contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), content = content,
     )
 }
 
-/** Reuse the mobile cards and fling behaviour, with keyboard-focusable mouse paging controls. */
+/** Size complete cards to fit alongside keyboard-focusable paging controls. */
 @Composable
 private fun Shelf(
     count: Int,
-    featured: Boolean = false,
+    minWidth: Dp = 172.dp,
     content: @Composable (LazyListState, DpSize) -> Unit,
 ) {
     val row = rememberLazyListState()
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.65f)
-        val slots = ((maxWidth.value - 20f) / (184f * scale)).toInt().coerceIn(1, count)
+        val available = (maxWidth - 40.dp).coerceAtLeast(1.dp)
+        val slots = ((available + 12.dp) / (minWidth * scale + 12.dp)).toInt().coerceIn(1, count)
         val width = with(LocalDensity.current) {
-            ((constraints.maxWidth - 16.dp.roundToPx() * 2 - 12.dp.roundToPx() * (slots - 1)) / slots)
-                .toDp().coerceIn(172.dp * scale, if (featured) Dp.Infinity else 230.dp * scale)
+            ((constraints.maxWidth - 20.dp.roundToPx() * 2 - 12.dp.roundToPx() * (slots - 1)) / slots)
+                .toDp().coerceIn(1.dp, (minWidth + 58.dp) * scale)
         }
-        val height = if (featured) (width * 1.22f).coerceAtMost(208.dp * scale) else width * 1.16f
-        content(row, DpSize(width, height))
+        content(row, DpSize(width, width * 1.16f))
         if (row.canScrollBackward) FilledTonalIconButton(
             { scope.launch { row.animateScrollToItem((row.firstVisibleItemIndex - slots).coerceAtLeast(0)) } },
             Modifier.align(Alignment.CenterStart).size(48.dp),

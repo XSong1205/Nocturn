@@ -22,7 +22,8 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Leaderboard
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,8 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,9 +55,8 @@ fun PlaylistCard(
     Column(
         modifier = modifier
             .width(width)
-            .pressScale()
-            .clip(MaterialTheme.shapes.large)
-            .clickable(onClick = {
+            .clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClick = {
                 haptics.tap()
                 onClick()
             })
@@ -77,16 +77,27 @@ fun PlaylistCard(
                 modifier = Modifier.fillMaxSize(),
                 shape = MaterialTheme.shapes.large,
                 seed = playlist.id.hashCode(),
-                contentDescription = playlist.name,
-                placeholderIcon = placeholderIcon,
+                placeholder = {
+                    Box(
+                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            placeholderIcon,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(0.36f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
             )
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp),
                 shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.42f),
-                contentColor = Color.White,
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -110,7 +121,7 @@ fun PlaylistCard(
             text = playlist.name,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
+            maxLines = if (LocalDensity.current.fontScale > 1.3f) Int.MAX_VALUE else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
@@ -134,6 +145,7 @@ fun ChartCard(
     toplist: Toplist,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlay: (() -> Unit)? = null,
 ) {
     val haptics = rememberHaptics()
     Surface(
@@ -142,28 +154,24 @@ fun ChartCard(
             onClick()
         },
         modifier = modifier
-            .width(280.dp)
-            .pressScale(),
+            .width(280.dp),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(modifier = Modifier.padding(12.dp)) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverArt(
                 imageUrl = toplist.coverUrl,
-                modifier = Modifier.size(96.dp),
+                modifier = Modifier.size(if (LocalDensity.current.fontScale > 1.3f) 56.dp else 88.dp),
                 shape = MaterialTheme.shapes.medium,
                 seed = toplist.id.hashCode(),
-                contentDescription = toplist.name,
                 placeholderIcon = Icons.Rounded.Leaderboard,
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = toplist.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 toplist.updateFrequency?.let {
                     Text(
@@ -172,13 +180,13 @@ fun ChartCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                if (toplist.tracks.isNotEmpty() || toplist.trackCount > 0) Spacer(Modifier.height(6.dp))
                 toplist.tracks.take(3).forEachIndexed { index, song ->
                     Text(
                         text = "${index + 1}. ${song.name}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = if (LocalDensity.current.fontScale > 1.3f) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -188,6 +196,17 @@ fun ChartCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+            if (onPlay != null) {
+                FilledTonalIconButton(
+                    onClick = {
+                        haptics.confirm()
+                        onPlay()
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "播放${toplist.name}")
                 }
             }
         }

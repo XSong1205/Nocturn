@@ -212,26 +212,48 @@ class DiscoverScreensTest {
     }
 
     @Test
-    fun homeRadarAndRoamingCardsWork() {
-        var clickedPlaylist: Long? = null
-        var playedPlaylist: Long? = null
+    fun homeRadarOpensAndPlaysSeparatelyWhileRoamingOnlyOpens() {
+        val opened = mutableListOf<Long>()
+        val played = mutableListOf<Long>()
         var roamingClicked = false
         setScreen {
             HomeScreen(
                 state = PreviewData.homeState,
-                onPlaylistClick = { clickedPlaylist = it },
-                onPlayPlaylist = { playedPlaylist = it },
+                onPlaylistClick = { opened += it },
+                onPlayPlaylist = { played += it },
                 onRoamingClick = { roamingClicked = true },
             )
         }
 
-        compose.onNodeWithTag("home-hero-radar").assertExists().performClick()
-        compose.onNodeWithTag("home-hero-roaming").assertExists().performClick()
+        val radar = PreviewData.radarPlaylist
+        compose.onNodeWithContentDescription("播放${radar.name}").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(radar.id), played)
+            assertTrue(opened.isEmpty())
+        }
+        compose.onNodeWithTag("home-hero-radar").performClick()
+        compose.onNodeWithTag("home-hero-roaming").performClick()
+        compose.onNodeWithContentDescription("播放私人漫游").assertDoesNotExist()
 
         compose.runOnIdle {
-            assertEquals(PreviewData.radarPlaylist.id, clickedPlaylist)
+            assertEquals(listOf(radar.id), opened)
+            assertEquals(listOf(radar.id), played)
             assertTrue(roamingClicked)
         }
+    }
+
+    @Test
+    fun homeMissingRadarCanBeRefreshedWhenSignedIn() {
+        var refreshCount = 0
+        setScreen {
+            HomeScreen(
+                state = PreviewData.homeState.copy(radarPlaylist = null),
+                onRefresh = { refreshCount++ },
+            )
+        }
+
+        compose.onNodeWithTag("home-hero-radar").performClick()
+        compose.runOnIdle { assertEquals(1, refreshCount) }
     }
 
     @Test
@@ -426,31 +448,43 @@ class DiscoverScreensTest {
     }
 
     @Test
-    fun homeErrorStateShowsRetryAndInvokesRefresh() {
+    fun homeErrorKeepsSearchAccountAndRetryAvailable() {
         var refreshCount = 0
+        var searchOpened = false
+        var accountOpened = false
         setScreen {
             HomeScreen(
                 state = HomeUiState(loading = false, error = "网络似乎开小差了"),
                 onRefresh = { refreshCount += 1 },
+                onSearchClick = { searchOpened = true },
+                onAccountClick = { accountOpened = true },
             )
         }
 
         compose.onNodeWithText("加载失败").assertExists()
         compose.onNodeWithText("网络似乎开小差了").assertExists()
+        compose.onNodeWithTag("home-search").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("home-account").assertIsDisplayed().performClick()
         compose.onNodeWithText("重试").performClick()
 
         compose.runOnIdle {
+            assertTrue(searchOpened)
+            assertTrue(accountOpened)
             assertEquals(1, refreshCount)
         }
     }
 
     @Test
-    fun homeAnonymousStateShowsLoginPrompt() {
-        setScreen { HomeScreen(state = PreviewData.homeStateAnonymous) }
+    fun homeAnonymousLoginPromptOpensAccount() {
+        var accountOpened = false
+        setScreen {
+            HomeScreen(state = PreviewData.homeStateAnonymous, onAccountClick = { accountOpened = true })
+        }
 
         compose.onNodeWithTag("home-feed").performScrollToNode(hasTestTag("home-login-prompt"))
-        compose.onNodeWithTag("home-login-prompt").assertExists()
         compose.onNodeWithText("登录后查看每日推荐").assertExists()
+        compose.onNodeWithTag("home-login-prompt").performClick()
+        compose.runOnIdle { assertTrue(accountOpened) }
     }
 
     // -----------------------------------------------------------------------------------------

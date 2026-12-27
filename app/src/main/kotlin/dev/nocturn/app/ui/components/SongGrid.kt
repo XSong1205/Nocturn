@@ -1,10 +1,10 @@
 package dev.nocturn.app.ui.components
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,37 +14,47 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.Song
+import kotlinx.coroutines.launch
 
 private val TileHeight = 64.dp
-private val TileGap = 4.dp
+private val MoreButtonSize = 48.dp
+private val GroupInset = 20.dp
 
-/**
- * Paged song grid: columns of [rows] compact tiles, each page narrower than the screen so the next
- * column peeks in and invites a swipe. Every page has the same height, so swiping onto a shorter
- * last page never moves the content below. Tapping a tile reports that song; [onSongMore] adds a
- * per-tile overflow action when provided.
- */
+internal fun recommendationColumns(width: Dp, fontScale: Float): Int {
+    val columnWidth = SongListDensity.minColumnWidth * fontScale.coerceAtLeast(1f)
+    return if (width - GroupInset * 2 >= columnWidth * 2 + SongListDensity.pairGutter) 2 else 1
+}
+
+/** A page is one or two complete columns. Swiping and the header action share the same pager. */
 @Composable
 fun SongGridPager(
+    title: String,
     songs: List<Song>,
     onSongClick: (Song) -> Unit,
     modifier: Modifier = Modifier,
@@ -52,45 +62,95 @@ fun SongGridPager(
     nowPlayingSongId: Long? = null,
     onSongMore: ((Song) -> Unit)? = null,
 ) {
-    val pages = remember(songs, rows) { songs.chunked(rows) }
-    val pagerState = rememberPagerState { pages.size }
+    if (songs.isEmpty()) return
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val isWide = maxWidth >= 600.dp
-        val pageSize = if (maxWidth >= 840.dp) {
-            PageSize.Fixed(320.dp)
-        } else if (maxWidth >= 600.dp) {
-            PageSize.Fixed(280.dp)
-        } else {
-            PageSize.Fill
-        }
-        val contentPadding = if (isWide) {
-            PaddingValues(horizontal = 20.dp)
-        } else {
-            PaddingValues(start = 16.dp, end = 44.dp)
-        }
-        HorizontalPager(
-            state = pagerState,
-            pageSize = pageSize,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = contentPadding,
-            pageSpacing = if (isWide) 16.dp else 12.dp,
-            verticalAlignment = Alignment.Top,
-        ) { page ->
-            Column(
-                modifier = Modifier.heightIn(min = TileHeight * rows + TileGap * (rows - 1)),
-                verticalArrangement = Arrangement.spacedBy(TileGap),
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columns = if (songs.size > rows) recommendationColumns(maxWidth, scale) else 1
+        val compactHeader = maxWidth < SongListDensity.minColumnWidth * scale
+        val pageSize = columns * rows
+        val pageCount = (songs.size + pageSize - 1) / pageSize
+        val pager = rememberPagerState { pageCount }
+        val scope = rememberCoroutineScope()
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                pages[page].forEach { song ->
-                    SongTile(
-                        song = song,
-                        onClick = { onSongClick(song) },
-                        playing = song.id == nowPlayingSongId,
-                        onMoreClick = onSongMore?.let { more -> { more(song) } },
-                        modifier = Modifier.testTag("song-tile-${song.id}"),
-                    )
+                SectionHeader(title, Modifier.weight(1f).semantics(mergeDescendants = true) { heading() })
+                if (pageCount > 1) {
+                    val haptics = rememberHaptics()
+                    val nextPage: () -> Unit = {
+                        haptics.tap()
+                        scope.launch {
+                            val next = (pager.currentPage + 1) % pageCount
+                            pager.animateScrollToPage(next, animationSpec = tween(220))
+                        }
+                    }
+                    if (compactHeader) {
+                        IconButton(onClick = nextPage, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Rounded.Autorenew, "换一组")
+                        }
+                    } else {
+                        TextButton(onClick = nextPage) {
+                            Icon(Icons.Rounded.Autorenew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("换一组")
+                        }
+                    }
+                }
+            }
+            RecommendationGroup {
+                HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxWidth(),
+                    // Measure the neighbouring full page when the last one is short. This follows
+                    // actual row heights, including the platform font metrics and scaled type.
+                    beyondViewportPageCount = if (pageCount > 1 && songs.size % pageSize != 0) 1 else 0,
+                    verticalAlignment = Alignment.Top,
+                ) { page ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(SongListDensity.pairGutter),
+                    ) {
+                        repeat(columns) { column ->
+                            Column(Modifier.weight(1f)) {
+                                val start = page * pageSize + column * rows
+                                for (index in start until minOf(start + rows, songs.size)) {
+                                    val song = songs[index]
+                                    val playing = song.id == nowPlayingSongId
+                                    SongRow(
+                                        song = song,
+                                        isPlaying = playing,
+                                        onClick = { onSongClick(song) },
+                                        modifier = Modifier.testTag("song-tile-${song.id}").semantics {
+                                            if (playing) stateDescription = "正在播放"
+                                        },
+                                        trailing = {
+                                            if (playing) {
+                                                PlaybackBars(playing = true, modifier = Modifier.size(18.dp, 16.dp))
+                                            }
+                                            if (onSongMore != null) SongTileMore(song) { onSongMore(song) }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** Keep the background in place as the songs change. Each row retains its own ripple. */
+@Composable
+internal fun RecommendationGroup(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = GroupInset).padding(top = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(Modifier.padding(vertical = 6.dp)) { content() }
     }
 }
 
@@ -159,21 +219,25 @@ fun SongTile(
                 modifier = Modifier.size(26.dp),
             )
         }
-        if (onMoreClick != null) {
-            IconButton(
-                onClick = {
-                    haptics.tap()
-                    onMoreClick()
-                },
-                modifier = Modifier.size(48.dp).testTag("song-tile-more-${song.id}"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = "更多 · ${song.name}",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
+        if (onMoreClick != null) SongTileMore(song, onMoreClick)
+    }
+}
+
+@Composable
+private fun SongTileMore(song: Song, onClick: () -> Unit) {
+    val haptics = rememberHaptics()
+    IconButton(
+        onClick = {
+            haptics.tap()
+            onClick()
+        },
+        modifier = Modifier.size(MoreButtonSize).testTag("song-tile-more-${song.id}"),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.MoreHoriz,
+            contentDescription = "更多 · ${song.name}",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }

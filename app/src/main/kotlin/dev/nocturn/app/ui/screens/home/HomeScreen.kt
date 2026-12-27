@@ -6,7 +6,9 @@
 package dev.nocturn.app.ui.screens.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,27 +16,25 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -46,21 +46,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.data.model.Toplist
+import dev.nocturn.app.ui.components.ChartCard
 import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
-import dev.nocturn.app.ui.components.LocalBottomChromePadding
 import dev.nocturn.app.ui.components.NocturnBackdrop
+import dev.nocturn.app.ui.components.PlaylistCard
 import dev.nocturn.app.ui.components.ScreenError
 import dev.nocturn.app.ui.components.ScreenLoading
 import dev.nocturn.app.ui.components.SectionHeader
@@ -73,14 +73,7 @@ import dev.nocturn.app.ui.theme.NocturnTheme
 import dev.nocturn.app.ui.util.greetingForHour
 import dev.nocturn.app.ui.util.todayLabel
 
-/**
- * 首页发现页。
- *
- * 结构：毛玻璃顶栏（问候 + 日期 + 搜索/账号）→ 竖版 Hero 卡片行（每日推荐 + 各排行榜）→
- * “根据你喜欢的内容推荐”分页歌曲网格（无数据时以榜单热歌“热歌速递”兜底）→ 推荐歌单轮播。
- * 每日推荐只占一张卡片，点开进入独立页面。外层是 [PullToRefreshBox]，所有数据来自
- * [HomeUiState]，页面本身不发网络请求。
- */
+/** Keep the app bar and refresh gesture available even if the feed could not be loaded. */
 @Composable
 fun HomeScreen(
     state: HomeUiState,
@@ -99,76 +92,6 @@ fun HomeScreen(
     onFreeListenClick: () -> Unit = {},
     reselectFlow: kotlinx.coroutines.flow.Flow<Unit>? = null,
 ) {
-    if ((state.loading || state.refreshing) && !state.hasContent) {
-        CenteredStatus(modifier) { ScreenLoading(label = "正在加载") }
-        return
-    }
-    val error = state.error
-    if (error != null && !state.hasContent) {
-        CenteredStatus(modifier) { ScreenError(message = error, onRetry = onRefresh) }
-        return
-    }
-    if (!state.hasContent) {
-        CenteredStatus(modifier) {
-            EmptyState(
-                title = "暂时没有内容",
-                message = "下拉刷新试试",
-                actionLabel = "刷新",
-                onAction = onRefresh,
-            )
-        }
-        return
-    }
-
-    HomeFeed(
-        state = state,
-        modifier = modifier,
-        onRefresh = onRefresh,
-        onPlaylistClick = onPlaylistClick,
-        onChartClick = onChartClick,
-        onSongClick = onSongClick,
-        onSongMore = onSongMore,
-        onOpenDaily = onOpenDaily,
-        onPlayAllDaily = onPlayAllDaily,
-        onPlayPlaylist = onPlayPlaylist,
-        onRoamingClick = onRoamingClick,
-        onSearchClick = onSearchClick,
-        onAccountClick = onAccountClick,
-        onFreeListenClick = onFreeListenClick,
-        reselectFlow = reselectFlow,
-    )
-}
-
-@Composable
-private fun CenteredStatus(modifier: Modifier, content: @Composable () -> Unit) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(bottom = LocalBottomChromePadding.current),
-        contentAlignment = Alignment.Center,
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun HomeFeed(
-    state: HomeUiState,
-    modifier: Modifier,
-    onRefresh: () -> Unit,
-    onPlaylistClick: (Long) -> Unit,
-    onChartClick: (Toplist) -> Unit,
-    onSongClick: (Song, List<Song>) -> Unit,
-    onSongMore: (Song) -> Unit,
-    onOpenDaily: () -> Unit,
-    onPlayAllDaily: () -> Unit,
-    onPlayPlaylist: (Long) -> Unit,
-    onRoamingClick: () -> Unit,
-    onSearchClick: () -> Unit,
-    onAccountClick: () -> Unit,
-    onFreeListenClick: () -> Unit,
-    reselectFlow: kotlinx.coroutines.flow.Flow<Unit>? = null,
-) {
     val listState = rememberLazyListState()
     LaunchedEffect(reselectFlow) {
         reselectFlow?.collect {
@@ -179,7 +102,6 @@ private fun HomeFeed(
     val greeting = state.greeting.ifBlank { greetingForHour() }
     val refreshState = rememberPullToRefreshState()
     val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
-    val showChartTracks = state.personalizedSongs.isEmpty()
     val gridSongs = remember(state.personalizedSongs, state.charts) {
         state.gridSongs(limit = 12)
     }
@@ -219,8 +141,30 @@ private fun HomeFeed(
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("home-feed"),
+                verticalArrangement = if (state.hasContent) Arrangement.Top else Arrangement.Center,
                 contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomContentPadding()),
             ) {
+                if (!state.hasContent) {
+                    item(key = "status") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                state.loading || state.refreshing -> ScreenLoading(label = "正在加载")
+                                state.error != null -> ScreenError(message = state.error, onRetry = onRefresh)
+                                else -> EmptyState(
+                                    title = "暂时没有内容",
+                                    message = "下拉刷新试试",
+                                    actionLabel = "刷新",
+                                    onAction = onRefresh,
+                                )
+                            }
+                        }
+                    }
+                    return@LazyColumn
+                }
+
                 item(key = "hero") {
                     HomeHeroRow(
                         state = state,
@@ -228,68 +172,73 @@ private fun HomeFeed(
                         onPlayAllDaily = onPlayAllDaily,
                         onPlaylistClick = onPlaylistClick,
                         onPlayPlaylist = onPlayPlaylist,
+                        onRadarUnavailable = onRefresh,
                         onRoamingClick = onRoamingClick,
                         onAccountClick = onAccountClick,
                     )
                 }
 
-                if (gridSongs.isNotEmpty()) {
-                    item(key = "song-grid-header") {
-                        SectionHeader(
-                            title = state.gridTitle,
-                            subtitle = if (showChartTracks) "近期热门" else null,
-                            modifier = Modifier.padding(top = 28.dp, bottom = 8.dp),
-                        )
+                if (state.error != null) {
+                    item(key = "inline-error") {
+                        InlineError(message = state.error, onRetry = onRefresh)
                     }
+                }
+
+                if (gridSongs.isNotEmpty()) {
                     item(key = "song-grid") {
                         SongGridPager(
+                            title = state.gridTitle,
                             songs = gridSongs,
                             onSongClick = { song -> onSongClick(song, gridSongs) },
                             onSongMore = onSongMore,
                             nowPlayingSongId = state.nowPlayingSongId,
-                            modifier = Modifier.testTag("home-song-grid"),
+                            modifier = Modifier.padding(top = 16.dp).testTag("home-song-grid"),
                         )
                     }
                 }
 
                 if (state.recommendedPlaylists.isNotEmpty()) {
-                    item(key = "playlists-header") {
-                        SectionHeader(
-                            title = "歌单推荐",
-                            modifier = Modifier.padding(top = 28.dp, bottom = 14.dp),
-                        )
-                    }
                     item(key = "playlists") {
-                        PlaylistCarousel(
-                            playlists = state.recommendedPlaylists,
-                            onPlaylistClick = onPlaylistClick,
-                        )
+                        HomeSection("歌单推荐")
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                            val width = (maxWidth * 0.37f).coerceIn(132.dp * scale, 176.dp * scale)
+                                .coerceAtMost((maxWidth - 40.dp).coerceAtLeast(1.dp))
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth().testTag("home-playlists"),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(state.recommendedPlaylists, key = { it.id }) { playlist ->
+                                    PlaylistCard(
+                                        playlist = playlist,
+                                        width = width,
+                                        onClick = { onPlaylistClick(playlist.id) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
                 if (state.charts.isNotEmpty()) {
-                    item(key = "charts-header") {
-                        SectionHeader(
-                            title = "官方榜单",
-                            modifier = Modifier.padding(top = 28.dp, bottom = 14.dp),
-                        )
-                    }
                     item(key = "charts") {
-                        ChartsRow(
-                            charts = state.charts,
-                            onChartClick = onChartClick,
-                        )
+                        HomeSection("官方榜单")
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth().testTag("home-charts-row"),
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(state.charts, key = { it.id }) { chart ->
+                                ChartCard(
+                                    toplist = chart,
+                                    onClick = { onChartClick(chart) },
+                                    modifier = Modifier.testTag("home-hero-chart-${chart.id}"),
+                                )
+                            }
+                        }
                     }
                 }
-
-                val inlineError = state.error
-                if (inlineError != null) {
-                    item(key = "inline-error") {
-                        InlineError(message = inlineError, onRetry = onRefresh)
-                    }
-                }
-
-                item(key = "footer") { Spacer(Modifier.height(8.dp)) }
             }
         }
     }
@@ -305,59 +254,67 @@ private fun RowScope.HomeBarContent(
     onSearchClick: () -> Unit,
     onAccountClick: () -> Unit,
 ) {
-    val haptics = rememberHaptics()
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .padding(start = 16.dp),
-    ) {
-        Text(
-            text = greeting,
-            style = MaterialTheme.typography.headlineSmallEmphasized,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.testTag("home-greeting"),
-        )
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    val date: @Composable () -> Unit = {
         Text(
             text = subtitle,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    if (showFreeListen) {
-        FilledTonalButton(
-            onClick = {
-                haptics.tap()
-                onFreeListenClick()
-            },
-            modifier = Modifier
-                .height(32.dp)
-                .testTag("home-free-listen"),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-            shape = CircleShape,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ),
-        ) {
-            Icon(
-                Icons.Rounded.Headphones,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = "免费听",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            )
+    Column(Modifier.weight(1f).padding(start = 16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = greeting,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("home-greeting").semantics { heading() },
+                )
+                if (!largeText) date()
+            }
+            HomeBarActions(showFreeListen, onFreeListenClick, onSearchClick, onAccountClick)
         }
-        Spacer(Modifier.width(4.dp))
+        if (largeText) date()
+    }
+}
+
+@Composable
+private fun HomeBarActions(
+    showFreeListen: Boolean,
+    onFreeListenClick: () -> Unit,
+    onSearchClick: () -> Unit,
+    onAccountClick: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    if (showFreeListen) {
+        val listen = {
+            haptics.tap()
+            onFreeListenClick()
+        }
+        val button = Modifier.heightIn(min = 48.dp).testTag("home-free-listen")
+        if (LocalDensity.current.fontScale > 1.3f) {
+            IconButton(onClick = listen, modifier = button.size(48.dp)) {
+                Icon(Icons.Rounded.Headphones, contentDescription = "免费听")
+            }
+        } else {
+            FilledTonalButton(
+                onClick = listen,
+                modifier = button,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Icon(Icons.Rounded.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(text = "免费听", style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
     IconButton(
         onClick = {
             haptics.tap()
             onSearchClick()
         },
-        modifier = Modifier.testTag("home-search"),
+        modifier = Modifier.size(48.dp).testTag("home-search"),
     ) {
         Icon(Icons.Rounded.Search, contentDescription = "搜索")
     }
@@ -366,41 +323,19 @@ private fun RowScope.HomeBarContent(
             haptics.tap()
             onAccountClick()
         },
-        modifier = Modifier.testTag("home-account"),
+        modifier = Modifier.size(48.dp).testTag("home-account"),
     ) {
         Icon(Icons.Rounded.Person, contentDescription = "我的账号")
     }
 }
 
-// Recommended playlists carousel
-// ---------------------------------------------------------------------------------------------
-
 @Composable
-private fun PlaylistCarousel(
-    playlists: List<PlaylistSummary>,
-    onPlaylistClick: (Long) -> Unit,
-) {
-    val carouselState = rememberCarouselState(itemCount = { playlists.size })
-    HorizontalMultiBrowseCarousel(
-        state = carouselState,
-        preferredItemWidth = 176.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(238.dp)
-            .testTag("home-playlists"),
-        itemSpacing = 12.dp,
-        minSmallItemWidth = 64.dp,
-        maxSmallItemWidth = 88.dp,
-        contentPadding = PaddingValues(horizontal = 20.dp),
-    ) { index ->
-        val playlist = playlists[index]
-        PlaylistCarouselCard(
-            playlist = playlist,
-            isFocal = carouselState.currentItem == index,
-            onClick = { onPlaylistClick(playlist.id) },
-            modifier = Modifier.maskClip(MaterialTheme.shapes.large),
-        )
-    }
+private fun HomeSection(title: String) {
+    SectionHeader(
+        title = title,
+        modifier = Modifier.padding(top = 20.dp, bottom = 12.dp)
+            .semantics(mergeDescendants = true) { heading() },
+    )
 }
 
 @Composable
@@ -426,15 +361,12 @@ private fun InlineError(message: String, onRetry: () -> Unit) {
             text = message,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onErrorContainer,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Start,
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = {
             haptics.tap()
             onRetry()
-        }) { Text("重试") }
+        }) { Text("重试", color = MaterialTheme.colorScheme.onErrorContainer) }
     }
 }
 

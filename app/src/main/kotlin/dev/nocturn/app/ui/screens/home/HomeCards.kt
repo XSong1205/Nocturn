@@ -1,57 +1,45 @@
-@file:OptIn(
-    androidx.compose.material3.ExperimentalMaterial3Api::class,
-    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
-)
-
 package dev.nocturn.app.ui.screens.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import dev.nocturn.app.data.model.PlaylistSummary
-import dev.nocturn.app.data.model.Toplist
 import dev.nocturn.app.ui.components.CoverArt
-import dev.nocturn.app.ui.components.HeroCard
-import dev.nocturn.app.ui.components.MetaChip
-import dev.nocturn.app.ui.components.centreOffsetOf
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.HomeUiState
-import dev.nocturn.app.ui.util.formatCount
 
-internal enum class HomeFeature { Daily, Radar, Roaming }
-
+/** Fit the shortcuts to the space left by navigation, player panels and scaled text. */
 @Composable
 internal fun HomeHeroRow(
     state: HomeUiState,
@@ -61,207 +49,177 @@ internal fun HomeHeroRow(
     onPlayPlaylist: (Long) -> Unit,
     onRoamingClick: () -> Unit,
     onAccountClick: () -> Unit,
-    rowState: LazyListState = rememberLazyListState(),
-    cardSize: DpSize = DpSize(172.dp, 232.dp),
-    roamingSubtitle: String = "开发中",
+    onRadarUnavailable: () -> Unit,
+    roamingSubtitle: String = "暂未开放",
     roamingCover: String? = null,
-    onPlayRoaming: () -> Unit = onRoamingClick,
-    onRadarUnavailable: () -> Unit = {},
-    artwork: (@Composable (HomeFeature) -> Unit)? = null,
+    onPlayRoaming: (() -> Unit)? = null,
 ) {
-    LazyRow(
-        state = rowState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home-hero"),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
-    ) {
-        val daily = state.dailySongs
-        when {
-            daily.isNotEmpty() -> item(key = "daily") {
-                HeroCard(
-                    title = "每日推荐",
-                    subtitle = "每天更新，共 ${daily.size} 首",
-                    imageUrl = daily.first().cover,
-                    seed = daily.first().id.hashCode(),
-                    onClick = onOpenDaily,
-                    onPlay = onPlayAllDaily,
-                    placeholder = artwork?.let { draw -> { draw(HomeFeature.Daily) } },
-                    placeholderTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    parallax = { rowState.layoutInfo.centreOffsetOf("daily") },
-                    modifier = Modifier.size(cardSize).testTag("home-hero-daily"),
-                )
-            }
+    val songs = state.dailySongs
+    val signedOut = !state.isLoggedIn && songs.isEmpty()
+    val radar = state.radarPlaylist.takeIf { state.isLoggedIn }
+    val daily: @Composable (Modifier) -> Unit = { modifier ->
+        HomeShortcut(
+            title = "每日推荐",
+            subtitle = when {
+                songs.isNotEmpty() -> "每天更新 · ${songs.size} 首"
+                signedOut -> "登录后查看每日推荐"
+                else -> "今日推荐准备中"
+            },
+            imageUrl = songs.firstOrNull()?.cover,
+            icon = Icons.Rounded.CalendarMonth,
+            onOpen = if (signedOut) onAccountClick else onOpenDaily,
+            onPlay = onPlayAllDaily.takeIf { songs.isNotEmpty() },
+            modifier = modifier.testTag(if (signedOut) "home-login-prompt" else "home-hero-daily"),
+            featured = true,
+        )
+    }
+    val radarCard: @Composable (Modifier) -> Unit = { modifier ->
+        HomeShortcut(
+            title = radar?.name ?: "时光雷达",
+            subtitle = when {
+                !state.isLoggedIn -> "登录后开启"
+                radar == null -> if (state.refreshing) "刷新中" else "点击刷新"
+                radar.trackCount > 0 -> "${radar.trackCount} 首歌曲"
+                else -> "为你精选"
+            },
+            imageUrl = radar?.coverUrl,
+            icon = Icons.Rounded.Radar,
+            onOpen = {
+                when {
+                    !state.isLoggedIn -> onAccountClick()
+                    radar == null -> onRadarUnavailable()
+                    else -> onPlaylistClick(radar.id)
+                }
+            },
+            onPlay = radar?.let { { onPlayPlaylist(it.id) } },
+            modifier = modifier.testTag("home-hero-radar"),
+            enabled = !state.isLoggedIn || radar != null || !state.refreshing,
+        )
+    }
+    val roaming: @Composable (Modifier) -> Unit = { modifier ->
+        HomeShortcut(
+            title = "私人漫游",
+            subtitle = roamingSubtitle,
+            imageUrl = roamingCover,
+            icon = Icons.Rounded.Explore,
+            onOpen = onRoamingClick,
+            onPlay = onPlayRoaming,
+            modifier = modifier.testTag("home-hero-roaming"),
+        )
+    }
 
-            !state.isLoggedIn -> item(key = "login") {
-                HeroCard(
-                    title = "每日推荐",
-                    subtitle = "登录后查看每日推荐",
-                    imageUrl = null,
-                    seed = 20_241,
-                    onClick = onAccountClick,
-                    placeholder = artwork?.let { draw -> { draw(HomeFeature.Daily) } },
-                    placeholderTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    parallax = { rowState.layoutInfo.centreOffsetOf("login") },
-                    modifier = Modifier.size(cardSize).testTag("home-login-prompt"),
-                )
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("home-hero")) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val gap = Arrangement.spacedBy(8.dp)
+        val pairShortcuts = maxWidth >= (if (onPlayRoaming == null) 320.dp else 352.dp) * scale
+        val radarWeight = if (onPlayRoaming == null && radar != null) 1.3f else 1f
+        if (maxWidth >= 640.dp * scale) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = gap) {
+                daily(Modifier.weight(1.4f).fillMaxHeight())
+                radarCard(Modifier.weight(1f).fillMaxHeight())
+                roaming(Modifier.weight(1f).fillMaxHeight())
             }
-
-            else -> item(key = "daily-empty") {
-                HeroCard(
-                    title = "每日推荐",
-                    subtitle = "今日推荐准备中",
-                    imageUrl = null,
-                    seed = 20_241,
-                    onClick = onOpenDaily,
-                    placeholder = artwork?.let { draw -> { draw(HomeFeature.Daily) } },
-                    placeholderTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    parallax = { rowState.layoutInfo.centreOffsetOf("daily-empty") },
-                    modifier = Modifier.size(cardSize).testTag("home-hero-daily"),
-                )
-            }
-        }
-
-        val radar = state.radarPlaylist
-        item(key = "radar") {
-            HeroCard(
-                title = radar?.name ?: "时光雷达",
-                subtitle = radar?.description?.takeIf { it.isNotBlank() }
-                    ?: if (state.isLoggedIn) "根据你的喜好推荐" else "登录后开启",
-                imageUrl = if (state.isLoggedIn) radar?.coverUrl else null,
-                seed = (radar?.id ?: 20_242L).hashCode(),
-                onClick = {
-                    if (state.isLoggedIn) {
-                        if (radar != null) onPlaylistClick(radar.id) else onRadarUnavailable()
-                    } else {
-                        onAccountClick()
+        } else {
+            Column(verticalArrangement = gap) {
+                daily(Modifier.fillMaxWidth())
+                if (pairShortcuts) {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = gap) {
+                        radarCard(Modifier.weight(radarWeight).fillMaxHeight())
+                        roaming(Modifier.weight(1f).fillMaxHeight())
                     }
-                },
-                onPlay = if (state.isLoggedIn && radar != null) {
-                    { onPlayPlaylist(radar.id) }
-                } else null,
-                placeholder = artwork?.let { draw -> { draw(HomeFeature.Radar) } },
-                placeholderTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                parallax = { rowState.layoutInfo.centreOffsetOf("radar") },
-                modifier = Modifier.size(cardSize).testTag("home-hero-radar"),
-            )
-        }
-
-        item(key = "roaming") {
-            HeroCard(
-                title = "私人漫游",
-                subtitle = roamingSubtitle,
-                imageUrl = roamingCover,
-                seed = 20_243,
-                onClick = onRoamingClick,
-                onPlay = onPlayRoaming,
-                placeholder = artwork?.let { draw -> { draw(HomeFeature.Roaming) } },
-                placeholderTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                parallax = { rowState.layoutInfo.centreOffsetOf("roaming") },
-                modifier = Modifier.size(cardSize).testTag("home-hero-roaming"),
-            )
-        }
-    }
-}
-
-/**
- * 官方榜单横向紧凑滑块行。
- */
-@Composable
-internal fun ChartsRow(
-    charts: List<Toplist>,
-    onChartClick: (Toplist) -> Unit,
-    rowState: LazyListState = rememberLazyListState(),
-    cardSize: DpSize = DpSize(172.dp, 232.dp),
-    onPlayChart: ((Toplist) -> Unit)? = null,
-) {
-    LazyRow(
-        state = rowState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home-charts-row"),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
-    ) {
-        items(items = charts, key = { "chart-${it.id}" }) { chart ->
-            HeroCard(
-                title = chart.name,
-                subtitle = chart.updateFrequency?.takeIf { it.isNotBlank() }
-                    ?: chart.description?.takeIf { it.isNotBlank() }
-                    ?: "${chart.trackCount} 首歌曲",
-                imageUrl = chart.coverUrl,
-                seed = chart.id.hashCode(),
-                onClick = { onChartClick(chart) },
-                onPlay = onPlayChart?.let { play -> { play(chart) } },
-                parallax = { rowState.layoutInfo.centreOffsetOf("chart-${chart.id}") },
-                modifier = Modifier.size(cardSize).testTag("home-hero-chart-${chart.id}"),
-            )
+                } else {
+                    radarCard(Modifier.fillMaxWidth())
+                    roaming(Modifier.fillMaxWidth())
+                }
+            }
         }
     }
 }
 
 @Composable
-internal fun PlaylistCarouselCard(
-    playlist: PlaylistSummary,
-    isFocal: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun HomeShortcut(
+    title: String,
+    subtitle: String,
+    imageUrl: String?,
+    icon: ImageVector,
+    onOpen: () -> Unit,
+    onPlay: (() -> Unit)?,
+    modifier: Modifier,
+    featured: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val haptics = rememberHaptics()
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .clip(MaterialTheme.shapes.large)
-            .clickable {
-                haptics.tap()
-                onClick()
-            },
+    val colors = MaterialTheme.colorScheme
+    val largeCover = featured && LocalDensity.current.fontScale <= 1.5f
+    Surface(
+        onClick = {
+            haptics.tap()
+            onOpen()
+        },
+        enabled = enabled,
+        modifier = modifier,
+        shape = if (featured) MaterialTheme.shapes.large else MaterialTheme.shapes.medium,
+        color = if (featured) colors.surfaceContainerHigh else colors.surfaceContainer,
+        contentColor = colors.onSurface,
     ) {
-        val placeholderIcon = if (playlist.name.contains("喜欢") || playlist.name.contains("Favorite", ignoreCase = true)) {
-            Icons.Rounded.Favorite
-        } else {
-            Icons.AutoMirrored.Rounded.QueueMusic
-        }
-        CoverArt(
-            imageUrl = playlist.coverUrl,
-            modifier = Modifier.fillMaxSize(),
-            shape = MaterialTheme.shapes.large,
-            seed = playlist.id.hashCode(),
-            contentDescription = playlist.name,
-            placeholderIcon = placeholderIcon,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.72f),
-                    ),
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .heightIn(min = if (featured) 88.dp else 68.dp)
+                .padding(
+                    start = if (largeCover) 16.dp else 12.dp,
+                    end = if (!featured && onPlay != null) 4.dp else 12.dp,
+                    top = 8.dp,
+                    bottom = 8.dp,
                 ),
-        )
-        if (isFocal && maxWidth > 132.dp) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(12.dp),
-            ) {
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CoverArt(
+                imageUrl = imageUrl,
+                shape = if (featured) MaterialTheme.shapes.small else CircleShape,
+                modifier = Modifier.size(if (largeCover) 56.dp else 32.dp),
+                placeholder = {
+                    Box(
+                        Modifier.fillMaxSize().background(if (featured) colors.primaryContainer else colors.surface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            tint = if (featured) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                            modifier = Modifier.size(if (largeCover) 28.dp else 20.dp),
+                        )
+                    }
+                },
+            )
+            Spacer(Modifier.width(if (largeCover) 14.dp else 8.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = playlist.name,
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    title,
+                    style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                 )
-                Spacer(Modifier.height(4.dp))
-                MetaChip(
-                    text = "${formatCount(playlist.playCount)} 次播放",
-                    containerColor = Color.White.copy(alpha = 0.2f),
-                    contentColor = Color.White,
-                )
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            if (onPlay != null) {
+                IconButton(
+                    onClick = {
+                        haptics.confirm()
+                        onPlay()
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "播放$title",
+                        tint = if (featured) colors.onPrimary else colors.onSurfaceVariant,
+                        modifier = if (featured) {
+                            Modifier.size(36.dp).background(colors.primary, CircleShape).padding(6.dp)
+                        } else {
+                            Modifier.size(24.dp)
+                        },
+                    )
+                }
+            } else if (featured) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
             }
         }
     }

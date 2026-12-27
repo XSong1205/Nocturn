@@ -197,6 +197,7 @@ Layouts must design for the **available window width** and **platform form facto
 
 ### 4.7 M3 Expressive Levers & Restraint
 
+- Keep Nocturn's visual language quiet and compact. Use M3 Expressive selectively, with modest visual button sizes, full touch targets and restrained feedback. Avoid oversized calls to action and bouncy press animations.
 - M3 Expressive is applied with intentionality to emotional anchors: the Now Playing player, vinyl/cover rotation, daily recommendation hero cards, and lyrics flow.
 - Dense data surfaces, search inputs, settings lists, and form sheets remain calm, clear, and high-contrast.
 - **Restraint Rule**: *If everything is expressive, nothing is emphasized.*
