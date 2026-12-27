@@ -663,6 +663,187 @@ class SettingsViewModelTest {
         }
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun enteringHeartbeatKeepsCurrentSongPositionAndFinishesBeforeRecommendationStreamsResolve() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val streamsGate = CompletableDeferred<Unit>()
+        try {
+            val current = Song(31, "正在播放", emptyList(), null, 180_000)
+            val recommendation = Song(23, "心动推荐", emptyList(), null, 180_000)
+            val repository = object : FakeMusicRepository() {
+                override suspend fun intelligenceList(
+                    songId: Long,
+                    playlistId: Long,
+                    startSongId: Long?,
+                ): List<Song> = listOf(recommendation)
+
+                override suspend fun streamUrls(
+                    ids: List<Long>,
+                    quality: AudioQuality,
+                    immerseType: ImmerseType?,
+                    unblock: Boolean,
+                ): Map<Long, String?> {
+                    if (recommendation.id in ids) withContext(NonCancellable) { streamsGate.await() }
+                    return ids.associateWith { "https://example.com/$it" }
+                }
+            }
+            val engine = LiveQueuePlaybackEngine()
+            val model = createViewModel(repository, engine)
+            model.playSongs(listOf(current), 0)
+            runCurrent()
+            engine.movePlaybackTo(42_000L)
+            runCurrent()
+            assertEquals(1, engine.setQueueCalls)
+
+            model.cyclePlaybackMode()
+            runCurrent()
+
+            assertEquals(PlaybackMode.Heartbeat, model.player.value.playbackMode)
+            assertFalse(
+                "mode feedback must not wait for recommendation streams",
+                model.player.value.heartbeatLoading,
+            )
+            assertEquals(listOf(current.id), engine.snapshot.value.queueIds)
+            assertEquals(current.id, engine.snapshot.value.currentSongId)
+            assertEquals(42_000L, engine.snapshot.value.positionMs)
+            assertEquals(42_000L, model.player.value.positionMs)
+            assertEquals("heartbeat must not rebuild the live queue", 1, engine.setQueueCalls)
+            assertEquals("the current item must never be seeked to fake continuity", 0, engine.seekCalls)
+            assertEquals(1, engine.keepOnlyCurrentCalls)
+
+            streamsGate.complete(Unit)
+            runCurrent()
+
+            assertEquals(listOf(current.id, recommendation.id), engine.snapshot.value.queueIds)
+            assertEquals(listOf(current.id, recommendation.id), model.player.value.queue.map { it.id })
+            assertEquals(42_000L, engine.snapshot.value.positionMs)
+            assertEquals(42_000L, model.player.value.positionMs)
+            assertEquals(PlaybackMode.Heartbeat, model.player.value.playbackMode)
+            assertEquals(1, engine.setQueueCalls)
+            assertEquals(0, engine.seekCalls)
+        } finally {
+            streamsGate.complete(Unit)
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun startingHeartbeatFromPlaylistSeedsFromPlayingSongWithoutReloadingPlaylist() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val current = Song(31, "正在播放", emptyList(), null, 180_000)
+            val playlistFirst = Song(99, "歌单第一首", emptyList(), null, 180_000)
+            val recommendation = Song(23, "心动推荐", emptyList(), null, 180_000)
+            var playlistLoads = 0
+            var requestedSongId = 0L
+            var requestedPlaylistId = 0L
+            val repository = object : FakeMusicRepository() {
+                override suspend fun playlistSongs(id: Long, offset: Int, limit: Int): PlaylistSongsPage {
+                    playlistLoads++
+                    return PlaylistSongsPage(listOf(playlistFirst), total = 1, nextOffset = null)
+                }
+
+                override suspend fun intelligenceList(
+                    songId: Long,
+                    playlistId: Long,
+                    startSongId: Long?,
+                ): List<Song> {
+                    requestedSongId = songId
+                    requestedPlaylistId = playlistId
+                    return listOf(recommendation)
+                }
+
+                override suspend fun streamUrls(
+                    ids: List<Long>,
+                    quality: AudioQuality,
+                    immerseType: ImmerseType?,
+                    unblock: Boolean,
+                ): Map<Long, String?> = ids.associateWith { "https://example.com/$it" }
+            }
+            val engine = LiveQueuePlaybackEngine()
+            val model = createViewModel(repository, engine)
+            model.playSongs(listOf(current), 0)
+            runCurrent()
+            engine.movePlaybackTo(73_500L)
+            runCurrent()
+            assertEquals(1, engine.setQueueCalls)
+
+            model.startHeartbeatMode(PlaylistSummary(217, "我喜欢的音乐"))
+            runCurrent()
+
+            assertEquals("a playing song must seed heartbeat directly", 0, playlistLoads)
+            assertEquals(current.id, requestedSongId)
+            assertEquals(217L, requestedPlaylistId)
+            assertEquals(listOf(current.id, recommendation.id), engine.snapshot.value.queueIds)
+            assertEquals(current.id, engine.snapshot.value.currentSongId)
+            assertEquals(73_500L, engine.snapshot.value.positionMs)
+            assertEquals(73_500L, model.player.value.positionMs)
+            assertEquals(1, engine.setQueueCalls)
+            assertEquals(0, engine.seekCalls)
+            assertTrue(engine.snapshot.value.playing)
+            assertEquals(PlaybackMode.Heartbeat, model.player.value.playbackMode)
+            assertFalse(model.player.value.heartbeatLoading)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun leavingHeartbeatRestoresOriginalQueueWithoutRestartingCurrentSong() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val current = Song(31, "正在播放", emptyList(), null, 180_000)
+            val next = Song(12, "队列中的下一首", emptyList(), null, 180_000)
+            val recommendation = Song(23, "心动推荐", emptyList(), null, 180_000)
+            val repository = object : FakeMusicRepository() {
+                override suspend fun intelligenceList(
+                    songId: Long,
+                    playlistId: Long,
+                    startSongId: Long?,
+                ): List<Song> = listOf(recommendation)
+
+                override suspend fun streamUrls(
+                    ids: List<Long>,
+                    quality: AudioQuality,
+                    immerseType: ImmerseType?,
+                    unblock: Boolean,
+                ): Map<Long, String?> = ids.associateWith { "https://example.com/$it" }
+            }
+            val engine = LiveQueuePlaybackEngine()
+            val model = createViewModel(repository, engine)
+            model.playSongs(listOf(current, next), 0)
+            runCurrent()
+            assertEquals(listOf(current.id, next.id), engine.snapshot.value.queueIds)
+            engine.movePlaybackTo(50_000L)
+            runCurrent()
+
+            model.cyclePlaybackMode()
+            runCurrent()
+            assertEquals(listOf(current.id, recommendation.id), engine.snapshot.value.queueIds)
+            assertEquals(50_000L, engine.snapshot.value.positionMs)
+            val replacesBeforeExit = engine.replaceQueueKeepingCurrentCalls
+
+            model.cyclePlaybackMode()
+            runCurrent()
+
+            assertEquals(PlaybackMode.Shuffle, model.player.value.playbackMode)
+            assertEquals(listOf(current.id, next.id), engine.snapshot.value.queueIds)
+            assertEquals(listOf(current.id, next.id), model.player.value.queue.map { it.id })
+            assertEquals(current.id, engine.snapshot.value.currentSongId)
+            assertEquals(50_000L, engine.snapshot.value.positionMs)
+            assertEquals(50_000L, model.player.value.positionMs)
+            assertEquals("leaving heartbeat must not rebuild the live queue", 1, engine.setQueueCalls)
+            assertEquals(0, engine.seekCalls)
+            assertTrue(engine.replaceQueueKeepingCurrentCalls > replacesBeforeExit)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun rankingRetainsDowngradesWhileCheckingPreferredAlternativesForOnlyUnresolvedSongs() = runTest {
         val requests = mutableListOf<Pair<AudioQuality, List<Long>>>()
@@ -1250,6 +1431,92 @@ class SettingsViewModelTest {
 
         override fun setShuffle(enabled: Boolean) {
             state.value = state.value.copy(shuffle = enabled)
+        }
+    }
+
+    /** Models Media3's in-place queue edits so tests can assert the live item is never rebuilt. */
+    private class LiveQueuePlaybackEngine : PlaybackEngine {
+        private val state = MutableStateFlow(PlaybackSnapshot())
+        override val snapshot: StateFlow<PlaybackSnapshot> = state
+        var setQueueCalls = 0
+        var seekCalls = 0
+        var keepOnlyCurrentCalls = 0
+        var replaceQueueKeepingCurrentCalls = 0
+        var addQueueCalls = 0
+
+        override suspend fun connect() {}
+
+        override fun setQueue(songs: List<PlayableSong>, startIndex: Int) {
+            setQueueCalls++
+            val song = songs[startIndex]
+            state.value = state.value.copy(
+                currentSongId = song.id,
+                currentIndex = startIndex,
+                queueIds = songs.map { it.id },
+                durationMs = song.durationMs,
+                positionMs = 0L,
+            )
+        }
+
+        override fun keepOnlyCurrentItem(expectedSongId: Long): Boolean {
+            val previous = state.value
+            if (previous.currentSongId != expectedSongId) return false
+            keepOnlyCurrentCalls++
+            state.value = previous.copy(queueIds = listOf(expectedSongId), currentIndex = 0)
+            return true
+        }
+
+        override fun replaceQueueKeepingCurrent(songs: List<PlayableSong>, startIndex: Int): Boolean {
+            val previous = state.value
+            if (songs.getOrNull(startIndex)?.id != previous.currentSongId) return false
+            replaceQueueKeepingCurrentCalls++
+            state.value = previous.copy(queueIds = songs.map { it.id }, currentIndex = startIndex)
+            return true
+        }
+
+        override fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean) {
+            addQueueCalls++
+            val previous = state.value
+            val ids = songs.map { it.id }
+            val updated = if (prepend) ids + previous.queueIds else previous.queueIds + ids
+            state.value = previous.copy(queueIds = updated, currentIndex = updated.indexOf(previous.currentSongId))
+        }
+
+        override fun playQueueItem(songId: Long): Boolean = false
+
+        override fun play() {
+            state.value = state.value.copy(playing = true)
+        }
+
+        override fun pause() {
+            state.value = state.value.copy(playing = false)
+        }
+
+        override fun next() {}
+
+        override fun previous() {}
+
+        override fun seekTo(positionMs: Long) {
+            seekCalls++
+            state.value = state.value.copy(positionMs = positionMs)
+        }
+
+        override fun setRepeatMode(mode: RepeatMode) {
+            state.value = state.value.copy(repeatMode = mode)
+        }
+
+        override fun setShuffle(enabled: Boolean) {
+            state.value = state.value.copy(shuffle = enabled)
+        }
+
+        override fun clearError() {
+            state.value = state.value.copy(error = null)
+        }
+
+        override fun release() {}
+
+        fun movePlaybackTo(positionMs: Long) {
+            state.value = state.value.copy(positionMs = positionMs)
         }
     }
 

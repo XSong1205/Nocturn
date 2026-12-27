@@ -306,6 +306,52 @@ class MediaSessionPlaybackEngine(context: Context) : PlaybackEngine {
         publishSnapshot(current)
     }
 
+    override fun keepOnlyCurrentItem(expectedSongId: Long): Boolean {
+        val current = controller ?: return false
+        val currentIndex = current.currentMediaItemIndex
+        if (currentIndex !in 0 until current.mediaItemCount) return false
+        val currentId = MediaItemMapping.songIdOf(current.getMediaItemAt(currentIndex).mediaId)
+        if (currentId != expectedSongId) return false
+        val count = current.mediaItemCount
+        // Remove only the surrounding items. The current item is never replaced, so ExoPlayer keeps
+        // its position, decoder and buffered media instead of restarting the song.
+        if (count > currentIndex + 1) current.removeMediaItems(currentIndex + 1, count)
+        if (currentIndex > 0) current.removeMediaItems(0, currentIndex)
+        publishSnapshot(current)
+        return true
+    }
+
+    override fun replaceQueueKeepingCurrent(songs: List<PlayableSong>, startIndex: Int): Boolean {
+        val current = controller ?: return false
+        if (songs.isEmpty()) return false
+        val resolved = MediaItemMapping.resolveQueue(songs, startIndex)
+        if (resolved.items.isEmpty() || resolved.startIndex !in resolved.items.indices) return false
+        val currentIndex = current.currentMediaItemIndex
+        if (currentIndex !in 0 until current.mediaItemCount) return false
+        val currentId = MediaItemMapping.songIdOf(current.getMediaItemAt(currentIndex).mediaId) ?: return false
+        val anchorId = MediaItemMapping.songIdOf(resolved.items[resolved.startIndex].mediaId) ?: return false
+        if (currentId != anchorId) return false
+        val count = current.mediaItemCount
+        if (count > currentIndex + 1) current.removeMediaItems(currentIndex + 1, count)
+        if (currentIndex > 0) current.removeMediaItems(0, currentIndex)
+        // The surviving item is now at index 0; rebuild around it without replacing it.
+        val after = resolved.items.subList(resolved.startIndex + 1, resolved.items.size)
+        val before = resolved.items.subList(0, resolved.startIndex)
+        if (after.isNotEmpty()) current.addMediaItems(1, after)
+        if (before.isNotEmpty()) current.addMediaItems(0, before)
+        mutableSnapshot.update {
+            it.copy(
+                error = if (resolved.skipped > 0) {
+                    PlaybackSnapshotMapping.SKIPPED_SOURCES_MESSAGE
+                } else {
+                    null
+                },
+            )
+        }
+        publishSnapshot(current)
+        return true
+    }
+
     override fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean) {
         val current = controller ?: return
         val items = songs.mapNotNull(MediaItemMapping::buildMediaItem)

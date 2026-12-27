@@ -81,6 +81,20 @@ interface PlaybackEngine {
     /** Replaces the queue and starts the item at [startIndex]. */
     fun setQueue(songs: List<PlayableSong>, startIndex: Int)
 
+    /**
+     * Drops every queue item except the song that is currently playing, leaving the active media
+     * item, its playback position and its buffered audio untouched. Returns false without changing
+     * anything when [expectedSongId] is not the live current item.
+     */
+    fun keepOnlyCurrentItem(expectedSongId: Long): Boolean = false
+
+    /**
+     * Replaces the queue with [songs] while keeping the live media item for [startIndex] intact, so
+     * playback position and buffered audio survive the swap. Returns false when the current item
+     * cannot be retained, in which case callers fall back to [setQueue].
+     */
+    fun replaceQueueKeepingCurrent(songs: List<PlayableSong>, startIndex: Int): Boolean = false
+
     fun addQueueItems(songs: List<PlayableSong>, prepend: Boolean)
     /** Removes one live queue item. Returns false when it is no longer present. */
     fun removeQueueItem(songId: Long): Boolean = false

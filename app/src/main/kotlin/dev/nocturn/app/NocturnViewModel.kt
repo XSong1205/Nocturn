@@ -2139,9 +2139,16 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     private fun beginHeartbeatPreparation() {
         if (roamingToken != null) clearRoamingSession()
-        cancelHeartbeatPreparation()
+        heartbeatRequest?.cancel()
+        heartbeatRequest = null
         queueRestoreRequest?.cancel()
-        playbackModeBeforeHeartbeat = currentPlaybackMode
+        // Re-entering heartbeat only replaces the live recommendation queue. Keep the original
+        // pre-heartbeat mode and queue so leaving the mode can still restore them.
+        if (currentPlaybackMode != PlaybackMode.Heartbeat) {
+            playbackModeBeforeHeartbeat = currentPlaybackMode
+            savedQueueBeforeHeartbeat = null
+            heartbeatQueueApplied = false
+        }
         currentPlaybackMode = PlaybackMode.Heartbeat
         mutablePlayer.update { it.copy(playbackMode = PlaybackMode.Heartbeat, heartbeatLoading = true) }
     }
@@ -2149,10 +2156,105 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private fun cancelHeartbeatPreparation() {
         heartbeatRequest?.cancel()
         heartbeatRequest = null
-        if (mutablePlayer.value.heartbeatLoading) {
+        if (currentPlaybackMode == PlaybackMode.Heartbeat) {
+            if (mutablePlayer.value.heartbeatLoading && heartbeatQueueApplied) {
+                // A refresh of an already active heartbeat failed: keep that active mode and queue.
+                mutablePlayer.update { it.copy(heartbeatLoading = false) }
+                return
+            }
             currentPlaybackMode = playbackModeBeforeHeartbeat
             mutablePlayer.update { it.copy(playbackMode = currentPlaybackMode, heartbeatLoading = false) }
         }
+        savedQueueBeforeHeartbeat = null
+        heartbeatQueueApplied = false
+    }
+
+    /**
+     * Switches to heartbeat instantly while the current song keeps playing. Only the surrounding
+     * queue items are detached; the live media item is never replaced or seeked.
+     */
+    private fun installHeartbeatAnchorKeepingCurrent(current: Song, autoPlay: Boolean): Boolean {
+        val alreadyApplied = heartbeatQueueApplied
+        val previousQueue = queue
+        val previousPlaylist = queuePlaylist
+        val previousSaved = savedQueueBeforeHeartbeat
+        playbackRequest?.cancel()
+        clearPreparingPlaylist()
+        if (!alreadyApplied) savedQueueBeforeHeartbeat = SavedQueue(previousQueue, previousPlaylist)
+        queue = listOf(current)
+        if (!engine.keepOnlyCurrentItem(current.id)) {
+            queue = previousQueue
+            if (!alreadyApplied) savedQueueBeforeHeartbeat = previousSaved
+            return false
+        }
+        queuePlaylist = null
+        recoveredPlaceholderIds.clear()
+        queueEnrichJob?.cancel()
+        engine.setShuffle(false)
+        engine.setRepeatMode(RepeatMode.All)
+        heartbeatQueueApplied = true
+        if (autoPlay) engine.play()
+        mutablePlayer.update {
+            it.copy(
+                playbackMode = PlaybackMode.Heartbeat,
+                heartbeatLoading = false,
+                shuffle = false,
+                repeatMode = RepeatMode.All,
+                queue = listOf(current),
+                song = current,
+                currentIndex = 0,
+            )
+        }
+        return true
+    }
+
+    /** Starts heartbeat from a song that is not playing yet; the caller appends recommendations later. */
+    private fun installHeartbeatAnchorFromScratch(seed: Song, anchor: PlayableSong, autoPlay: Boolean) {
+        val alreadyApplied = heartbeatQueueApplied
+        playbackRequest?.cancel()
+        clearPreparingPlaylist()
+        if (!alreadyApplied) savedQueueBeforeHeartbeat = SavedQueue(queue, queuePlaylist)
+        queuePlaylist = null
+        recoveredPlaceholderIds.clear()
+        queueEnrichJob?.cancel()
+        queue = listOf(seed)
+        engine.setQueue(listOf(anchor), 0)
+        engine.setShuffle(false)
+        engine.setRepeatMode(RepeatMode.All)
+        heartbeatQueueApplied = true
+        if (autoPlay) engine.play()
+        mutablePlayer.update {
+            it.copy(
+                playbackMode = PlaybackMode.Heartbeat,
+                heartbeatLoading = false,
+                shuffle = false,
+                repeatMode = RepeatMode.All,
+                queue = listOf(seed),
+                song = seed,
+                currentIndex = 0,
+                durationMs = seed.durationMs,
+                positionMs = 0,
+            )
+        }
+    }
+
+    /**
+     * Resolves and appends heartbeat recommendations without touching the song that is already
+     * playing, so mode feedback never waits for their stream URLs.
+     */
+    private suspend fun appendHeartbeatSongs(upcoming: List<Song>) {
+        if (upcoming.isEmpty()) return
+        val playable = resolvePlayableSongs(upcoming)
+        coroutineContext.ensureActive()
+        if (currentPlaybackMode != PlaybackMode.Heartbeat || !heartbeatQueueApplied) return
+        if (playable.isEmpty()) return
+        val playableIds = playable.mapTo(HashSet()) { it.id }
+        val accepted = upcoming.filter { it.id in playableIds }
+        if (accepted.isEmpty()) return
+        coroutineContext.ensureActive()
+        queue = queue + accepted
+        engine.addQueueItems(playable, prepend = false)
+        mutablePlayer.update { it.copy(queue = queue, heartbeatLoading = false) }
     }
 
     private fun applyHeartbeatQueue(
@@ -2216,26 +2318,44 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                             notify("心动模式推荐失败，请稍后再试")
                             return@launch
                         }
-                        val newQueue = if (recs.any { it.id == current.id }) recs else listOf(current) + recs
-                        val playable = resolvePlayableSongs(newQueue)
-                        ensureActive()
+                        // Keep the current song as the heartbeat anchor, followed by fresh picks.
+                        val newQueue = listOf(current) + recs.filter { it.id != current.id }
                         val snapshot = engine.snapshot.value
                         if (snapshot.currentSongId != current.id) {
                             cancelHeartbeatPreparation()
                             return@launch
                         }
-                        val engineIndex = playable.indexOfFirst { it.id == current.id }
-                        if (engineIndex < 0) {
-                            cancelHeartbeatPreparation()
-                            notify("当前歌曲暂无可用音源")
-                            return@launch
+                        if (installHeartbeatAnchorKeepingCurrent(current, autoPlay = false)) {
+                            try {
+                                appendHeartbeatSongs(newQueue.drop(1))
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                ensureActive()
+                                notify("心动模式后续推荐加载失败：${error.userMessage()}")
+                            }
+                        } else {
+                            // Fallback for an engine that cannot retain the live media item.
+                            val playable = resolvePlayableSongs(newQueue)
+                            ensureActive()
+                            val latest = engine.snapshot.value
+                            if (latest.currentSongId != current.id) {
+                                cancelHeartbeatPreparation()
+                                return@launch
+                            }
+                            val engineIndex = playable.indexOfFirst { it.id == current.id }
+                            if (engineIndex < 0) {
+                                cancelHeartbeatPreparation()
+                                notify("当前歌曲暂无可用音源")
+                                return@launch
+                            }
+                            applyHeartbeatQueue(newQueue, playable, engineIndex, latest)
                         }
-                        applyHeartbeatQueue(newQueue, playable, engineIndex, snapshot)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
                         if (coroutineContext[Job]?.isActive == true) {
-                            cancelHeartbeatPreparation()
+                            if (mutablePlayer.value.heartbeatLoading) cancelHeartbeatPreparation()
                             notify("开启心动模式失败：${error.userMessage()}")
                         }
                     }
@@ -2244,7 +2364,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             PlaybackMode.Heartbeat -> {
                 val wasApplied = heartbeatQueueApplied
                 val saved = savedQueueBeforeHeartbeat
-                cancelHeartbeatPreparation()
+                heartbeatRequest?.cancel()
+                heartbeatRequest = null
                 savedQueueBeforeHeartbeat = null
                 heartbeatQueueApplied = false
                 currentPlaybackMode = PlaybackMode.Shuffle
@@ -2269,13 +2390,17 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                             val snapshot = engine.snapshot.value
                             val index = playable.indexOfFirst { it.id == snapshot.currentSongId }
                             if (index >= 0) {
+                                val playableIds = playable.mapTo(HashSet()) { it.id }
+                                val restoredSongs = restored.filter { it.id in playableIds }
                                 recoveredPlaceholderIds.clear()
                                 queueEnrichJob?.cancel()
-                                queue = restored
                                 queuePlaylist = playlist?.copy(nextOffset = null)
-                                engine.setQueue(playable, index)
-                                engine.seekTo(snapshot.positionMs)
-                                mutablePlayer.update { it.copy(queue = restored) }
+                                queue = restoredSongs
+                                if (!engine.replaceQueueKeepingCurrent(playable, index)) {
+                                    engine.setQueue(playable, index)
+                                    engine.seekTo(snapshot.positionMs)
+                                }
+                                mutablePlayer.update { it.copy(queue = restoredSongs) }
                             }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -2316,46 +2441,115 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         if (playbackRequest !== installedQueueRequest) playbackRequest?.cancel()
         clearPreparingPlaylist()
         beginHeartbeatPreparation()
-        val initialSongId = engine.snapshot.value.currentSongId
+        val snapshotAtStart = engine.snapshot.value
+        val initialSongId = snapshotAtStart.currentSongId
+        val playingSong = mutablePlayer.value.song?.takeIf { it.id == initialSongId }
         heartbeatRequest = viewModelScope.launch {
             try {
-                val songs = loadPlaylistSongs(targetPlaylist.id)
-                if (songs.isEmpty()) {
-                    notify("歌单为空，无法开启心动模式")
-                    return@launch
+                // Seed from whatever is already playing so switching modes never jumps to another
+                // song or restarts the current one. Only an idle player needs a playlist seed.
+                val seedSong = playingSong ?: run {
+                    val page = repository.playlistSongs(targetPlaylist.id, 0, 1)
+                    ensureActive()
+                    page.songs.firstOrNull() ?: run {
+                        cancelHeartbeatPreparation()
+                        notify("歌单为空，无法开启心动模式")
+                        return@launch
+                    }
                 }
-                val seedSong = songs.firstOrNull { it.id == initialSongId } ?: songs.first()
+                val anchorIsCurrent = playingSong != null && initialSongId == seedSong.id
 
                 val recs = repository.intelligenceList(songId = seedSong.id, playlistId = targetPlaylist.id)
                 ensureActive()
                 val fullList = if (recs.isNotEmpty()) {
-                    if (recs.any { it.id == seedSong.id }) recs else listOf(seedSong) + recs
+                    listOf(seedSong) + recs.filter { it.id != seedSong.id }
                 } else {
-                    songs
+                    val songs = loadPlaylistSongs(targetPlaylist.id)
+                    ensureActive()
+                    if (songs.isEmpty()) {
+                        cancelHeartbeatPreparation()
+                        notify("歌单为空，无法开启心动模式")
+                        return@launch
+                    }
+                    listOf(seedSong) + songs.filter { it.id != seedSong.id }
                 }
-                val connected = connectEngine()
-                ensureActive()
-                if (!connected) {
-                    notify("播放服务还没准备好，请稍后再试。")
-                    return@launch
+                if (anchorIsCurrent) {
+                    val keptCurrent = installHeartbeatAnchorKeepingCurrent(seedSong, autoPlay = true)
+                    if (!keptCurrent) {
+                        // Fallback for an engine that cannot retain the live media item.
+                        val connected = connectEngine()
+                        ensureActive()
+                        if (!connected) {
+                            cancelHeartbeatPreparation()
+                            notify("播放服务还没准备好，请稍后再试。")
+                            return@launch
+                        }
+                        val playable = resolvePlayableSongs(fullList)
+                        ensureActive()
+                        val snapshot = engine.snapshot.value
+                        if (snapshot.currentSongId != initialSongId) {
+                            cancelHeartbeatPreparation()
+                            return@launch
+                        }
+                        val seedIndex = playable.indexOfFirst { it.id == seedSong.id }
+                        if (seedIndex < 0) {
+                            cancelHeartbeatPreparation()
+                            notify("当前歌曲暂无可用音源")
+                            return@launch
+                        }
+                        activePlaylistId = targetPlaylist.id
+                        applyHeartbeatQueue(fullList, playable, seedIndex, snapshot)
+                        engine.play()
+                    } else {
+                        activePlaylistId = targetPlaylist.id
+                        notify("已开启心动模式")
+                        try {
+                            appendHeartbeatSongs(fullList.drop(1))
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            ensureActive()
+                            notify("心动模式后续推荐加载失败：${error.userMessage()}")
+                        }
+                    }
+                } else {
+                    val connected = connectEngine()
+                    ensureActive()
+                    if (!connected) {
+                        cancelHeartbeatPreparation()
+                        notify("播放服务还没准备好，请稍后再试。")
+                        return@launch
+                    }
+                    val playableSeed = resolvePlayableSongs(listOf(seedSong))
+                    ensureActive()
+                    val snapshot = engine.snapshot.value
+                    if (snapshot.currentSongId != initialSongId) {
+                        cancelHeartbeatPreparation()
+                        return@launch
+                    }
+                    val anchor = playableSeed.firstOrNull()
+                    if (anchor == null) {
+                        cancelHeartbeatPreparation()
+                        notify("当前歌曲暂无可用音源")
+                        return@launch
+                    }
+                    activePlaylistId = targetPlaylist.id
+                    installHeartbeatAnchorFromScratch(seedSong, anchor, autoPlay = true)
+                    notify("已开启心动模式")
+                    try {
+                        appendHeartbeatSongs(fullList.drop(1))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        ensureActive()
+                        notify("心动模式后续推荐加载失败：${error.userMessage()}")
+                    }
                 }
-                val playable = resolvePlayableSongs(fullList)
-                ensureActive()
-                val snapshot = engine.snapshot.value
-                if (snapshot.currentSongId != initialSongId) return@launch
-                val seedIndex = playable.indexOfFirst { it.id == seedSong.id }
-                if (seedIndex < 0) {
-                    notify("当前歌曲暂无可用音源")
-                    return@launch
-                }
-                activePlaylistId = targetPlaylist.id
-                applyHeartbeatQueue(fullList, playable, seedIndex, snapshot)
-                engine.play()
-                notify("已开启心动模式")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 ensureActive()
+                if (mutablePlayer.value.heartbeatLoading) cancelHeartbeatPreparation()
                 notify("开启心动模式失败：${e.userMessage()}")
             } finally {
                 if (coroutineContext[Job]?.isActive == true && mutablePlayer.value.heartbeatLoading) {
