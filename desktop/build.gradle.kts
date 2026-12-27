@@ -61,7 +61,6 @@ kotlin {
             "dev/nocturn/app/ui/screens/player/DesktopLyricEdge.kt",
             "dev/nocturn/app/ui/theme/Color.kt",
             "dev/nocturn/app/ui/theme/MonetColorScheme.kt",
-            "dev/nocturn/app/ui/theme/NavigationColors.kt",
             "dev/nocturn/app/ui/theme/Type.kt",
             "dev/nocturn/app/ui/components/SongListDensity.kt",
             "dev/nocturn/app/ui/components/SongListRows.kt",
