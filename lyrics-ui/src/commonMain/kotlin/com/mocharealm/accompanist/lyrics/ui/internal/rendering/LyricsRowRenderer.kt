@@ -59,8 +59,9 @@ internal fun DrawScope.drawPreparedRow(
         // becomes focused. Word alpha lives inside that layer; applying unlitAlpha uncompensated
         // made an upcoming row drop to inactiveAlpha × unlitAlpha for a frame (a visible blink)
         // before the layer animation caught up. Divide it out so effective opacity is continuous.
-        val effectiveUnlitAlpha =
-            compensatedUnlitAlpha(layerAlpha(), unlitAlpha, dimUnlit)
+        val layerOpacity = layerAlpha()
+        val maskUnlitAlpha = compensatedUnlitAlpha(layerOpacity, unlitAlpha, dimUnlit = true)
+        val effectiveUnlitAlpha = if (dimUnlit) maskUnlitAlpha else unlitAlpha
         val alpha = if (unlit) effectiveUnlitAlpha else 1f
         val drawColor = if (unlit) color.copy(alpha = color.alpha * alpha) else color
         val phoneticColor =
@@ -224,7 +225,10 @@ internal fun DrawScope.drawPreparedRow(
                 // A canvas translation reuses the fixed-width shader on both Android and Skia.
                 translate(left = center) {
                     drawRect(
-                        state.mask(effectiveUnlitAlpha),
+                        // The timeline can begin a row's sweep one frame before composition
+                        // delivers its new focused flag. Compensate the mask against the layer that
+                        // is actually on screen so that handoff frame never flashes darker.
+                        state.mask(maskUnlitAlpha),
                         Offset(row.bounds.left - center, row.bounds.top),
                         row.bounds.size,
                         blendMode = BlendMode.DstIn,
