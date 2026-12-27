@@ -363,6 +363,9 @@ suspend fun LocalApiClient.scrobbleV1(
     level: AudioQuality? = null,
     vip: Boolean? = null,
     fee: Int? = null,
+    end: String = "interrupt",
+    deviceName: String? = null,
+    plvAccepted: Boolean? = null,
     cookie: String? = null,
 ): JsonObject {
     require(id > 0 && time > 0) { "A positive song ID and positive played time are required." }
@@ -370,6 +373,7 @@ suspend fun LocalApiClient.scrobbleV1(
     require(sourceId == null || sourceId > 0) { "sourceId must be positive when supplied." }
     require(bitrate == null || bitrate > 0) { "bitrate must be positive when supplied." }
     require(source.isNotBlank()) { "source must not be blank." }
+    require(end == "playend" || end == "interrupt") { "end must be playend or interrupt." }
     return request(LocalApiEndpoint.ScrobbleV1, buildJsonObject {
         put("id", id.toString())
         put("time", time)
@@ -384,6 +388,9 @@ suspend fun LocalApiClient.scrobbleV1(
         // Only documented NCBL fee flags pass local HTTP validation; other upstream fee flags
         // are omitted so the adapter can fall back to its default instead of failing with 400.
         fee?.takeIf { it in NCBL_FEE_FLAGS }?.let { put("fee", it) }
+        put("end", end)
+        deviceName?.trim()?.takeIf { it.isNotEmpty() }?.let { put("deviceName", it) }
+        plvAccepted?.let { put("plv_accepted", it) }
         cookie?.takeIf { it.isNotBlank() }?.let { put("cookie", it) }
     })
 }

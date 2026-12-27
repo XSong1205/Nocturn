@@ -28,6 +28,31 @@ import dev.nocturn.localapi.client.RoamingMode
 import dev.nocturn.localapi.client.RoamingScene
 import kotlinx.coroutines.flow.StateFlow
 
+/** How one listen round ended on the player side. NCBL only accepts these two wire values. */
+enum class ScrobbleEnd(val wireValue: String) {
+    /** The track reached its natural end (or the player considers it finished). */
+    Completed("playend"),
+
+    /** The user switched tracks, stopped/replayed, paused into a new round, or the process died. */
+    Interrupted("interrupt"),
+}
+
+/**
+ * Self-contained metadata for one actual listen round. A round id is issued by the player and
+ * reused for every durable checkpoint, so a retry never creates a second cloud listen.
+ */
+data class ScrobbleDraft(
+    val songId: Long,
+    val totalSeconds: Int? = null,
+    val sourceId: Long? = null,
+    val source: String = "song",
+    val songName: String? = null,
+    val artistName: String? = null,
+    val fee: Int? = null,
+    val level: AudioQuality? = null,
+    val deviceName: String? = null,
+)
+
 /**
  * The single data source for the client. Implementations talk to the embedded LocalAPI
  * (API Enhanced) through [dev.nocturn.localapi.client.LocalApiClient], normalise JSON into
@@ -168,27 +193,31 @@ interface MusicRepository {
     suspend fun claimFreeListen(): FreeListenClaimResult = FreeListenClaimResult(false, "Not implemented")
 
     /**
-     * Reports the desktop `startplay` log entry on the first real playback of a track, which is
-     * what puts it in 最近播放 right away without using the web-player endpoint.
+     * Persists the currently accumulated real playback time for [roundId]. The entry stays
+     * open and is never uploaded yet; it only survives process death and app restarts.
      */
-    suspend fun reportPlayStarted(songId: Long, sourceId: Long? = null): Boolean = false
+    suspend fun checkpointScrobble(roundId: String, draft: ScrobbleDraft, playedMs: Long): Boolean = false
 
     /**
-     * Settles one listen round with the real played seconds. NCBL `/scrobble/v1` is the primary
-     * upload because its PLV/PLD payloads support cross-device listening state; a failed NCBL
-     * upload falls back to desktop `/scrobble` and then the official web-player logs.
+     * Closes [roundId] with the actual played time and submits it through NCBL `_plv` + `_pld`.
+     * The closed record is persisted before the network call and retried on failure; no legacy
+     * weblog/desktop fallback is sent.
      */
-    suspend fun scrobble(
-        songId: Long,
-        timeSeconds: Int,
-        totalSeconds: Int? = null,
-        sourceId: Long? = null,
-        source: String = "list",
-        songName: String? = null,
-        artistName: String? = null,
-        fee: Int? = null,
-        level: AudioQuality? = null,
+    suspend fun finishScrobble(
+        roundId: String,
+        draft: ScrobbleDraft,
+        playedMs: Long,
+        end: ScrobbleEnd,
     ): Boolean = false
+
+    /** Drops an uncommitted checkpoint, e.g. when scrobble was disabled during the round. */
+    suspend fun discardScrobble(roundId: String) {}
+
+    /** Closes checkpoints left open by a dead process and submits them as interrupted listens. */
+    suspend fun recoverPendingScrobbles(): Int = 0
+
+    /** Retries due NCBL uploads for the signed-in account only. Returns how many were accepted. */
+    suspend fun retryPendingScrobbles(force: Boolean = false): Int = 0
 
     /** Submits real-time play state and maintains playback session tracking. */
     suspend fun submitPlayState(

@@ -42,7 +42,6 @@ fun SettingsPlaybackScreen(
     onVolumeBalanceChange: (Boolean) -> Unit = {},
     onImmerseTypeChange: (ImmerseType) -> Unit = {},
     onUnblockEnabledChange: (Boolean) -> Unit = {},
-    onPlayInfoUploadChange: (Boolean) -> Unit = {},
     onScrobbleEnabledChange: (Boolean) -> Unit = {},
     onRelayPlayStateEnabledChange: (Boolean) -> Unit = {},
 ) {
@@ -124,10 +123,7 @@ fun SettingsPlaybackScreen(
                         ToggleSetting("第三方音源匹配", "官方音源不可用时使用其他来源",
                             state.unblockEnabled, onUnblockEnabledChange, "settings-playback-unblock-switch")
                         SettingsDivider()
-                        ToggleSetting("播放信息上传", "播放时同步到网易云「最近播放」",
-                            state.playInfoUploadEnabled, onPlayInfoUploadChange, "settings-playback-play-info-switch")
-                        SettingsDivider()
-                        ToggleSetting("听歌打卡", "按实际收听时长记录播放",
+                        ToggleSetting("听歌打卡", "按实际收听时长记录播放、最近播放与听歌排行",
                             state.scrobbleEnabled, onScrobbleEnabledChange, "settings-playback-scrobble-switch")
                         SettingsDivider()
                         ToggleSetting("同步播放状态", "同步正在播放的歌曲和进度",

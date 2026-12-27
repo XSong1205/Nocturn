@@ -82,9 +82,9 @@ export const endpoints = Object.freeze({
   'ad/listening/rights/gain': { module: 'ad_listening_rights_gain', params: ['reqUid', 'uid', 'rightsGainMethod', 'type_ids', 'creativeType', 'exposureTime', 'clickTime'], keys: 'xeapi' },
   'ad/get': { module: 'ad_get', params: ['type_ids'], keys: 'xeapi' },
   'register/checktoken/v3': { module: 'register_checktoken_v3', params: ['refresh'] },
-  // NCBL encrypted PLV + PLD upload, handled by ./scrobble-v1.cjs. `source` names the
-  // playback source type (list/song/album/artist/radio); fee preserves the real track flag.
-  'scrobble/v1': { module: null, params: ['id', 'time', 'total', 'sourceid', 'source', 'name', 'artist', 'bitrate', 'level', 'vip', 'fee'], required: ['id', 'time'] },
+  // NCBL encrypted PLV + PLD upload, handled by ./scrobble-v1.cjs. `end` separates a natural
+  // playend from an interrupt; `deviceName` becomes the named desktop device in the log profile.
+  'scrobble/v1': { module: null, params: ['id', 'time', 'total', 'sourceid', 'source', 'name', 'artist', 'bitrate', 'level', 'vip', 'fee', 'end', 'deviceName', 'plv_accepted'], required: ['id', 'time'] },
   // Non-encrypted desktop scrobble: id + sourceid are required, time is optional. The provider
   // falls back to the official web-player logs only when this primary upload fails.
   scrobble: { module: 'scrobble', params: ['id', 'sourceid', 'time'], required: ['id', 'sourceid'] },
@@ -192,6 +192,8 @@ export function validateParameters(endpoint, body) {
     if (key === 'vip' && ![true, false, 'true', 'false'].includes(value)) return 'vip must be boolean.';
     if (key === 'source' && (typeof value !== 'string' || value.length > 50)) return 'Invalid source.';
     if (key === 'artist' && (typeof value !== 'string' || value.length > 200)) return 'artist must contain at most 200 characters.';
+    if (key === 'end' && !['playend', 'interrupt'].includes(value)) return 'end must be playend or interrupt.';
+    if (key === 'plv_accepted' && ![true, false, 'true', 'false'].includes(value)) return 'plv_accepted must be boolean.';
     if (key === 'sessionId' && (typeof value !== 'string' || !/^[A-Za-z0-9]{1,32}$/.test(value))) return 'Invalid sessionId.';
     if (key === 'playMode' && (typeof value !== 'string' || value.length > 32)) return 'Invalid playMode.';
     if (key === 'phone' && (typeof value !== 'string' || !/^\d{5,15}$/.test(value))) return 'Invalid phone number.';

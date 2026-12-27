@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import dev.nocturn.app.data.LoginDeviceBranding
 import dev.nocturn.app.data.MusicRepository
 import dev.nocturn.app.data.MusicRepositoryException
+import dev.nocturn.app.data.ScrobbleDraft
+import dev.nocturn.app.data.ScrobbleEnd
 import dev.nocturn.app.data.SettingsStore
 import dev.nocturn.app.data.download.DownloadEntry
 import dev.nocturn.app.data.rankedStreams
@@ -71,6 +73,7 @@ import dev.nocturn.app.ui.state.RoamingUiState
 import dev.nocturn.app.ui.state.SettingsUiState
 import dev.nocturn.app.ui.state.SongActionsUiState
 import java.io.File
+import java.util.UUID
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import dev.nocturn.app.ui.util.greetingForHour
@@ -159,7 +162,6 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             lyriconEnabled = settings.lyriconEnabled,
             qqLyricFallbackEnabled = settings.qqLyricFallbackEnabled,
             scrobbleEnabled = settings.scrobbleEnabled,
-            playInfoUploadEnabled = settings.playInfoUploadEnabled,
             relayPlayStateEnabled = settings.relayPlayStateEnabled,
             searchHistoryCount = settings.searchHistory().size,
             version = appVersionName(),
@@ -310,13 +312,15 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private var trackedSong: Song? = null
     private var trackedSourceId: Long? = null
     private var trackedPlayedMs: Long = 0L
+    /** Stable id for the current round's durable checkpoint/outbox entry. */
+    private var activeScrobbleRoundId: String? = null
+    /** Monotonic timestamp of the last disk checkpoint, not the last network attempt. */
+    private var lastScrobbleCheckpointMs: Long = 0L
     private var lastSnapshotNanos: Long = 0L
     private var wasPlaying: Boolean = false
     /** A listen round starts on the first real playback and ends on switch/end/stop. */
     private var roundStarted: Boolean = false
-    /** The `startPlay` log is sent at most once per listen round. */
-    private var startLogSent: Boolean = false
-    /** The `play` log is settled exactly once per listen round. */
+    /** The NCBL _plv/_pld pair is settled exactly once per listen round. */
     private var roundSettled: Boolean = false
     private var trackedLastPositionMs: Long = 0L
     private var trackedLastDurationMs: Long = 0L
@@ -327,6 +331,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     init {
         observeFavoriteState()
         observePlayback()
+        observeScrobbleOutbox()
         connectPlayback()
         observeDownloads()
         observeSleepTimer()
@@ -1435,11 +1440,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     fun setScrobbleEnabled(enabled: Boolean) {
         settings.scrobbleEnabled = enabled
         mutableSettings.update { it.copy(scrobbleEnabled = enabled) }
-    }
-
-    fun setPlayInfoUploadEnabled(enabled: Boolean) {
-        settings.playInfoUploadEnabled = enabled
-        mutableSettings.update { it.copy(playInfoUploadEnabled = enabled) }
+        if (enabled) {
+            viewModelScope.launch { retryScrobbles(force = true) }
+        } else {
+            // Do not let a draft collected before the user opted out resurface after a crash.
+            val roundId = activeScrobbleRoundId ?: return
+            viewModelScope.launch { discardScrobbleSafely(roundId) }
+        }
     }
 
     fun setRelayPlayStateEnabled(enabled: Boolean) {
@@ -3190,11 +3197,12 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Drives the three server-side reporting features from the playback snapshot stream:
-     * 播放信息上传 (desktop `startplay` → 最近播放), 听歌打卡 (NCBL `/scrobble/v1` primary,
-     * desktop `/scrobble` then web-player fallback) and 播放状态 (session + progress).
+     * Drives the server-side reporting features from the playback snapshot stream:
+     * 听歌打卡 (NCBL `_plv` + `_pld`, queued per account) and 播放状态 (session + progress).
+     * Legacy desktop `startplay` and web-player `startPlay/play` logs are no longer sent: the
+     * encrypted NCBL pair now owns recent plays, play counts and listening duration together.
      *
-     * The listen threshold no longer fires locally: each round settles when it ends (track
+     * The listen threshold is not applied locally: each round settles when it ends (track
      * switch, natural end, repeat-one restart or stop) with the actual listened seconds, so the
      * server decides whether the listen counts. Pausing mid-track keeps the round open, and a
      * repeat-one restart starts a fresh round so every loop can be reported.
@@ -3222,7 +3230,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
         if (trackChanged) {
             // Settle the round before moving the per-track state.
-            if (previousSong != null) settleListenRound(previousSong)
+            if (previousSong != null) settleListenRound(previousSong, ScrobbleEnd.Interrupted)
             trackedSong = currentSong
             resetListenRound()
             lastSnapshotNanos = nowNanos
@@ -3267,14 +3275,15 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
         when {
             repeatRestarted -> {
-                settleListenRound(currentSong)
+                // Reaching the end under single-loop is a completed listen, then a new round.
+                settleListenRound(currentSong, ScrobbleEnd.Completed)
                 resetListenRound()
                 if (snapshot.playing) beginListenRound(currentSong)
             }
             // Reaching the end pauses playback without switching items when repeat is off.
             // Finish the round here so a completed listen is never left waiting for a switch.
             previousWasPlaying && !snapshot.playing && isNearTrackEnd(snapshot, currentSong) -> {
-                settleListenRound(currentSong)
+                settleListenRound(currentSong, ScrobbleEnd.Completed)
             }
             // A settled round followed by actual playback again (replay after the end) is new.
             roundSettled && snapshot.playing -> {
@@ -3283,8 +3292,12 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             }
             !roundStarted && snapshot.playing -> beginListenRound(currentSong)
         }
-        // Allows a switch enabled mid-track to upload the start log and arm its play log.
-        if (roundStarted) maybeSendStartLog(currentSong)
+        // While a round is open, journal the accumulated content time at a low frequency. A
+        // direct process kill can then recover all but the last few seconds as an interrupt.
+        if (roundStarted && !roundSettled) {
+            val pausedMidTrack = previousWasPlaying && !snapshot.playing && !isNearTrackEnd(snapshot, currentSong)
+            maybeCheckpointScrobble(currentSong, force = pausedMidTrack)
+        }
 
         trackedLastPositionMs = snapshot.positionMs
         trackedLastDurationMs = snapshot.durationMs.takeIf { it > 0L } ?: currentSong.durationMs
@@ -3303,7 +3316,8 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private fun resetListenRound() {
         trackedPlayedMs = 0L
         roundStarted = false
-        startLogSent = false
+        activeScrobbleRoundId = null
+        lastScrobbleCheckpointMs = 0L
         roundSettled = false
     }
 
@@ -3315,66 +3329,120 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private fun beginListenRound(song: Song) {
         if (roundSettled) return
         roundStarted = true
-        maybeSendStartLog(song)
+        activeScrobbleRoundId = UUID.randomUUID().toString()
+        lastScrobbleCheckpointMs = 0L
+        maybeCheckpointScrobble(song, force = true)
+    }
+
+    private fun currentScrobbleDraft(song: Song): ScrobbleDraft {
+        val sourceId = trackedSourceId ?: song.id
+        return ScrobbleDraft(
+            songId = song.id,
+            totalSeconds = (song.durationMs / 1000L).toInt().takeIf { it > 0 },
+            sourceId = sourceId,
+            source = if (trackedSourceId != null) "list" else "song",
+            songName = song.name,
+            artistName = song.artists.joinToString(" / ") { it.name },
+            fee = song.fee,
+            level = container.openedStreams.get(song.id)?.reportedQuality,
+            deviceName = LoginDeviceBranding.format(deviceModelLabel),
+        )
     }
 
     /**
-     * Uploads the desktop `startplay` entry once real playback has begun when 播放信息上传 is
-     * enabled. 听歌打卡 does not depend on this request: its primary NCBL `/scrobble/v1` call
-     * carries its own PLV/PLD pair and only falls back to `/scrobble` on failure.
+     * Journals the round's real accumulated playback time. Checkpoints are local-only; the
+     * closed round is the only thing the repository submits to NCBL.
      */
-    private fun maybeSendStartLog(song: Song) {
-        if (!roundStarted || startLogSent) return
-        if (!settings.playInfoUploadEnabled) return
+    private fun maybeCheckpointScrobble(song: Song, force: Boolean) {
+        if (!roundStarted || roundSettled || !settings.scrobbleEnabled) return
         if (repository.session.value == null) return
-        startLogSent = true
+        val roundId = activeScrobbleRoundId ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastScrobbleCheckpointMs < SCROBBLE_CHECKPOINT_INTERVAL_MS) return
+        lastScrobbleCheckpointMs = now
+        val playedMs = trackedPlayedMs
+        val draft = currentScrobbleDraft(song)
         viewModelScope.launch {
             try {
-                repository.reportPlayStarted(songId = song.id, sourceId = trackedSourceId)
+                repository.checkpointScrobble(roundId, draft, playedMs)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // Background telemetry; best effort
+                // The final settlement still persists the full round if a checkpoint fails.
             }
         }
     }
 
     /**
-     * Settles the finished listen round with the actual played time. NCBL is primary because its
-     * PLV/PLD metadata supports cross-device listening state; the repository falls back to the
-     * desktop `/scrobble` and then official web-player logs only on failure.
+     * Closes one listen round with its actual played time and the player-side end reason.
+     * The repository writes it to the account outbox before attempting NCBL `_plv` + `_pld`,
+     * so a network/process failure never drops a settled round and a retry cannot double-count it.
      */
-    private fun settleListenRound(song: Song) {
+    private fun settleListenRound(song: Song, end: ScrobbleEnd) {
         if (roundSettled) return
         roundSettled = true
-        if (!roundStarted || !settings.scrobbleEnabled) return
-        if (repository.session.value == null) return
-        // SPlayer sends Math.round(playedMs / 1000) and skips rounds below half a second.
-        val playedSec = ((trackedPlayedMs + 500L) / 1000L).toInt()
-        if (playedSec <= 0) return
-        val safePlayedSec = playedSec.coerceAtMost(MAX_REPORTED_SECONDS)
-        // Capture round-scoped values before launching: a rapid track change must not overwrite
-        // the queue source of the round that just settled.
-        val reportSourceId = trackedSourceId ?: song.id
-        val reportSource = if (trackedSourceId != null) "list" else "song"
+        if (!roundStarted) return
+        val roundId = activeScrobbleRoundId ?: return
+        val playedMs = trackedPlayedMs
+        if (!settings.scrobbleEnabled) {
+            viewModelScope.launch { discardScrobbleSafely(roundId) }
+            return
+        }
+        // Capture all round-scoped metadata before launching: a rapid track change must not
+        // overwrite the song/source/quality of the round that just settled.
+        val draft = currentScrobbleDraft(song)
         viewModelScope.launch {
             try {
-                repository.scrobble(
-                    songId = song.id,
-                    timeSeconds = safePlayedSec,
-                    totalSeconds = (song.durationMs / 1000L).toInt().takeIf { it > 0 },
-                    sourceId = reportSourceId,
-                    source = reportSource,
-                    songName = song.name,
-                    artistName = song.artists.joinToString(" / ") { it.name },
-                    fee = song.fee,
-                    level = container.openedStreams.get(song.id)?.reportedQuality,
-                )
+                repository.finishScrobble(roundId, draft, playedMs, end)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // Background telemetry; a failed round is not replayed to avoid double counting.
+                // The closed entry remains in the account outbox and is retried automatically.
             }
+        }
+    }
+
+    private suspend fun discardScrobbleSafely(roundId: String) {
+        try {
+            repository.discardScrobble(roundId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Best effort; an unreported draft is never uploaded after opting out.
+        }
+    }
+
+    /** Recovers interrupted rounds on session restore/switch and periodically drains the outbox. */
+    private fun observeScrobbleOutbox() {
+        viewModelScope.launch {
+            repository.session.collect { profile ->
+                if (profile == null) return@collect
+                try {
+                    repository.recoverPendingScrobbles()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The periodic retry below will try again without disturbing playback.
+                }
+                if (settings.scrobbleEnabled) retryScrobbles(force = true)
+            }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(SCROBBLE_RETRY_INTERVAL_MS)
+                if (!settings.scrobbleEnabled || repository.session.value == null) continue
+                retryScrobbles(force = false)
+            }
+        }
+    }
+
+    private suspend fun retryScrobbles(force: Boolean) {
+        try {
+            repository.retryPendingScrobbles(force = force)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Network/auth failures are backoff-driven inside the repository queue.
         }
     }
 
@@ -3672,8 +3740,11 @@ private const val RESTART_TOLERANCE_MS = 1_500L
 /** Paused playback only counts as a natural end when Media3 reached the item's last frames. */
 private const val NATURAL_END_TOLERANCE_MS = 300L
 
-/** Upper bound accepted by the playback log validator (ten days). */
-private const val MAX_REPORTED_SECONDS = 864_000
+/** How often an active listen round is journaled for process-death recovery. */
+private const val SCROBBLE_CHECKPOINT_INTERVAL_MS = 5_000L
+
+/** Background outbox drain cadence; entry-level exponential backoff still gates each retry. */
+private const val SCROBBLE_RETRY_INTERVAL_MS = 30_000L
 
 /** Keeps 正在播放 fresh while a track plays without flooding the relay endpoint. */
 private const val PLAY_STATE_HEARTBEAT_MS = 30_000L

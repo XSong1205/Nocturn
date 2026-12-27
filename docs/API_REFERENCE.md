@@ -117,24 +117,26 @@ Android 播放器、网络设置和新音源请求共用会员限制。非会员
 
 ## 播放上报（最近播放 / 听歌打卡 / 播放状态）
 
-三条上报链路各自独立，互为补充：
+当前客户端只保留两条上报链路，彼此独立：
 
 | 能力 | 上游接口 | 本地路由 | 触发时机 |
 | --- | --- | --- | --- |
-| 播放信息上传 | `/api/feedback/weblog`（桌面 eapi `startplay`） | `/api/play/start`（本地适配，非上游路由） | 本轮首次真实播放且开启上传时，用于「最近播放」 |
-| 听歌打卡 | NCBL `/scrobble/v1`（PLV + PLD）；失败时回退非加密桌面 `/scrobble`，再失败才回退官方网页日志 | `/api/scrobble/v1`、`/api/scrobble` | 切歌、自然播完、单曲循环重播或停止时，按实际收听秒数结算一次 |
+| 听歌打卡（最近播放 + 播放次数 + 收听时长） | NCBL `clientlog3.music.163.com/api/clientlog/encrypt/upload?multiupload=true` 的 `_plv` + `_pld` | `/api/scrobble/v1` | 起播后周期写入本地检查点；切歌、自然播完、单曲循环重播或进程重启恢复时按实际收听秒数结算并持久化补传 |
 | 播放状态 | `/relay/play/state/submit` | `/api/relay/play/state/submit` | 起播、切歌、暂停/继续、跳转、每 30 秒心跳 |
 
 约定与实现要点：
 
-- 「听歌打卡」主路径是 NCBL `/scrobble/v1`：Node 适配器写入真实 `fee`、`bitrate_level`、`resource_time` 和实际收听秒数 `time/realtime`，以支持跨端续播状态。参数按文档对齐：记录内 `id` 始终是当前单曲 id，`sourceId` 取 `sourceid`（未传或非法时回退为歌曲 id），`sourcetype = "track"`，`source` 取来源名称（未传时默认 `list`）；`total` 缺省回退为 `time`。`fee` 仅传 0/1/4/8，其他上游标记省略后由适配器取默认，避免本地参数校验 400。
-- NCBL 失败（PLV 或 PLD 上传失败、业务码非 200、`successfiles` 未包含本次文件但外层仍为 200、网络异常）时才回退到文档中的非加密桌面 `/scrobble`（必选 `id`、`sourceid`，可选 `time`）；外层 200 但文件被拒的情况在适配器内统一映射为非 200 业务码。缺少 `MUSIC_U` 的本地 401 直接判定失败、不再回退，避免匿名 `/scrobble` 返回 200 却未计入账号。同一收听轮次由 `roundSettled` 只结算一次，重复回调不会二次打卡。该路由内部再失败时才回退官方网页日志：`clientlogusf.music.163.com` 的 weapi `/weapi/feedback/weblog`，带 `x-music-web-os: web3`、`Origin/Referer: https://music.163.com`、`csrf_token` 和 `mainSite/mainSiteWeb = "2"`、`content: ""`，先发 `startPlay` 再发 `play`（`time/wifi/download`）。网页接口仅作最后备用，避免 PC 登录态直接调用网页接口触发风控。
-- 内置 Node 18 没有原生 `zlib.zstdCompressSync`。LocalAPI 在加载上游模块前注入一个纯 JS 的 RFC 8878 合法 zstd Raw_Block 帧编码器，因此 NCBL 上传不再错误退回 gzip；`/api/scrobble/v1` 现在是打卡主路径。
-- 客户端把一轮收听建模为「首次真实播放 → 轮次结束」：`播放信息上传` 在首次真实播放时单独发送桌面 `startplay`；`听歌打卡` 只在切歌、自然播完、单曲循环重新开始或停止时按实际累计播放时长结算一次。暂停不结算，暂停恢复不重复发送开始日志，单曲循环每一遍重新开始新轮次。
-- 触发以「已上报的歌曲」为基准（`trackedSong`），不能用 UI 状态推导的换歌标记：`playResolvedSongs` 会在媒体会话确认前把新歌写进 `player.song`，导致首首歌的换歌标记恒为 `false`，整条上报链路不会启动。
-- 只有账号登录态（存在 `MUSIC_U`）才上报；未登录、业务码非 200 或网络失败只放弃当前日志，不做本地重复投递，避免把同一次收听取巧记两次。
-- 播放会话 id（12 位大写字母数字）在一次连续播放内保持不变，队列播完或重新起播时轮换。
-- 两个开关均可在设置「播放与音质 → 音源与同步」独立控制：`播放信息上传` 只负责起播桌面 `startplay`，`听歌打卡` 只负责轮次结束的 NCBL 结算及后续回退。
+- **协议对齐 NeriPlayer / NCBL v2 文档**：`/scrobble/v1` 必选 `id`（歌曲 id）、`time`（实际收听秒数）；可选 `total`、`sourceid`（来源列表 id，缺省回退歌曲 id）、`source`（来源名称，默认 `list`）、`name`、`artist`、`bitrate`、`level`、`vip`、`fee`、`end`、`deviceName`。适配器写入真实 `fee`、`bitrate_level`、`resource_time`、`sourceId`、`sourcetype = "track"` 与实际 `time/realtime`。`fee` 仅接受 0/1/4/8，其他上游标记省略后取默认，避免本地校验 400。
+- **两份独立 NCBL 文件**：先上传 `_plv`（记录播放，`app_mode = 2`），再上传 `_pld`（记录实际时长，`app_mode = 1`，`end = playend | interrupt`）。两份文件分别加密、分别上传；只有回执 `code = 200` 且 `data.successfiles` 明确包含本次文件名才算接收。外层 200 但文件被拒统一映射为非 200，绝不当作打卡成功。
+- **自然结束与中断**：自然播完、播到末尾后暂停、单曲循环到末尾再重播记为 `playend`；主动切歌、停止、队列清空/进程恢复记为 `interrupt`。暂停中途不结算，恢复后仍是同一轮。每轮以 `roundId` 幂等标识，重复结算不会生成两条队列记录。
+- **稳定、可命名的设备身份**：`deviceName` 默认 `Nocturn`，Android 传入 `机型 · Nocturn` 并截断到桌面日志的 32 字符上限。`deviceId = uppercaseHex(SHA-256("neriplayer-scrobble-device:" + deviceName + "\\0" + MUSIC_U"))[0..31]`，同一登录态/设备名保持稳定，换号或改名才会改变。NCBL 密文元数据与 HTTP Cookie 使用同一份桌面 profile（`mode = deviceName`、`deviceId`、`os = pc` 等）。首次上传前调用 eapi 设备命名接口（失败不影响打卡，同设备每小时最多重试一次）。
+- **加密与压缩**：`clientlog3.music.163.com` 的 multipart `file` 使用 NCBL v3（ChaCha20 + RSA 包装密钥 + 元数据块）。内置 Node 18 没有原生 `zlib.zstdCompressSync`，LocalAPI 在加载上游模块前注入纯 JS 的 RFC 8878 Raw_Block zstd 编码器，确保载荷是合法 zstd 而不是 gzip。
+- **账号隔离的持久化待上报队列**：客户端在私有目录为每个账号维护独立文件（`account-<uid>.json`），只保存歌曲元数据、实际 `playedMs`、结束原因、设备名与重试状态，不保存 Cookie；换号后不会用当前账号补传别人的记录。结算时先落盘再发请求，失败（网络、超时、PLV/PLD 任一被拒、401/限流等）按 15 秒起指数退避、封顶 30 分钟，App 在前台每 30 秒及登录/恢复会话时补传；成功即删除。队列最多 500 条、保留 7 天，过期/超限优先淘汰最旧的已结算项。若 PLV 已被接收但 PLD 失败/超时，适配器回传 `plvAccepted: true`，队列持久化该阶段，重试时携带 `plv_accepted: true` 只补传 PLD，避免重发 PLV 被服务端去重后再次挡住 PLD。
+- **进程终止保护**：一轮播放中每 5 秒及中途暂停时，把累计实际播放内容时间写入本地开放检查点（不上传）。下次进程启动或账号恢复时，把不属于当前存活轮次的检查点按 `interrupt` 结算并进入补传队列；若当前进程仍在播则不会误拆当前轮。最多损失最后一次检查点后的几秒。
+- **不再回退旧协议**：客户端不再在播放开始时发送桌面 `startplay`，也不再把失败的 NCBL 降级到非加密 `/scrobble` 或网页 `clientlogusf/weapi/feedback/weblog`。最近播放、播放次数与时长统一由成功的 `_plv` + `_pld` 提供，避免同一轮重复上报；Node 仍保留旧 `/api/scrobble`、`/api/play/start` 路由仅用于兼容旧客户端/回归测试，当前 App 不调用。
+- **本地统计与计时保持不变**：本地听歌时长、按日统计、账号区分、最近播放列表与单曲实际计时器不重写；打卡直接复用同一 `trackedPlayedMs`（排除暂停/缓冲，按播放倍速折算内容时间），不会把历史每日总时长批量补传。
+- **开关**：设置「播放与音质 → 音源与同步 → 听歌打卡」控制新的 NCBL 上报与补传；关闭后不再结算/发送，正在播放的未结算检查点会被丢弃。播放状态同步仍由独立开关控制。
+- 触发以「已上报的歌曲」`trackedSong` 为基准，不能用 UI 状态推导换歌，原因同前：`playResolvedSongs` 会先于媒体会话写入 `player.song`。播放会话 id 在一次连续播放内保持不变，队列播完或重新起播时轮换。
 
 ## 歌词
 

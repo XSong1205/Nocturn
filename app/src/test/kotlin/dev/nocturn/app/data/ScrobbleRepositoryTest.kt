@@ -27,97 +27,143 @@ class ScrobbleRepositoryTest {
         override fun remove(vararg keys: String) { keys.forEach(store::remove) }
     }
 
-    private fun fixture(
-        cookie: String = "MUSIC_U=token; __csrf=csrf",
+    private class Harness(
         handler: (String, JsonObject) -> Pair<Int, String>,
-    ): Pair<SharedMusicRepository, List<Pair<String, JsonObject>>> {
+    ) {
         val calls = mutableListOf<Pair<String, JsonObject>>()
-        val client = LocalApiClient(HttpClient(MockEngine { request ->
-            val route = request.url.encodedPath.removePrefix("/api/")
-            val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()) as JsonObject
-            calls += route to body
-            val (status, text) = handler(route, body)
-            respond(
-                text,
-                HttpStatusCode.fromValue(status),
-                headersOf(HttpHeaders.ContentType, "application/json"),
-            )
-        }), "http://127.0.0.1:1145", "nocturn-test-token-0123456789abcdef")
+        var nowMs = 1_000_000L
         val sessions = InMemorySessions()
-        runBlocking { sessions.save(cookie, AccountProfile(id = 7L, nickname = "Tester", avatarUrl = null, vipLevel = 1)) }
-        return SharedMusicRepository(sessions, { client }) to calls
+        val repository: SharedMusicRepository
+
+        init {
+            val client = LocalApiClient(HttpClient(MockEngine { request ->
+                val route = request.url.encodedPath.removePrefix("/api/")
+                val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()) as JsonObject
+                calls += route to body
+                val (status, text) = handler(route, body)
+                respond(
+                    text,
+                    HttpStatusCode.fromValue(status),
+                    headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }), "http://127.0.0.1:1145", "nocturn-test-token-0123456789abcdef")
+            runBlocking {
+                sessions.save("MUSIC_U=token; __csrf=csrf", AccountProfile(id = 7L, nickname = "Tester", avatarUrl = null, vipLevel = 1))
+            }
+            repository = SharedMusicRepository(
+                sessionStore = sessions,
+                api = { client },
+                scrobbleClock = { nowMs },
+            )
+        }
     }
 
+    private val draft = ScrobbleDraft(
+        songId = 347230L,
+        totalSeconds = 240,
+        sourceId = 12345L,
+        source = "list",
+        songName = "夜曲",
+        artistName = "周杰伦",
+        fee = 2, // Non-standard fee flag is omitted instead of failing local validation.
+        level = AudioQuality.Lossless,
+        deviceName = "REDMI K90 · Nocturn",
+    )
+
     @Test
-    fun ncblSuccessUsesDocumentedSourceParamsAndSkipsFallback() = runBlocking {
-        val (repo, calls) = fixture { route, _ ->
+    fun ncblSuccessCarriesNamedDeviceEndReasonAndDocumentedSourceParams() = runBlocking {
+        val harness = Harness { route, _ ->
             assertEquals("scrobble/v1", route)
             200 to """{"code":200,"data":"scrobble_v1 上报成功","details":{"plv":{"fileName":"a","payloadSize":10},"pld":{"fileName":"b","payloadSize":10}}}"""
         }
-        val ok = repo.scrobble(
-            songId = 347230L,
-            timeSeconds = 120,
-            totalSeconds = 240,
-            sourceId = 12345L,
-            source = "list",
-            songName = "夜曲",
-            artistName = "周杰伦",
-            fee = 2, // Non-standard fee flag is omitted instead of failing local 400 validation.
-            level = AudioQuality.Lossless,
-        )
+        val ok = harness.repository.finishScrobble("round-1", draft, 120_400L, ScrobbleEnd.Completed)
         assertTrue(ok)
-        assertEquals(1, calls.size)
-        val body = calls.single().second
+        assertEquals(listOf("scrobble/v1"), harness.calls.map { it.first })
+        val body = harness.calls.single().second
+        assertEquals("347230", body["id"]?.jsonPrimitive?.content)
         assertEquals("12345", body["sourceid"]?.jsonPrimitive?.content)
         assertEquals("list", body["source"]?.jsonPrimitive?.content)
         assertEquals("120", body["time"]?.jsonPrimitive?.content)
         assertEquals("240", body["total"]?.jsonPrimitive?.content)
+        assertEquals("playend", body["end"]?.jsonPrimitive?.content)
+        assertEquals("REDMI K90 · Nocturn", body["deviceName"]?.jsonPrimitive?.content)
+        assertEquals("999", body["bitrate"]?.jsonPrimitive?.content)
+        assertEquals("lossless", body["level"]?.jsonPrimitive?.content)
         assertFalse("fee" in body)
     }
 
     @Test
-    fun ncbLFailureFallsBackToDesktopScrobbleAndChecksInnerCodes() = runBlocking {
-        val (repo, calls) = fixture { route, _ ->
-            if (route == "scrobble/v1") {
-                200 to """{"code":502,"msg":"PLV succeeded but PLD failed"}"""
-            } else {
-                assertEquals("scrobble", route)
-                200 to """{"code":200,"data":"success","details":{"startplay":{"code":200},"play":{"code":200}}}"""
-            }
+    fun interruptedRoundIsQueuedOnceAndRetriedUntilAccepted() = runBlocking {
+        var reject = true
+        val harness = Harness { _, _ ->
+            if (reject) 200 to """{"code":502,"msg":"PLV upload failed"}"""
+            else 200 to """{"code":200,"data":"scrobble_v1 上报成功"}"""
         }
-        assertTrue(repo.scrobble(347230L, 120, 240, 12345L, "list", null, null, null, null))
-        assertEquals(listOf("scrobble/v1", "scrobble"), calls.map { it.first })
-        assertEquals("12345", calls[1].second["sourceid"]?.jsonPrimitive?.content)
+        assertFalse(harness.repository.finishScrobble("round-retry", draft, 60_200L, ScrobbleEnd.Interrupted))
+        assertEquals(listOf("scrobble/v1"), harness.calls.map { it.first })
+        assertEquals("interrupt", harness.calls.single().second["end"]?.jsonPrimitive?.content)
+        assertEquals(0, harness.repository.retryPendingScrobbles(force = false))
 
-        // Fallback outer 200 with inner play failure must NOT be reported as success.
-        val (badRepo, _) = fixture { route, _ ->
-            if (route == "scrobble/v1") 200 to """{"code":250,"msg":"rate limited"}"""
-            else 200 to """{"code":200,"data":"success","details":{"startplay":{"code":200},"play":{"code":250}}}"""
-        }
-        assertFalse(badRepo.scrobble(347230L, 120, 240, 12345L, "list", null, null, null, null))
+        reject = false
+        assertEquals(1, harness.repository.retryPendingScrobbles(force = true))
+        assertEquals(0, harness.repository.retryPendingScrobbles(force = true))
+        assertEquals(listOf("scrobble/v1", "scrobble/v1"), harness.calls.map { it.first })
     }
 
     @Test
-    fun missingAuthorizationDoesNotTriggerFallbackOrFalseSuccess() = runBlocking {
-        val (repo, calls) = fixture { route, _ ->
-            assertEquals("scrobble/v1", route)
+    fun offlineFailuresBackOffAndRecoverWithoutLegacyFallback() = runBlocking {
+        var online = false
+        val harness = Harness { _, _ ->
+            if (online) 200 to """{"code":200,"data":"scrobble_v1 上报成功"}"""
+            else 502 to """{"error":{"code":"UPSTREAM_FAILURE","message":"failed"}}"""
+        }
+        assertFalse(harness.repository.finishScrobble("round-offline", draft, 30_000L, ScrobbleEnd.Interrupted))
+        assertEquals(listOf("scrobble/v1"), harness.calls.map { it.first })
+        assertEquals(0, harness.repository.retryPendingScrobbles(force = false))
+        assertEquals(1, harness.calls.size)
+
+        online = true
+        harness.nowMs += 15_000L
+        assertEquals(1, harness.repository.retryPendingScrobbles(force = false))
+        assertEquals(listOf("scrobble/v1", "scrobble/v1"), harness.calls.map { it.first })
+        assertEquals(0, harness.repository.retryPendingScrobbles(force = true))
+    }
+
+    @Test
+    fun partialPlvAcceptanceMakesTheRetryUploadOnlyTheMissingPld() = runBlocking {
+        var firstAttempt = true
+        val harness = Harness { _, _ ->
+            if (firstAttempt) {
+                firstAttempt = false
+                200 to """{"code":250,"msg":"PLV succeeded but PLD failed","plvAccepted":true}"""
+            } else {
+                200 to """{"code":200,"data":"scrobble_v1 上报成功","plvAccepted":true}"""
+            }
+        }
+        assertFalse(harness.repository.finishScrobble("round-partial", draft, 45_000L, ScrobbleEnd.Interrupted))
+        assertFalse("plv_accepted" in harness.calls.single().second)
+        harness.nowMs += 15_000L
+        assertEquals(1, harness.repository.retryPendingScrobbles(force = false))
+        assertEquals(listOf("scrobble/v1", "scrobble/v1"), harness.calls.map { it.first })
+        assertEquals("true", harness.calls[1].second["plv_accepted"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun missingAuthorizationStaysInTheAccountOutboxInsteadOfFallingBack() = runBlocking {
+        val harness = Harness { _, _ ->
             200 to """{"code":401,"msg":"Missing MUSIC_U authorization."}"""
         }
-        assertFalse(repo.scrobble(347230L, 120, null, null, "song", null, null, null, null))
-        assertEquals(listOf("scrobble/v1"), calls.map { it.first })
+        assertFalse(harness.repository.finishScrobble("round-auth", draft, 30_000L, ScrobbleEnd.Interrupted))
+        assertEquals(listOf("scrobble/v1"), harness.calls.map { it.first })
+        assertEquals(0, harness.repository.retryPendingScrobbles(force = true))
+        assertEquals(listOf("scrobble/v1", "scrobble/v1"), harness.calls.map { it.first })
     }
 
     @Test
-    fun transportFailuresAndMalformedResponsesReturnFalseInsteadOfThrowing() = runBlocking {
-        val (transportFail, calls) = fixture { _, _ -> 502 to """{"error":{"code":"UPSTREAM_FAILURE","message":"failed"}}""" }
-        assertFalse(transportFail.scrobble(347230L, 120, null, null, "list", null, null, null, null))
-        assertEquals(listOf("scrobble/v1", "scrobble"), calls.map { it.first })
-
-        for (malformed in listOf("""{}""", """{"code":"bad"}""", """{"code":200,"details":"broken"}""")) {
-            val (repo, _) = fixture { route, _ ->
-                if (route == "scrobble/v1") 200 to """{"code":502}""" else 200 to malformed
-            }
-            assertFalse(repo.scrobble(347230L, 120, null, null, "list", null, null, null, null))
-        }
+    fun roundsShorterThanHalfASecondAreNotQueuedOrUploaded() = runBlocking {
+        val harness = Harness { _, _ -> error("A sub-threshold round must not be sent.") }
+        assertFalse(harness.repository.finishScrobble("round-short", draft, 499L, ScrobbleEnd.Interrupted))
+        assertTrue(harness.calls.isEmpty())
+        assertEquals(0, harness.repository.retryPendingScrobbles(force = true))
     }
 }

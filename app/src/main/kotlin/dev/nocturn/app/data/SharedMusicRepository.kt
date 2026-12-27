@@ -38,8 +38,6 @@ import dev.nocturn.localapi.client.vipInfoV2
 import dev.nocturn.localapi.client.qqLyricQrc
 import dev.nocturn.localapi.client.qqSearch
 import dev.nocturn.localapi.client.relayPlayStateSubmit
-import dev.nocturn.localapi.client.playStart
-import dev.nocturn.localapi.client.scrobble
 import dev.nocturn.localapi.client.scrobbleV1
 import dev.nocturn.localapi.client.uploadDeviceName
 import kotlinx.coroutines.CancellationException
@@ -47,7 +45,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import dev.nocturn.localapi.client.QrcLyricConverter
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -68,8 +69,12 @@ internal class SharedMusicRepository(
     private val qqLyricFallbackEnabled: () -> Boolean = { false },
     private val homeSongLimit: Int = 12,
     private val closeClient: () -> Unit = {},
+    private val scrobbleQueue: ScrobbleQueue = ScrobbleQueue(null),
+    private val scrobbleClock: () -> Long = System::currentTimeMillis,
 ) : MusicRepository {
     private val authenticator = AccountAuthenticator(api, sessionStore::save)
+    private val scrobbleFlushMutex = Mutex()
+    private val liveScrobbleRounds = ConcurrentHashMap.newKeySet<String>()
 
     /** Raw NetEase lyric body of the latest request, reused (not refetched) when QQ lyrics need translation extras. */
     @Volatile
@@ -1036,91 +1041,217 @@ internal class SharedMusicRepository(
         }
     }
 
-    override suspend fun reportPlayStarted(songId: Long, sourceId: Long?): Boolean =
-        withContext(Dispatchers.IO) {
-            guarded {
-                require(songId > 0) { "A positive song ID is required." }
-                val result = api().playStart(
-                    id = songId,
-                    sourceId = sourceId?.takeIf { it > 0 },
-                    cookie = cookieOrNull(),
-                )
-                result.int("code") == 200
-            }
-        }
-
-    override suspend fun scrobble(
-        songId: Long,
-        timeSeconds: Int,
-        totalSeconds: Int?,
-        sourceId: Long?,
-        source: String,
-        songName: String?,
-        artistName: String?,
-        fee: Int?,
-        level: AudioQuality?,
+    override suspend fun checkpointScrobble(
+        roundId: String,
+        draft: ScrobbleDraft,
+        playedMs: Long,
     ): Boolean = withContext(Dispatchers.IO) {
-        guarded {
-            require(songId > 0 && timeSeconds > 0) { "A positive song ID and positive played time are required." }
-            val cookie = cookieOrNull()
-            val resolvedSourceId = sourceId?.takeIf { it > 0 } ?: songId
-            val resolvedSourceName = source.ifBlank { "list" }
-            // NCBL is primary: its desktop PLV/PLD logs carry the metadata used for cross-device
-            // listening state. Embedded Node 18 gets a zstd polyfill so the upload is accepted.
-            val encrypted = try {
-                api().scrobbleV1(
-                    id = songId,
-                    time = timeSeconds,
-                    total = totalSeconds?.takeIf { it > 0 } ?: timeSeconds,
-                    // Documented /scrobble/v1 params: sourceid is the source list id and source
-                    // is the source name (defaults to "list" upstream). Each log record still
-                    // describes one song (id = songId).
-                    sourceId = resolvedSourceId,
-                    source = resolvedSourceName,
-                    name = songName,
-                    artist = artistName,
-                    bitrate = level?.let { ncblBitrate(it) },
-                    level = level,
-                    vip = (session.value?.vipLevel ?: 0) > 0,
-                    fee = fee,
-                    cookie = cookie,
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            if (isScrobbleSuccess(encrypted)) return@guarded true
-            // 401 is produced locally before any NCBL upload when MUSIC_U is absent. Falling
-            // back to unauthenticated desktop/web logs can ACK with code 200 without ever
-            // counting the listen on an account, so report failure without a duplicate send.
-            if (encrypted?.int("code") == 401) return@guarded false
-            // Fallback: documented non-encrypted desktop /scrobble, then (inside Node) web logs.
-            val fallback = try {
-                api().scrobble(
-                    id = songId,
-                    sourceId = resolvedSourceId,
-                    time = timeSeconds,
-                    cookie = cookie,
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            isScrobbleSuccess(fallback)
+        if (roundId.isBlank() || draft.songId <= 0L || playedMs < 0L) return@withContext false
+        val (_, profile) = sessionStore.accountIdentity() ?: return@withContext false
+        if (profile.id <= 0L) return@withContext false
+        liveScrobbleRounds.add(roundId)
+        try {
+            scrobbleQueue.checkpoint(
+                accountId = profile.id,
+                roundId = roundId,
+                draft = draft,
+                playedMs = playedMs,
+                nowMs = scrobbleClock(),
+            )
+        } catch (cancelled: CancellationException) {
+            liveScrobbleRounds.remove(roundId)
+            throw cancelled
+        } catch (_: Exception) {
+            liveScrobbleRounds.remove(roundId)
+            false
+        }.also { stored ->
+            // A late checkpoint that raced a completed round must not keep it "live" forever.
+            if (!stored) liveScrobbleRounds.remove(roundId)
         }
     }
 
-    private fun isScrobbleSuccess(body: JsonObject?): Boolean {
-        if (body?.int("code") != 200) return false
-        val details = body["details"] ?: return true
-        if (details !is JsonObject) return false
-        val hasDesktopLogs = "startplay" in details || "play" in details
-        if (!hasDesktopLogs) return true
-        val startplay = details["startplay"] as? JsonObject
-        val play = details["play"] as? JsonObject
-        return startplay?.int("code") == 200 && play?.int("code") == 200
+    override suspend fun finishScrobble(
+        roundId: String,
+        draft: ScrobbleDraft,
+        playedMs: Long,
+        end: ScrobbleEnd,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (roundId.isBlank() || draft.songId <= 0L || playedMs < 0L) return@withContext false
+        liveScrobbleRounds.remove(roundId)
+        val (cookie, profile) = sessionStore.accountIdentity() ?: return@withContext false
+        if (profile.id <= 0L) return@withContext false
+        val nowMs = scrobbleClock()
+        val stored = try {
+            scrobbleQueue.finish(profile.id, roundId, draft, playedMs, end, nowMs)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+        if (!stored) {
+            // The outbox directory is unavailable. Still attempt one direct NCBL send instead of
+            // silently dropping a valid listen; the server receipt (not an HTTP 200) confirms it.
+            if (playedMs < MIN_REPORTED_PLAYED_MS) return@withContext false
+            val ephemeral = PendingScrobble(
+                roundId = roundId,
+                draft = draft,
+                playedMs = playedMs,
+                end = end,
+                queuedAtMs = nowMs,
+            )
+            return@withContext uploadScrobble(cookie, profile.vipLevel, ephemeral).accepted
+        }
+        flushPending(profile.id, cookie, profile.vipLevel, force = false, trackRoundId = roundId).trackedDelivered
+    }
+
+    override suspend fun discardScrobble(roundId: String) {
+        if (roundId.isBlank()) return
+        liveScrobbleRounds.remove(roundId)
+        withContext(Dispatchers.IO) {
+            val (_, profile) = sessionStore.accountIdentity() ?: return@withContext
+            try {
+                scrobbleQueue.discardOpen(profile.id, roundId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed discard leaves an unreported checkpoint; it is never deleted twice.
+            }
+        }
+    }
+
+    override suspend fun recoverPendingScrobbles(): Int = withContext(Dispatchers.IO) {
+        val (cookie, profile) = sessionStore.accountIdentity() ?: return@withContext 0
+        val recovered = try {
+            scrobbleQueue.recoverOpen(profile.id, liveScrobbleRounds.toSet(), scrobbleClock())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            0
+        }
+        if (recovered > 0) {
+            flushPending(profile.id, cookie, profile.vipLevel, force = true, trackRoundId = null)
+        }
+        recovered
+    }
+
+    override suspend fun retryPendingScrobbles(force: Boolean): Int = withContext(Dispatchers.IO) {
+        val (cookie, profile) = sessionStore.accountIdentity() ?: return@withContext 0
+        flushPending(profile.id, cookie, profile.vipLevel, force = force, trackRoundId = null).delivered
+    }
+
+    private data class UploadOutcome(
+        val accepted: Boolean,
+        val permanent: Boolean,
+        /** Non-null only when the NCBL adapter explicitly reported the PLV receipt. */
+        val plvAccepted: Boolean? = null,
+    )
+
+    private data class FlushOutcome(val delivered: Int, val trackedDelivered: Boolean)
+
+    /**
+     * Serializes outbox delivery. A failed head entry is put back with exponential backoff and
+     * stops the pass so an offline device never burns through its whole queue in one tick.
+     */
+    private suspend fun flushPending(
+        accountId: Long,
+        cookie: String,
+        vipLevel: Int,
+        force: Boolean,
+        trackRoundId: String?,
+    ): FlushOutcome = scrobbleFlushMutex.withLock {
+        val due = try {
+            scrobbleQueue.ready(accountId, scrobbleClock(), force)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
+        var delivered = 0
+        var trackedDelivered = trackRoundId == null
+        for (entry in due) {
+            if (!entry.closed) continue
+            val outcome = uploadScrobble(cookie, vipLevel, entry)
+            if (outcome.accepted) {
+                delivered++
+                runCatching { scrobbleQueue.remove(accountId, entry.roundId) }
+                if (entry.roundId == trackRoundId) trackedDelivered = true
+                continue
+            }
+            if (outcome.permanent) {
+                // A malformed request will never succeed on retry; drop it instead of head-of-line
+                // blocking every newer listen. Authorization/rate/transport errors stay queued.
+                runCatching { scrobbleQueue.remove(accountId, entry.roundId) }
+                if (entry.roundId == trackRoundId) trackedDelivered = false
+                continue
+            }
+            val attempts = entry.attempts + 1
+            val retryAt = scrobbleClock() + scrobbleRetryDelayMs(attempts)
+            runCatching {
+                scrobbleQueue.markFailed(
+                    accountId = accountId,
+                    roundId = entry.roundId,
+                    attempts = attempts,
+                    nextAttemptAtMs = retryAt,
+                    plvAccepted = outcome.plvAccepted ?: entry.plvAccepted,
+                )
+            }
+            break
+        }
+        FlushOutcome(delivered = delivered, trackedDelivered = trackedDelivered)
+    }
+
+    private suspend fun uploadScrobble(
+        cookie: String,
+        vipLevel: Int,
+        entry: PendingScrobble,
+    ): UploadOutcome {
+        val end = entry.end ?: return UploadOutcome(accepted = false, permanent = false)
+        val draft = entry.draft
+        val playedSeconds = ((entry.playedMs + 500L) / 1000L)
+            .coerceAtLeast(1L)
+            .coerceAtMost(MAX_REPORTED_SECONDS.toLong())
+            .toInt()
+        val response = try {
+            api().scrobbleV1(
+                id = draft.songId,
+                time = playedSeconds,
+                total = draft.totalSeconds?.takeIf { it > 0 },
+                sourceId = draft.sourceId?.takeIf { it > 0 } ?: draft.songId,
+                source = draft.source.ifBlank { "song" },
+                name = draft.songName,
+                artist = draft.artistName,
+                bitrate = draft.level?.let { ncblBitrate(it) },
+                level = draft.level,
+                vip = vipLevel > 0,
+                fee = draft.fee,
+                end = end.wireValue,
+                deviceName = draft.deviceName,
+                plvAccepted = entry.plvAccepted.takeIf { it },
+                cookie = cookie,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        val code = response?.int("code")
+        val plvAccepted = when (response?.string("plvAccepted")) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+        return when (code) {
+            200 -> UploadOutcome(accepted = true, permanent = false, plvAccepted = true)
+            // Only a rejected request/body is permanent. 401/403 are kept so a later login or
+            // cookie refresh can deliver the queued listen instead of discarding it.
+            400 -> UploadOutcome(accepted = false, permanent = true, plvAccepted = plvAccepted)
+            else -> UploadOutcome(accepted = false, permanent = false, plvAccepted = plvAccepted)
+        }
+    }
+
+    private fun scrobbleRetryDelayMs(attempts: Int): Long {
+        val shift = (attempts - 1).coerceIn(0, 7)
+        return (15_000L shl shift).coerceAtMost(30L * 60L * 1000L)
     }
 
     private fun ncblBitrate(quality: AudioQuality): Int = when (quality) {
@@ -1198,5 +1329,7 @@ internal class SharedMusicRepository(
         const val ARTIST_ALBUM_LIMIT = 30
         const val RECENT_LIMIT = 100
         const val RECOMMENDED_PLAYLIST_LIMIT = 12
+        const val MIN_REPORTED_PLAYED_MS = 500L
+        const val MAX_REPORTED_SECONDS = 86_400
     }
 }

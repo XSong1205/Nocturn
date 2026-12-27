@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const createScrobbleV1 = require('../src/scrobble-v1.cjs');
+const { deriveDeviceId } = require('../src/ncbl-client.cjs');
 
 function parseRecord(body) {
   const [time, action, json] = body.split('\x01');
@@ -150,6 +151,7 @@ test('scrobble/v1 never returns code 200 when server accepts HTTP/batch but reje
   const plvResult = await reportPlvRejected({ id: '347230', time: 120, cookie: 'MUSIC_U=token' });
   assert.notEqual(plvResult.body.code, 200);
   assert.equal(plvResult.body.code, 502);
+  assert.equal(plvResult.body.plvAccepted, false);
   assert.match(plvResult.body.msg, /PLV upload failed.*rate=0/);
 
   const reportPldRejected = createScrobbleV1({
@@ -161,7 +163,32 @@ test('scrobble/v1 never returns code 200 when server accepts HTTP/batch but reje
   const pldResult = await reportPldRejected({ id: '347230', time: 120, cookie: 'MUSIC_U=token' });
   assert.notEqual(pldResult.body.code, 200);
   assert.equal(pldResult.body.code, 502);
+  assert.equal(pldResult.body.plvAccepted, true);
   assert.match(pldResult.body.msg, /PLD failed/);
+});
+
+test('scrobble/v1 retry after PLV acceptance skips PLV and sends only the missing PLD', async () => {
+  const labels = [];
+  const report = createScrobbleV1({
+    upload: async (_ctx, _meta, _body, _cookie, label) => {
+      labels.push(label);
+      return {
+        success: true,
+        fileName: `${label}.bin`,
+        payload: Buffer.alloc(4),
+        respBody: { code: 200, data: { successfiles: [`${label}.bin`] } },
+      };
+    },
+  });
+  const result = await report({
+    id: '347230',
+    time: 120,
+    plv_accepted: true,
+    cookie: 'MUSIC_U=token',
+  });
+  assert.equal(result.body.code, 200);
+  assert.equal(result.body.plvAccepted, true);
+  assert.deepEqual(labels, ['PLD']);
 });
 
 test('scrobble/v1 handles abnormal uploader results and network exceptions without throwing', async () => {
@@ -190,4 +217,35 @@ test('scrobble/v1 handles abnormal uploader results and network exceptions witho
     return [await r({ id: '0', time: 10 }), await r({ id: '347230', time: 0 })];
   }
   assert.deepEqual(badParams.map((item) => item.body.code), [400, 400]);
+});
+
+test('scrobble/v1 uses playend, a stable named device id and matching NCBL metadata', async () => {
+  const captured = [];
+  const report = createScrobbleV1({
+    upload: async (ctx, metaJson, body, cookie) => {
+      captured.push({ ctx, meta: JSON.parse(metaJson), record: parseRecord(body), cookie });
+      return { success: true, fileName: 'x', payload: Buffer.alloc(1), respBody: { code: 200 } };
+    },
+  });
+  const result = await report({
+    id: '347230',
+    time: 120,
+    total: 240,
+    end: 'playend',
+    deviceName: '  REDMI K90 · Nocturn  ',
+    cookie: 'MUSIC_U=token; __csrf=csrf; Path=/; HttpOnly',
+  });
+  assert.equal(result.body.code, 200);
+  const [plv, pld] = captured;
+  assert.equal(pld.record.action, '_pld');
+  assert.equal(pld.record.json.end, 'playend');
+  assert.equal(plv.ctx.deviceName, 'REDMI K90 · Nocturn');
+  assert.equal(plv.ctx.profile.mode, 'REDMI K90 · Nocturn');
+  assert.equal(plv.ctx.profile.deviceId, deriveDeviceId('token', 'REDMI K90 · Nocturn'));
+  assert.equal(plv.meta.deviceId, plv.ctx.profile.deviceId);
+  assert.equal(plv.meta.mode, 'REDMI K90 · Nocturn');
+  assert.match(plv.cookie, /deviceId=[0-9A-F]{32}/);
+  assert.match(plv.cookie, /mode=REDMI%20K90%20%C2%B7%20Nocturn/);
+  // The second upload must reuse the same account/device identity, not a fresh random id.
+  assert.equal(plv.meta.deviceId, pld.meta.deviceId);
 });

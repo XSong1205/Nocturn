@@ -1,14 +1,12 @@
-// NCBL encrypted listening log (PLV + PLD), modelled after SPlayer-Next's playback log
-// payloads: real fee, source id/type and the actual played time are carried so other clients
-// (including cross-device resume) can understand the report.
+// NCBL encrypted listening log (PLV + PLD), aligned with NeriPlayer's desktop-client
+// scrobble format: stable named device identity, real fee/source/quality metadata and an
+// explicit natural-end (`playend`) or interruption (`interrupt`) marker.
 const {
   buildRecords,
-  extractContext,
-  buildCookieStr,
-  buildMetaJson,
-  doUpload,
 } = require('@neteasecloudmusicapienhanced/api/util/ncbl.js');
 const { parseCookie } = require('./weblog.cjs');
+const createNcblUploader = require('./ncbl-client.cjs');
+const { createLogContext, buildClientLogCookieHeader } = createNcblUploader;
 
 function buildPlv(ctx, resource, source) {
   return {
@@ -42,7 +40,7 @@ function buildPlv(ctx, resource, source) {
   };
 }
 
-function buildPld(ctx, resource, source, played) {
+function buildPld(ctx, resource, source, played, end = 'interrupt') {
   return {
     mode: 'circulation',
     download: 0,
@@ -72,7 +70,7 @@ function buildPld(ctx, resource, source, played) {
     rightSource: 0,
     sourceId: source.id,
     sourcetype: source.type,
-    end: 'interrupt',
+    end: end === 'playend' ? 'playend' : 'interrupt',
     libra_abt: '',
     channel: ctx.app.channel,
     curStartChannel: '',
@@ -93,7 +91,7 @@ function safeDetails(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
 
-function createScrobbleV1({ upload = doUpload } = {}) {
+function createScrobbleV1({ upload = createNcblUploader().upload } = {}) {
   return async function scrobbleV1(query) {
     const songId = Number(query.id);
     if (!Number.isSafeInteger(songId) || songId <= 0) {
@@ -108,11 +106,12 @@ function createScrobbleV1({ upload = doUpload } = {}) {
     const rawFee = Number(query.fee);
     const fee = rawFee === 1 || rawFee === 4 || rawFee === 8 ? rawFee : 0;
     const cookieObj = parseCookie(query.cookie || '');
-    cookieObj.os = 'pc';
-    const ctx = extractContext(cookieObj);
-    if (!ctx.auth.token) {
+    const ctx = createLogContext(cookieObj, query.deviceName);
+    if (!ctx) {
       return { status: 401, body: { code: 401, msg: 'Missing MUSIC_U authorization.' } };
     }
+    if (query.vip === true || query.vip === 'true') ctx.auth.vipType = '1';
+    if (query.vip === false || query.vip === 'false') ctx.auth.vipType = '0';
     const resource = {
       id: songId,
       type: resourceType,
@@ -132,28 +131,38 @@ function createScrobbleV1({ upload = doUpload } = {}) {
       type: resourceType === 'dj' ? 'djradio' : 'track',
       name: typeof query.source === 'string' && query.source.trim() ? query.source.trim() : 'list',
     };
-    const metaJson = buildMetaJson(ctx);
-    const cookieStr = buildCookieStr(ctx);
+    const metaJson = JSON.stringify(ctx.profile);
+    const cookieStr = buildClientLogCookieHeader(ctx.profile);
     const ts = Math.floor(Date.now() / 1000);
     const played = Math.min(playTime, totalTime);
+    const end = query.end === 'playend' ? 'playend' : 'interrupt';
     const plvBody = buildRecords([
       { time: ts, action: '_plv', data: buildPlv(ctx, resource, source) },
     ]);
     const pldBody = buildRecords([
-      { time: ts, action: '_pld', data: buildPld(ctx, resource, source, played) },
+      { time: ts, action: '_pld', data: buildPld(ctx, resource, source, played, end) },
     ]);
+    // A retry after "PLV accepted, PLD failed" must not resend PLV: the server may deduplicate
+    // the already accepted file and reject the whole batch, so PLD would never be delivered.
+    const plvAlreadyUploaded = query.plv_accepted === true || query.plv_accepted === 'true';
+    let plvAccepted = plvAlreadyUploaded;
     try {
-      const plv = await upload(ctx, metaJson, plvBody, cookieStr, 'PLV');
-      if (plv?.success !== true) {
-        const rate = plv?.respBody?.data?.rate;
-        return {
-          status: 200,
-          body: {
-            code: failureCode(plv?.respBody),
-            msg: `PLV upload failed${rate != null ? ` (rate=${rate})` : ''}`,
-            details: safeDetails(plv?.respBody),
-          },
-        };
+      let plv = null;
+      if (!plvAlreadyUploaded) {
+        plv = await upload(ctx, metaJson, plvBody, cookieStr, 'PLV');
+        if (plv?.success !== true) {
+          const rate = plv?.respBody?.data?.rate;
+          return {
+            status: 200,
+            body: {
+              code: failureCode(plv?.respBody),
+              msg: `PLV upload failed${rate != null ? ` (rate=${rate})` : ''}`,
+              details: safeDetails(plv?.respBody),
+              plvAccepted: false,
+            },
+          };
+        }
+        plvAccepted = true;
       }
       const pld = await upload(ctx, metaJson, pldBody, cookieStr, 'PLD');
       if (pld?.success !== true) {
@@ -162,7 +171,11 @@ function createScrobbleV1({ upload = doUpload } = {}) {
           body: {
             code: failureCode(pld?.respBody),
             msg: 'PLV succeeded but PLD failed',
-            details: { plv: safeDetails(plv.respBody), pld: safeDetails(pld?.respBody) },
+            details: {
+              plv: plvAlreadyUploaded ? { skipped: true } : safeDetails(plv?.respBody),
+              pld: safeDetails(pld?.respBody),
+            },
+            plvAccepted: true,
           },
         };
       }
@@ -172,15 +185,18 @@ function createScrobbleV1({ upload = doUpload } = {}) {
           code: 200,
           data: 'scrobble_v1 上报成功',
           details: {
-            plv: { fileName: plv.fileName || '', payloadSize: plv.payload?.length ?? 0 },
+            plv: plvAlreadyUploaded
+              ? { skipped: true }
+              : { fileName: plv?.fileName || '', payloadSize: plv?.payload?.length ?? 0 },
             pld: { fileName: pld.fileName || '', payloadSize: pld.payload?.length ?? 0 },
           },
+          plvAccepted: true,
         },
       };
     } catch {
       return {
         status: 502,
-        body: { code: 502, msg: 'Upload exception' },
+        body: { code: 502, msg: 'Upload exception', plvAccepted },
       };
     }
   };

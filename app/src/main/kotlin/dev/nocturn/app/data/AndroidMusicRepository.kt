@@ -3,6 +3,7 @@ package dev.nocturn.app.data
 import android.content.Context
 import dev.nocturn.localapi.client.LocalApiClient
 import dev.nocturn.localapi.client.createLocalApi
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,6 +18,7 @@ private fun androidRepository(context: Context): MusicRepository {
         sessionStore = SessionStore(context),
         api = runtime::start,
         qqLyricFallbackEnabled = { settings.qqLyricFallbackEnabled },
+        scrobbleQueue = ScrobbleQueue(File(context.filesDir, "scrobble-queue")),
         closeClient = runtime::close,
     )
 }

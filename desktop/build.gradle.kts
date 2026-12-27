@@ -21,6 +21,7 @@ kotlin {
             "dev/nocturn/app/data/NeteaseJson.kt",
             "dev/nocturn/app/data/RankedStreams.kt",
             "dev/nocturn/app/data/RepositoryErrors.kt",
+            "dev/nocturn/app/data/ScrobbleQueue.kt",
             "dev/nocturn/app/data/SharedMusicRepository.kt",
             "dev/nocturn/app/data/TrackLoudness.kt",
             "dev/nocturn/app/ui/state/HomeUiState.kt",
