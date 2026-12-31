@@ -7,20 +7,25 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +44,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -141,7 +148,7 @@ fun GlassTopBar(
                 }
                 .windowInsetsPadding(windowInsets)
                 .heightIn(min = 64.dp)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start,
             content = content,
@@ -149,18 +156,64 @@ fun GlassTopBar(
     }
 }
 
-/** Back arrow for detail bars. */
+/**
+ * Back arrow for detail bars, styled after the M3 Expressive navigation icon: a 40 dp tonal
+ * circle (48 dp touch target) on the frosted bar, sitting above the page's [LargeTitle].
+ */
 @Composable
 fun BarBackButton(onBack: () -> Unit, testTag: String) {
     val haptics = rememberHaptics()
-    IconButton(
+    FilledTonalIconButton(
         onClick = {
             haptics.tap()
             onBack()
         },
         modifier = Modifier.testTag(testTag),
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+    }
+}
+
+/**
+ * M3 Expressive large flexible page title (Material's `LargeFlexibleTopAppBar` type: `displaySmall`
+ * title with an optional `bodyLarge` subtitle). It sits directly below the bar's icon row and
+ * scrolls with the page; once it leaves the screen, [BarTitle] fades the same wording into the
+ * frosted bar so the page keeps its name. The 20 dp gutter matches the rest of the page.
+ */
+@Composable
+fun LargeTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.displaySmallEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

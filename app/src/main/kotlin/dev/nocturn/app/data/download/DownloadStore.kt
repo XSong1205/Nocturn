@@ -13,17 +13,19 @@ import org.json.JSONObject
 /**
  * JSON persistence for the offline download library.
  *
- * The index lives next to the payload files in the app's private files directory, so both are
- * removed together when the app data is cleared. Only [DownloadState.Completed] entries are
- * written: queued/downloading/failed rows are process state that has no meaning after a restart.
- * Payload paths are stored as file names relative to the downloads directory so the index keeps
- * resolving even if the absolute files directory moves (restore, secondary user, backup); rows
- * whose payload no longer exists are dropped on the next [save]. Every write goes through a
- * temporary file and a rename, and an unreadable index degrades to an empty list instead of
- * failing the caller — the downloads are then simply re-requestable.
+ * The index lives in the app's private files directory, so it is removed together with the app
+ * data. Only [DownloadState.Completed] entries are written: queued/downloading/failed rows are
+ * process state that has no meaning after a restart. Payload paths in the private directory are
+ * stored as bare file names so the index keeps resolving even if the absolute files directory
+ * moves (restore, secondary user, backup); payloads in a user-selected SAF folder are stored as
+ * their `content://` document URI instead. Rows whose payload no longer exists are dropped on the
+ * next [save]. Every write goes through a temporary file and a rename, and an unreadable index
+ * degrades to an empty list instead of failing the caller — the downloads are then simply
+ * re-requestable.
  */
 internal class DownloadStore(context: Context) {
-    private val downloadsDir = File(context.applicationContext.filesDir, DOWNLOADS_DIR)
+    private val appContext = context.applicationContext
+    private val downloadsDir = File(appContext.filesDir, DOWNLOADS_DIR)
     private val indexFile = File(downloadsDir, INDEX_FILE)
 
     /** Loads the persisted completed downloads; a missing/corrupt index yields an empty list. */
@@ -54,9 +56,8 @@ internal class DownloadStore(context: Context) {
                 for (entry in entries) {
                     if (entry.state != DownloadState.Completed) continue
                     val path = entry.filePath ?: continue
-                    val file = File(path)
-                    if (!file.isFile) continue
-                    runCatching { put(toJson(entry, file)) }
+                    if (!DownloadPayloads.exists(appContext, path)) continue
+                    runCatching { put(toJson(entry, path)) }
                 }
             },
         )
@@ -72,12 +73,18 @@ internal class DownloadStore(context: Context) {
     // Serialisation
     // ---------------------------------------------------------------------------------------
 
-    private fun toJson(entry: DownloadEntry, file: File): JSONObject = JSONObject().apply {
+    private fun toJson(entry: DownloadEntry, filePath: String): JSONObject = JSONObject().apply {
         put(KEY_SONG, toJson(entry.song))
         entry.quality?.let { put(KEY_QUALITY, it.name) }
         put(KEY_SIZE_BYTES, entry.sizeBytes)
         put(KEY_CREATED_AT, entry.createdAt)
-        put(KEY_FILE_PATH, file.name)
+        // Private files stay portable as bare names; SAF documents must keep their full URI.
+        val storedPath = if (DownloadPayloads.isContentUri(filePath)) {
+            filePath
+        } else {
+            File(filePath).name
+        }
+        put(KEY_FILE_PATH, storedPath)
     }
 
     private fun toJson(song: Song): JSONObject = JSONObject().apply {
@@ -108,16 +115,22 @@ internal class DownloadStore(context: Context) {
     }
 
     private fun parseEntry(json: JSONObject): DownloadEntry? {
-        // Names are stored relative to the downloads directory; reject blank/absent payloads.
+        // Private files are stored relative to the downloads directory; SAF documents keep their URI.
         val storedPath = if (json.isNull(KEY_FILE_PATH)) "" else json.optString(KEY_FILE_PATH, "").trim()
         if (storedPath.isEmpty()) return null
         val songJson = json.optJSONObject(KEY_SONG) ?: return null
         val song = parseSong(songJson) ?: return null
+        val resolvedPath = if (DownloadPayloads.isContentUri(storedPath)) {
+            storedPath
+        } else {
+            File(downloadsDir, File(storedPath).name).absolutePath
+        }
         return DownloadEntry(
             song = song,
             quality = parseQuality(json),
-            filePath = File(downloadsDir, File(storedPath).name).absolutePath,
+            filePath = resolvedPath,
             sizeBytes = json.optLong(KEY_SIZE_BYTES, 0L),
+            totalBytes = json.optLong(KEY_SIZE_BYTES, 0L),
             createdAt = json.optLong(KEY_CREATED_AT, 0L),
             state = DownloadState.Completed,
             progress = 1f,

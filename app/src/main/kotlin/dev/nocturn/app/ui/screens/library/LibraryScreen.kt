@@ -7,6 +7,8 @@ package dev.nocturn.app.ui.screens.library
 
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,15 +36,20 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -68,6 +75,8 @@ import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.adaptive.LocalWindowWidthClass
 import dev.nocturn.app.ui.adaptive.WindowWidthClass
 import dev.nocturn.app.ui.components.CoverArt
+import dev.nocturn.app.ui.components.EmptyState
+import dev.nocturn.app.ui.components.GlassModalBottomSheet
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
 import dev.nocturn.app.ui.components.HeartbeatModeIcon
@@ -105,8 +114,19 @@ fun LibraryScreen(
     onSettingsClick: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
     onRetry: () -> Unit = {},
+    onCreatePlaylistClick: () -> Unit = {},
+    onDismissCreatePlaylist: () -> Unit = {},
+    onCreatePlaylist: (name: String, privatePlaylist: Boolean) -> Unit = { _, _ -> },
     reselectFlow: kotlinx.coroutines.flow.Flow<Unit>? = null,
 ) {
+    var newPlaylistName by rememberSaveable { mutableStateOf("") }
+    var newPlaylistPrivate by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.createPlaylistVisible) {
+        if (state.createPlaylistVisible) {
+            newPlaylistName = ""
+            newPlaylistPrivate = false
+        }
+    }
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
     var lastLikedClickTime by remember { mutableLongStateOf(0L) }
     var lastRecentClickTime by remember { mutableLongStateOf(0L) }
@@ -268,17 +288,34 @@ fun LibraryScreen(
                     }
                 }
 
-                if (state.loggedIn && otherPlaylists.isNotEmpty()) {
+                if (state.loggedIn) {
                     item(key = "playlists-header") {
                         Spacer(Modifier.height(20.dp))
                         SectionHeader(
                             title = "我的歌单",
-                            subtitle = "${otherPlaylists.size} 个歌单",
+                            subtitle = if (otherPlaylists.isEmpty()) {
+                                "还没有歌单"
+                            } else {
+                                "${otherPlaylists.size} 个歌单"
+                            },
+                            actionLabel = "新建歌单",
+                            onAction = onCreatePlaylistClick,
                             modifier = Modifier
                                 .testTag("library-playlists")
                                 .semantics { heading() },
                         )
                         Spacer(Modifier.height(8.dp))
+                    }
+                    if (otherPlaylists.isEmpty()) {
+                        item(key = "playlists-empty") {
+                            EmptyState(
+                                title = "还没有自建歌单",
+                                message = "创建歌单，把喜欢的歌曲整理到一起",
+                                actionLabel = "新建歌单",
+                                onAction = onCreatePlaylistClick,
+                                modifier = Modifier.testTag("library-playlists-empty"),
+                            )
+                        }
                     }
                     items(
                         otherPlaylists.chunked(playlistColumns),
@@ -344,6 +381,113 @@ fun LibraryScreen(
         }
     }
 
+    if (state.createPlaylistVisible) {
+        val sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
+        GlassModalBottomSheet(
+            onDismissRequest = { if (!state.creatingPlaylist) onDismissCreatePlaylist() },
+            sheetState = sheetState,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                    .testTag("create-playlist-dialog"),
+            ) {
+                Text(
+                    text = "新建歌单",
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { if (it.length <= 40) newPlaylistName = it },
+                    label = { Text("歌单名称") },
+                    singleLine = true,
+                    enabled = !state.creatingPlaylist,
+                    supportingText = {
+                        Text("${newPlaylistName.trim().length}/40")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("create-playlist-name"),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "隐私歌单",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "开启后仅自己可见",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = newPlaylistPrivate,
+                        onCheckedChange = { newPlaylistPrivate = it },
+                        enabled = !state.creatingPlaylist,
+                        modifier = Modifier.testTag("create-playlist-private"),
+                    )
+                }
+                val error = state.createPlaylistError
+                if (error != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("create-playlist-error"),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            haptics.tap()
+                            onDismissCreatePlaylist()
+                        },
+                        enabled = !state.creatingPlaylist,
+                    ) {
+                        Text("取消")
+                    }
+                    Button(
+                        onClick = {
+                            haptics.confirm()
+                            onCreatePlaylist(newPlaylistName.trim(), newPlaylistPrivate)
+                        },
+                        enabled = !state.creatingPlaylist && newPlaylistName.trim().isNotEmpty(),
+                        modifier = Modifier.testTag("create-playlist-confirm"),
+                    ) {
+                        if (state.creatingPlaylist) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Text("创建")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
@@ -377,7 +521,7 @@ private fun RowScope.LibraryBarTitle() {
     Column(
         modifier = Modifier
             .weight(1f)
-            .padding(start = 16.dp, end = 16.dp),
+            .padding(start = 12.dp, end = 12.dp),
     ) {
         Text(
             text = "我的",

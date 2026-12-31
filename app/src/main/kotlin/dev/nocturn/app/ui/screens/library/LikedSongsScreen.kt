@@ -41,6 +41,7 @@ import dev.nocturn.app.ui.components.BarTitle
 import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
+import dev.nocturn.app.ui.components.LargeTitle
 import dev.nocturn.app.ui.components.LikedCollectionCover
 import dev.nocturn.app.ui.components.ScreenError
 import dev.nocturn.app.ui.components.ScreenLoading
@@ -138,7 +139,7 @@ fun LikedSongsScreen(
     }
 }
 
-/** Collection hero: the gradient cover tile beside title and count, then a full-width play all. */
+/** Collection heading, cover tile and play-all action, under the page's large title. */
 @Composable
 private fun LikedHero(count: Int, onPlayAll: (() -> Unit)?) {
     val haptics = rememberHaptics()
@@ -146,11 +147,20 @@ private fun LikedHero(count: Int, onPlayAll: (() -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
+            .padding(bottom = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        LargeTitle(
+            text = "我喜欢的音乐",
+            subtitle = if (count > 0) "$count 首歌曲" else "收藏歌曲",
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             LikedCollectionCover(
-                size = if (isWide) 120.dp else 104.dp,
+                size = if (isWide) 112.dp else 96.dp,
                 modifier = Modifier.shadow(
                     elevation = 16.dp,
                     shape = MaterialTheme.shapes.large,
@@ -158,28 +168,15 @@ private fun LikedHero(count: Int, onPlayAll: (() -> Unit)?) {
                     spotColor = Color(0xFFE5326F).copy(alpha = 0.6f),
                 ),
             )
-            Spacer(Modifier.width(if (isWide) 24.dp else 18.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "我喜欢的音乐",
-                    style = if (isWide) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.headlineSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (count > 0) "$count 首歌曲" else "收藏歌曲",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (isWide && onPlayAll != null) {
-                Spacer(Modifier.width(20.dp))
+            if (onPlayAll != null) {
+                Spacer(Modifier.width(if (isWide) 24.dp else 16.dp))
                 Button(
                     onClick = {
                         haptics.confirm()
                         onPlayAll()
                     },
                     modifier = Modifier
+                        .weight(1f)
                         .height(48.dp)
                         .testTag("liked-play-all"),
                 ) {
@@ -187,23 +184,6 @@ private fun LikedHero(count: Int, onPlayAll: (() -> Unit)?) {
                     Spacer(Modifier.width(8.dp))
                     Text("播放全部")
                 }
-            }
-        }
-        if (!isWide && onPlayAll != null) {
-            Spacer(Modifier.height(18.dp))
-            Button(
-                onClick = {
-                    haptics.confirm()
-                    onPlayAll()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("liked-play-all"),
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("播放全部")
             }
         }
     }

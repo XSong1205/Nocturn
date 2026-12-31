@@ -40,6 +40,7 @@ import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
+import dev.nocturn.app.ui.components.LargeTitle
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.components.scrolledPast
@@ -77,17 +78,24 @@ fun DailySongsScreen(
         },
     ) { topPadding ->
         if (songs.isEmpty()) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = topPadding),
-                contentAlignment = Alignment.Center,
             ) {
-                EmptyState(
-                    title = "今天的推荐还没更新",
-                    message = if (state.isLoggedIn) "回首页下拉刷新试试" else "登录后查看每日推荐",
-                    modifier = Modifier.testTag("daily-empty"),
-                )
+                LargeTitle("每日推荐")
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyState(
+                        title = "今天的推荐还没更新",
+                        message = if (state.isLoggedIn) "回首页下拉刷新试试" else "登录后查看每日推荐",
+                        modifier = Modifier.testTag("daily-empty"),
+                    )
+                }
             }
             return@GlassScaffold
         }
@@ -114,7 +122,7 @@ fun DailySongsScreen(
     }
 }
 
-/** Calendar-style hero: today's day number over the month, beside the first song's cover. */
+/** Daily heading, calendar date block, cover and play-all action, under the page's large title. */
 @Composable
 private fun DailyHero(cover: Song, count: Int, onPlayAll: () -> Unit) {
     val today = remember { LocalDate.now() }
@@ -124,34 +132,30 @@ private fun DailyHero(cover: Song, count: Int, onPlayAll: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
+            .padding(bottom = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = "%02d".format(today.dayOfMonth),
-                        style = MaterialTheme.typography.displayLargeEmphasized,
-                        color = colors.onSurface,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "/ %02d".format(today.monthValue),
-                        style = MaterialTheme.typography.titleLargeEmphasized,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 10.dp),
-                    )
-                }
+        LargeTitle(
+            text = "每日推荐",
+            subtitle = "每天 6:00 更新，共 $count 首",
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = "每日推荐",
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    text = "%02d".format(today.dayOfMonth),
+                    style = MaterialTheme.typography.headlineLargeEmphasized,
                     color = colors.onSurface,
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "每天 6:00 更新，共 $count 首",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "/ %02d".format(today.monthValue),
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
             CoverArt(
@@ -161,7 +165,7 @@ private fun DailyHero(cover: Song, count: Int, onPlayAll: () -> Unit) {
                 contentDescription = null,
                 placeholderIcon = Icons.Rounded.AutoAwesome,
                 modifier = Modifier
-                    .size(if (isWide) 128.dp else 112.dp)
+                    .size(if (isWide) 112.dp else 96.dp)
                     .shadow(
                         elevation = 18.dp,
                         shape = MaterialTheme.shapes.large,
@@ -187,7 +191,7 @@ private fun DailyHero(cover: Song, count: Int, onPlayAll: () -> Unit) {
             }
         }
         if (!isWide) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             Button(
                 onClick = {
                     haptics.confirm()
@@ -195,6 +199,7 @@ private fun DailyHero(cover: Song, count: Int, onPlayAll: () -> Unit) {
                 },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
                     .height(48.dp)
                     .testTag("daily-play-all"),
             ) {

@@ -43,6 +43,7 @@ export const endpoints = Object.freeze({
   'playlist/create': { module: 'playlist_create', params: ['name', 'privacy', 'type'], required: ['name', 'cookie'] },
   'playlist/delete': { module: 'playlist_delete', params: ['id'], required: ['id', 'cookie'], batchId: true },
   'playlist/tracks': { module: 'playlist_tracks', params: ['pid', 'tracks', 'op'], required: ['pid', 'tracks', 'op', 'cookie'] },
+  'song/order/update': { module: 'song_order_update', params: ['pid', 'ids'], required: ['pid', 'ids', 'cookie'] },
   'playlist/name/update': { module: 'playlist_name_update', params: ['id', 'name'], required: ['id', 'name', 'cookie'] },
   'playlist/desc/update': { module: 'playlist_desc_update', params: ['id', 'desc'], required: ['id', 'desc', 'cookie'], allowEmpty: ['desc'] },
   'playlist/tags/update': { module: 'playlist_tags_update', params: ['id', 'tags'], required: ['id', 'tags', 'cookie'], allowEmpty: ['tags'] },
@@ -130,6 +131,29 @@ function validIds(value, batch = false) {
   return ids.length <= (batch ? 200 : 1) && ids.every((id) => positiveId.test(id));
 }
 
+function validOrderIds(value) {
+  if (typeof value !== 'string') return false;
+  let ids;
+  if (value.startsWith('[')) {
+    if (!value.endsWith(']')) return false;
+    const inner = value.slice(1, -1).trim();
+    if (!inner) return false;
+    ids = [];
+    let rest = inner;
+    while (rest.length) {
+      const match = /^\s*(?:"([0-9]+)"|([0-9]+))\s*(,|$)/.exec(rest);
+      if (!match) return false;
+      ids.push(match[1] ?? match[2]);
+      rest = rest.slice(match[0].length);
+    }
+  } else {
+    ids = value.split(',');
+  }
+  return ids.length >= 1 && ids.length <= 2000 &&
+    ids.every((id) => positiveId.test(id)) &&
+    new Set(ids).size === ids.length;
+}
+
 export function validateParameters(endpoint, body) {
   const spec = Object.hasOwn(endpoints, endpoint) ? endpoints[endpoint] : null;
   if (!spec) return 'Unknown endpoint.';
@@ -139,13 +163,17 @@ export function validateParameters(endpoint, body) {
     if (!allowed.has(key)) return `Unsupported parameter: ${key}.`;
     if (!['string', 'number', 'boolean'].includes(typeof value)) return `Invalid parameter: ${key}.`;
     if (typeof value === 'number' && !Number.isFinite(value)) return `Invalid parameter: ${key}.`;
-    const maxLength = key === 'cookie' ? 16384 : ['ids', 'tracks'].includes(key) || (key === 'id' && spec.batchId) ? 4200 : 4096;
+    const maxLength = key === 'cookie' ? 16384 : key === 'ids' && endpoint === 'song/order/update' ? 40000 : ['ids', 'tracks'].includes(key) || (key === 'id' && spec.batchId) ? 4200 : 4096;
     if (typeof value === 'string' && value.length > maxLength) return `Parameter too long: ${key}.`;
     if (key === 'cookie' && typeof value !== 'string') return 'cookie must be a string.';
     if (key === 'cookie' && /[\r\n\0]/.test(value)) return 'Invalid cookie.';
     if (key === 'cookie' && spec.required?.includes('cookie') && !value.trim()) return 'An account cookie is required.';
     if (idFields.has(key) && !validIds(value, key === 'id' && spec.batchId)) return `Invalid parameter: ${key}.`;
-    if (key === 'ids' && (typeof value !== 'string' || !validIds(value, true))) return 'ids must be a string containing at most 200 comma-separated positive IDs.';
+    if (key === 'ids' && endpoint === 'song/order/update') {
+      if (!validOrderIds(value)) return 'ids must contain 1–2000 unique comma-separated positive song IDs.';
+    } else if (key === 'ids' && (typeof value !== 'string' || !validIds(value, true))) {
+      return 'ids must be a string containing at most 200 comma-separated positive IDs.';
+    }
     if (key === 'tracks' && (typeof value !== 'string' || !validIds(value, true))) return 'tracks must contain at most 200 comma-separated positive IDs.';
     if (countFields.has(key) && (!/^\d+$/.test(String(value)) || Number(value) > (key === 'offset' ? 100000 : 200))) return `Invalid parameter: ${key}.`;
     if (key === 'limit' && Number(value) < 1) return 'limit must be positive.';

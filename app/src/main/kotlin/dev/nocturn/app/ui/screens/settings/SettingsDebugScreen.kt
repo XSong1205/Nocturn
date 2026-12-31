@@ -47,6 +47,7 @@ import dev.nocturn.app.ui.components.BarBackButton
 import dev.nocturn.app.ui.components.BarTitle
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
+import dev.nocturn.app.ui.components.LargeTitle
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.components.scrolledPast
@@ -97,7 +98,7 @@ fun SettingsDebugScreen(
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
                 item(key = "hero") {
-                    SettingsHero(title = "运行诊断")
+                    LargeTitle("运行诊断")
                 }
 
                 item(key = "state-header") {

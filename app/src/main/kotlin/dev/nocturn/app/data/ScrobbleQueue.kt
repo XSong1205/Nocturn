@@ -1,5 +1,6 @@
 package dev.nocturn.app.data
 
+import android.os.Build
 import dev.nocturn.localapi.client.AudioQuality
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
@@ -248,11 +249,32 @@ internal class ScrobbleQueue(private val directory: File?) {
         val temp = File(dir, "${file.name}.tmp")
         temp.writeText(encode(entries))
         try {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            moveIntoPlace(temp, file)
         } finally {
             if (temp.exists()) temp.delete()
+        }
+    }
+
+    private fun moveIntoPlace(temp: File, target: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            return
+        }
+        // API 24–25: rename is atomic within one directory; fall back to a copy if it fails.
+        if (!temp.renameTo(target)) {
+            target.delete()
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+            }
         }
     }
 

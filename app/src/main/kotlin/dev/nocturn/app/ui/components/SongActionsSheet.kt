@@ -35,8 +35,10 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,6 +69,7 @@ import dev.nocturn.app.data.download.DownloadState
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.displayName
+import dev.nocturn.app.ui.state.PlaylistPickerUiState
 import dev.nocturn.app.ui.state.SongActionsUiState
 import dev.nocturn.app.ui.theme.NocturnText
 import dev.nocturn.app.ui.util.formatDuration
@@ -102,8 +105,9 @@ fun SongActionsSheet(
     onRemoveDownload: (Song) -> Unit,
     onOpenArtist: (Long) -> Unit,
     onOpenAlbum: (Long) -> Unit,
-    onLoginRequested: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onLoginRequested: () -> Unit = {},
+    onRemoveFromPlaylist: (song: Song, playlistId: Long) -> Unit = { _, _ -> },
 ) {
     val song = state.song ?: return
     val sheetState = rememberBottomSheetState(
@@ -134,6 +138,7 @@ fun SongActionsSheet(
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
                 onLoginRequested = onLoginRequested,
+                onRemoveFromPlaylist = onRemoveFromPlaylist,
             )
         }
     }
@@ -157,8 +162,9 @@ fun SongActionList(
     onRemoveDownload: (Song) -> Unit,
     onOpenArtist: (Long) -> Unit,
     onOpenAlbum: (Long) -> Unit,
-    onLoginRequested: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onLoginRequested: () -> Unit = {},
+    onRemoveFromPlaylist: (song: Song, playlistId: Long) -> Unit = { _, _ -> },
 ) {
     val song = state.song ?: return
     var playlistPickerOpen by rememberSaveable(song.id) { mutableStateOf(false) }
@@ -213,6 +219,21 @@ fun SongActionList(
                 if (state.playlistsError != null) onRetryPlaylists() else playlistPickerOpen = true
             },
         )
+
+        // 2b. Remove from the playlist this sheet was opened from (own editable playlists only).
+        val sourcePlaylistId = state.sourcePlaylistId
+        if (state.canRemoveFromSource && sourcePlaylistId != null) {
+            val sourceName = state.sourcePlaylistName ?: "当前歌单"
+            SongActionRow(
+                icon = Icons.Rounded.RemoveCircleOutline,
+                title = "从歌单移除",
+                subtitle = "从「$sourceName」移除",
+                testTag = "song-action-remove-from-playlist",
+                iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                onClick = { onRemoveFromPlaylist(song, sourcePlaylistId) },
+            )
+        }
 
         // 3. Download lifecycle: start, cancel, or delete the local copy.
         SongActionRow(
@@ -613,11 +634,111 @@ internal fun PlaylistPickerSheet(
     }
 }
 
+/** Batch target chooser opened from playlist multi-select. */
+@Composable
+internal fun PlaylistBatchPickerSheet(
+    state: PlaylistPickerUiState,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onPick: (Long) -> Unit,
+) {
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    val visiblePlaylists = state.playlists.filter { it.id != state.excludedPlaylistId }
+    GlassModalBottomSheet(
+        onDismissRequest = { if (!state.submitting) onDismiss() },
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp)
+                .testTag("playlist-batch-picker-sheet"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (visiblePlaylists.isEmpty()) "选择一个歌单" else "共 ${visiblePlaylists.size} 个歌单",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (state.submitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            val error = state.error
+            if (error != null && visiblePlaylists.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .testTag("playlist-picker-error"),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            when {
+                state.loading -> ScreenLoading(label = "正在加载歌单")
+                error != null && visiblePlaylists.isEmpty() -> EmptyState(
+                    title = "加载失败",
+                    message = error,
+                    actionLabel = "重试",
+                    onAction = onRetry,
+                )
+                visiblePlaylists.isEmpty() -> EmptyState(
+                    title = "没有其他歌单",
+                    message = "当前账号没有可添加的其他歌单",
+                )
+                else -> LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    items(visiblePlaylists, key = { it.id }) { playlist ->
+                        PlaylistPickerRow(
+                            playlist = playlist,
+                            enabled = !state.submitting,
+                            onClick = { onPick(playlist.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Single selectable playlist row inside the picker. */
 @Composable
 private fun PlaylistPickerRow(
     playlist: PlaylistSummary,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     val haptics = rememberHaptics()
     ListItem(
@@ -625,6 +746,7 @@ private fun PlaylistPickerRow(
             haptics.tap()
             onClick()
         },
+        enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("playlist-picker-${playlist.id}"),

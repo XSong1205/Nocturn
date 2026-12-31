@@ -21,6 +21,10 @@ data class SongActionsUiState(
     val playlists: List<PlaylistSummary> = emptyList(),
     val playlistsLoading: Boolean = false,
     val playlistsError: String? = null,
+    /** Playlist the song was opened from, when the row belongs to a playlist page. */
+    val sourcePlaylistId: Long? = null,
+    val sourcePlaylistName: String? = null,
+    val canRemoveFromSource: Boolean = false,
     /** Download row state for [song], if a download entry exists. */
     val download: DownloadEntry? = null,
     /** Last action feedback while the sheet is open (mutations can't show the shell snackbar). */

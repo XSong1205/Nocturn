@@ -62,6 +62,7 @@ module.exports = function createProvider(dataDirectory) {
   'playlist/create': require('@neteasecloudmusicapienhanced/api/module/playlist_create.js'),
   'playlist/delete': require('@neteasecloudmusicapienhanced/api/module/playlist_delete.js'),
   'playlist/tracks': require('./playlist-tracks.cjs'),
+  'song/order/update': require('./song-order-update.cjs'),
   'playlist/name/update': require('@neteasecloudmusicapienhanced/api/module/playlist_name_update.js'),
   'playlist/desc/update': require('@neteasecloudmusicapienhanced/api/module/playlist_desc_update.js'),
   'playlist/tags/update': require('@neteasecloudmusicapienhanced/api/module/playlist_tags_update.js'),

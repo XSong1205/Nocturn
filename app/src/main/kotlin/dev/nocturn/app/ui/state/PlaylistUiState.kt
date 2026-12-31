@@ -3,6 +3,7 @@ package dev.nocturn.app.ui.state
 import dev.nocturn.app.data.model.AlbumDetail
 import dev.nocturn.app.data.model.ArtistDetail
 import dev.nocturn.app.data.model.PlaylistDetail
+import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.Song
 
 data class PlaylistUiState(
@@ -21,6 +22,29 @@ data class PlaylistUiState(
     val subscribing: Boolean = false,
     val subscribeError: String? = null,
     val nowPlayingSongId: Long? = null,
+    /** True when the signed-in account owns this regular playlist and may edit/reorder it. */
+    val canManage: Boolean = false,
+    val editDialogVisible: Boolean = false,
+    val editSaving: Boolean = false,
+    val editError: String? = null,
+    val deleting: Boolean = false,
+    val selectionMode: Boolean = false,
+    val selectedIds: Set<Long> = emptySet(),
+    val tracksBusy: Boolean = false,
+    val tracksError: String? = null,
+    val reorderMode: Boolean = false,
+    val reorderPreparing: Boolean = false,
+    val reorderSaving: Boolean = false,
+)
+
+data class PlaylistPickerUiState(
+    val visible: Boolean = false,
+    val loading: Boolean = false,
+    val error: String? = null,
+    val playlists: List<PlaylistSummary> = emptyList(),
+    val excludedPlaylistId: Long? = null,
+    val title: String = "添加到歌单",
+    val submitting: Boolean = false,
 )
 
 data class AlbumUiState(

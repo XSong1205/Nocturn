@@ -64,7 +64,7 @@ fun SettingsPlaybackScreen(
                 modifier = Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("settings-playback-screen"),
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
-                item { SettingsHero("播放与音质") }
+                item { LargeTitle("播放与音质") }
                 item {
                     SettingsSection(
                         title = "网络音质",

@@ -41,6 +41,7 @@ import dev.nocturn.app.ui.components.BarTitle
 import dev.nocturn.app.ui.components.EmptyState
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
+import dev.nocturn.app.ui.components.LargeTitle
 import dev.nocturn.app.ui.components.RecentCollectionCover
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberHaptics
@@ -114,7 +115,7 @@ fun RecentSongsScreen(
     }
 }
 
-/** History heading, song count and play-all action. */
+/** History heading, cover tile and play-all action, under the page's large title. */
 @Composable
 private fun RecentHero(count: Int, onPlayAll: (() -> Unit)?) {
     val haptics = rememberHaptics()
@@ -122,11 +123,20 @@ private fun RecentHero(count: Int, onPlayAll: (() -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
+            .padding(bottom = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        LargeTitle(
+            text = "最近播放",
+            subtitle = if (count > 0) "$count 首歌曲" else "播放记录",
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             RecentCollectionCover(
-                size = if (isWide) 120.dp else 104.dp,
+                size = if (isWide) 112.dp else 96.dp,
                 modifier = Modifier.shadow(
                     elevation = 16.dp,
                     shape = MaterialTheme.shapes.large,
@@ -134,28 +144,15 @@ private fun RecentHero(count: Int, onPlayAll: (() -> Unit)?) {
                     spotColor = Color(0xFF0099FF).copy(alpha = 0.6f),
                 ),
             )
-            Spacer(Modifier.width(if (isWide) 24.dp else 18.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "最近播放",
-                    style = if (isWide) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.headlineSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (count > 0) "$count 首歌曲" else "播放记录",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (isWide && onPlayAll != null) {
-                Spacer(Modifier.width(20.dp))
+            if (onPlayAll != null) {
+                Spacer(Modifier.width(if (isWide) 24.dp else 16.dp))
                 Button(
                     onClick = {
                         haptics.confirm()
                         onPlayAll()
                     },
                     modifier = Modifier
+                        .weight(1f)
                         .height(48.dp)
                         .testTag("recent-play-all"),
                 ) {
@@ -163,23 +160,6 @@ private fun RecentHero(count: Int, onPlayAll: (() -> Unit)?) {
                     Spacer(Modifier.width(8.dp))
                     Text("播放全部")
                 }
-            }
-        }
-        if (!isWide && onPlayAll != null) {
-            Spacer(Modifier.height(18.dp))
-            Button(
-                onClick = {
-                    haptics.confirm()
-                    onPlayAll()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("recent-play-all"),
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("播放全部")
             }
         }
     }

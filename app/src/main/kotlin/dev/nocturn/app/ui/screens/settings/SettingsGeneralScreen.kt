@@ -36,6 +36,7 @@ import dev.nocturn.app.ui.components.BarBackButton
 import dev.nocturn.app.ui.components.BarTitle
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
+import dev.nocturn.app.ui.components.LargeTitle
 import dev.nocturn.app.ui.components.SectionHeader
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberUnfilteredHaptics
@@ -82,7 +83,7 @@ fun SettingsGeneralScreen(
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
             item(key = "hero") {
-                SettingsHero(title = "通用与交互")
+                LargeTitle("通用与交互")
                 Spacer(Modifier.height(12.dp))
             }
 

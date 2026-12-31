@@ -6,6 +6,8 @@
 package dev.nocturn.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -91,6 +93,7 @@ import dev.nocturn.app.ui.components.LocalHapticsEnabled
 import dev.nocturn.app.ui.components.LocalShellBackdrop
 import dev.nocturn.app.ui.components.NocturnBrandIcon
 import dev.nocturn.app.ui.components.NocturnSnackbarHost
+import dev.nocturn.app.ui.components.PlaylistBatchPickerSheet
 import dev.nocturn.app.ui.components.SongActionsSheet
 import dev.nocturn.app.ui.components.blurAvailable
 import dev.nocturn.app.ui.components.glass
@@ -417,6 +420,7 @@ fun NocturnApp(model: NocturnViewModel) {
                 // Sheets are hosted once by the shell: any track row and the now-playing menu share
                 // the same song action surface, so they can never stack or drift apart.
                 val songActionsState by model.songActions.collectAsStateWithLifecycle()
+                val playlistPickerState by model.playlistPicker.collectAsStateWithLifecycle()
                 val showPlayerMore by model.showPlayerMore.collectAsStateWithLifecycle()
                 val playerMoreMessage by model.playerMoreMessage.collectAsStateWithLifecycle()
                 val roamingNow by model.roaming.collectAsStateWithLifecycle()
@@ -445,6 +449,17 @@ fun NocturnApp(model: NocturnViewModel) {
                         onOpenArtist = openArtistFromSheet,
                         onOpenAlbum = openAlbumFromSheet,
                         onLoginRequested = model::requestLoginFromSheet,
+                        onRemoveFromPlaylist = { song, playlistId ->
+                            model.removeSongFromPlaylist(playlistId, song)
+                        },
+                    )
+                }
+                GlassSheetHost(playlistPickerState.takeIf { it.visible }) { picker ->
+                    PlaylistBatchPickerSheet(
+                        state = picker,
+                        onDismiss = model::dismissPlaylistPicker,
+                        onRetry = model::retryPlaylistPicker,
+                        onPick = model::selectPlaylistForBatchAdd,
                     )
                 }
                 GlassSheetHost(if (showPlayerMore) playerState.value.takeIf { it.song != null } else null) { player ->
@@ -686,6 +701,9 @@ private fun LibraryRoute(model: NocturnViewModel) {
         downloadCount = downloads.count { it.isPlayable },
         onSettingsClick = dropUnlessResumed { model.openSettings() },
         onRetry = model::refreshLibrary,
+        onCreatePlaylistClick = model::openCreatePlaylistDialog,
+        onDismissCreatePlaylist = model::dismissCreatePlaylistDialog,
+        onCreatePlaylist = model::createPlaylist,
         reselectFlow = reselectFlow,
     )
 }
@@ -809,13 +827,31 @@ private fun PlaylistRoute(id: Long, model: NocturnViewModel) {
                 model.playSongs(list, list.indexOfFirst { it.id == song.id }.coerceAtLeast(0))
             }
         },
-        onSongMore = model::openSongActions,
+        onSongMore = { song -> model.openSongActionsFromPlaylist(song, id) },
         onLoadMore = { model.loadMorePlaylist(id) },
         onRetry = { model.loadPlaylist(id) },
         onRefresh = { model.refreshPlaylist(id) },
         onShufflePlay = { model.playPlaylistShuffle(id) },
         onNotify = model::notifyUser,
         onSubscribeToggle = { model.togglePlaylistSubscription(id) },
+        onOpenPlaylistEditor = { model.openPlaylistEditor(id) },
+        onDeletePlaylist = { model.deletePlaylist(id) },
+        onClosePlaylistEditor = { model.closePlaylistEditor(id) },
+        onSavePlaylistEdit = { name, description, tags ->
+            model.savePlaylistEdit(id, name, description, tags)
+        },
+        onSelectionModeChange = { enabled -> model.setPlaylistSelectionMode(id, enabled) },
+        onToggleSongSelection = { songId -> model.togglePlaylistSongSelection(id, songId) },
+        onSelectAllSongs = { selected -> model.setAllPlaylistSongsSelected(id, selected) },
+        onRemoveSelectedSongs = { songIds ->
+            model.removeSongsFromPlaylist(id, songIds, fromSelection = true)
+        },
+        onBatchAddToPlaylist = { songIds -> model.openBatchAddToPlaylist(id, songIds) },
+        onEnterReorder = { model.enterPlaylistReorder(id) },
+        onMoveSong = { songId, delta -> model.movePlaylistSong(id, songId, delta) },
+        onSavePlaylistOrder = { model.savePlaylistOrder(id) },
+        onCancelPlaylistReorder = { model.cancelPlaylistReorder(id) },
+        onDismissPlaylistError = { model.dismissPlaylistError(id) },
         searchBackEnabled = !playerVisible,
         onHeartbeatMode = {
             val detail = entry?.detail
@@ -912,10 +948,17 @@ private fun DailySongsRoute(model: NocturnViewModel) {
 @Composable
 private fun DownloadsRoute(model: NocturnViewModel) {
     val entries by model.downloads.collectAsStateWithLifecycle()
+    val storage by model.downloadStorage.collectAsStateWithLifecycle()
     val player by model.player.collectAsStateWithLifecycle()
     val completedSongs = remember(entries) { entries.filter { it.isPlayable }.map { entry -> entry.song } }
+    val locationPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) model.setDownloadLocation(treeUri)
+    }
     DownloadsScreen(
         entries = entries,
+        storage = storage,
         nowPlayingSongId = player.song?.id,
         onBack = { model.back() },
         onPlayAll = { model.playDownloadedSongs(completedSongs) },
@@ -923,6 +966,8 @@ private fun DownloadsRoute(model: NocturnViewModel) {
         onDeleteClick = { song -> model.removeDownload(song.id) },
         onCancelClick = { song -> model.cancelDownload(song.id) },
         onRetryClick = { song -> model.downloadSong(song) },
+        onChooseLocation = { locationPicker.launch(null) },
+        onResetLocation = { model.resetDownloadLocation() },
     )
 }
 

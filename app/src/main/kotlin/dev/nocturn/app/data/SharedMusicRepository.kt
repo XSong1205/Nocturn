@@ -29,6 +29,7 @@ import dev.nocturn.localapi.client.ImmerseType
 import dev.nocturn.localapi.client.LocalApiClient
 import dev.nocturn.localapi.client.LocalApiEndpoint
 import dev.nocturn.localapi.client.LocalApiException
+import dev.nocturn.localapi.client.PlaylistTrackOperation
 import dev.nocturn.localapi.client.RoamingMode
 import dev.nocturn.localapi.client.RoamingScene
 import dev.nocturn.localapi.client.personalFm
@@ -932,30 +933,188 @@ internal class SharedMusicRepository(
         }
     }
 
+    override suspend fun createPlaylist(name: String, privatePlaylist: Boolean): PlaylistSummary? =
+        withContext(Dispatchers.IO) {
+            guarded {
+                val cleaned = name.trim()
+                require(cleaned.length in 1..40) { "Playlist names must contain 1 to 40 characters." }
+                val (cookie, profile) = loginIdentity()
+                val body = requestOk(
+                    LocalApiEndpoint.PlaylistCreate,
+                    buildJsonObject {
+                        put("name", cleaned)
+                        put("privacy", if (privatePlaylist) 10 else 0)
+                        put("type", "NORMAL")
+                        put("cookie", cookie)
+                    },
+                )
+                val parsed = body.obj("playlist")?.let(NeteaseJson::parsePlaylistSummary)
+                val id = parsed?.id
+                    ?: body.long("id")?.takeIf { it > 0 }
+                    ?: body.long("playlistId")?.takeIf { it > 0 }
+                    ?: throw MalformedResponseException("创建歌单响应缺少歌单 ID。")
+                parsed ?: PlaylistSummary(
+                    id = id,
+                    name = cleaned,
+                    creatorName = profile.nickname,
+                    creatorId = profile.id,
+                )
+            }
+        }
+
+    override suspend fun updatePlaylistName(playlistId: Long, name: String): Boolean =
+        withContext(Dispatchers.IO) {
+            guarded {
+                require(playlistId > 0) { "A positive playlist id is required." }
+                val cleaned = name.trim()
+                require(cleaned.length in 1..40) { "Playlist names must contain 1 to 40 characters." }
+                val (cookie, _) = loginIdentity()
+                requestOk(
+                    LocalApiEndpoint.PlaylistNameUpdate,
+                    buildJsonObject {
+                        put("id", playlistId.toString())
+                        put("name", cleaned)
+                        put("cookie", cookie)
+                    },
+                )
+                true
+            }
+        }
+
+    override suspend fun updatePlaylistDescription(playlistId: Long, description: String): Boolean =
+        withContext(Dispatchers.IO) {
+            guarded {
+                require(playlistId > 0) { "A positive playlist id is required." }
+                require(description.length <= 1000) { "Playlist descriptions must contain at most 1000 characters." }
+                val (cookie, _) = loginIdentity()
+                requestOk(
+                    LocalApiEndpoint.PlaylistDescriptionUpdate,
+                    buildJsonObject {
+                        put("id", playlistId.toString())
+                        put("desc", description)
+                        put("cookie", cookie)
+                    },
+                )
+                true
+            }
+        }
+
+    override suspend fun updatePlaylistTags(playlistId: Long, tags: List<String>): Boolean =
+        withContext(Dispatchers.IO) {
+            guarded {
+                require(playlistId > 0) { "A positive playlist id is required." }
+                require(tags.size <= 3) { "Supply at most three playlist tags." }
+                tags.forEach {
+                    require(it.isNotBlank() && it.length <= 40) { "Playlist tags must contain 1 to 40 characters." }
+                    require(';' !in it) { "Playlist tags cannot contain semicolons." }
+                }
+                val (cookie, _) = loginIdentity()
+                requestOk(
+                    LocalApiEndpoint.PlaylistTagsUpdate,
+                    buildJsonObject {
+                        put("id", playlistId.toString())
+                        put("tags", tags.joinToString(";"))
+                        put("cookie", cookie)
+                    },
+                )
+                true
+            }
+        }
+
+    override suspend fun deletePlaylist(playlistId: Long): Boolean = withContext(Dispatchers.IO) {
+        guarded {
+            require(playlistId > 0) { "A positive playlist id is required." }
+            val (cookie, _) = loginIdentity()
+            requestOk(
+                LocalApiEndpoint.PlaylistDelete,
+                buildJsonObject {
+                    put("id", playlistId.toString())
+                    put("cookie", cookie)
+                },
+            )
+            true
+        }
+    }
+
     override suspend fun addToPlaylist(
         playlistId: Long,
         songIds: List<Long>,
+    ): PlaylistEditResult = mutatePlaylistTracks(playlistId, songIds, PlaylistTrackOperation.Add)
+
+    override suspend fun removeFromPlaylist(
+        playlistId: Long,
+        songIds: List<Long>,
+    ): PlaylistEditResult = mutatePlaylistTracks(playlistId, songIds, PlaylistTrackOperation.Delete)
+
+    private suspend fun mutatePlaylistTracks(
+        playlistId: Long,
+        songIds: List<Long>,
+        operation: PlaylistTrackOperation,
     ): PlaylistEditResult = withContext(Dispatchers.IO) {
         guarded {
             require(playlistId > 0) { "A positive playlist id is required." }
             val ids = songIds.filter { it > 0 }.distinct()
-            require(ids.isNotEmpty() && ids.size <= MAX_BATCH) {
-                "Playlist additions take 1 to $MAX_BATCH song ids."
+            require(ids.isNotEmpty() && ids.size <= 10_000) {
+                "Playlist edits take between 1 and 10000 song ids."
             }
             val (cookie, _) = loginIdentity()
-            // The Node adapter submits exactly once and keeps the upstream business envelope flat,
-            // so code 512 is a business result here instead of an exception.
+            var last = PlaylistEditResult(success = true, code = 200)
+            for (chunk in ids.chunked(MAX_BATCH)) {
+                // The Node adapter submits exactly once and keeps the upstream business envelope flat,
+                // so code 512 is a business result here instead of an exception.
+                val body = request(
+                    LocalApiEndpoint.PlaylistTracks,
+                    buildJsonObject {
+                        put("pid", playlistId.toString())
+                        put("tracks", chunk.joinToString(","))
+                        put("op", operation.value)
+                        put("cookie", cookie)
+                    },
+                )
+                val code = body.int("code") ?: 200
+                last = PlaylistEditResult(success = code == 200, code = code)
+                if (!last.success) return@guarded last
+            }
+            last
+        }
+    }
+
+    override suspend fun reorderPlaylistSongs(
+        playlistId: Long,
+        orderedSongIds: List<Long>,
+    ): PlaylistEditResult = withContext(Dispatchers.IO) {
+        guarded {
+            require(playlistId > 0) { "A positive playlist id is required." }
+            val ids = orderedSongIds.filter { it > 0 }
+            require(
+                ids.isNotEmpty() && ids.size <= 2000 && ids.distinct().size == ids.size,
+            ) { "Playlist ordering takes between 1 and 2000 unique song ids." }
+            val (cookie, _) = loginIdentity()
             val body = request(
-                LocalApiEndpoint.PlaylistTracks,
+                LocalApiEndpoint.SongOrderUpdate,
                 buildJsonObject {
                     put("pid", playlistId.toString())
-                    put("tracks", ids.joinToString(","))
-                    put("op", "add")
+                    put("ids", ids.joinToString(","))
                     put("cookie", cookie)
                 },
             )
-            val code = body["code"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 200
+            val code = body.int("code") ?: 200
             PlaylistEditResult(success = code == 200, code = code)
+        }
+    }
+
+    override suspend fun playlistTrackIds(playlistId: Long): List<Long> = withContext(Dispatchers.IO) {
+        guarded {
+            require(playlistId > 0) { "A positive playlist id is required." }
+            val cookie = cookieOrNull()
+            val detail = requestOk(
+                LocalApiEndpoint.PlaylistDetail,
+                buildJsonObject {
+                    put("id", playlistId.toString())
+                    cookie?.let { put("cookie", it) }
+                },
+            )
+            NeteaseJson.parsePlaylistTrackIds(detail)
         }
     }
 

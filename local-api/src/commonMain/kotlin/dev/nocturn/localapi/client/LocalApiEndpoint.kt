@@ -44,6 +44,7 @@ enum class LocalApiEndpoint(val path: String) {
     PlaylistCreate("playlist/create"),
     PlaylistDelete("playlist/delete"),
     PlaylistTracks("playlist/tracks"),
+    SongOrderUpdate("song/order/update"),
     PlaylistNameUpdate("playlist/name/update"),
     PlaylistDescriptionUpdate("playlist/desc/update"),
     PlaylistTagsUpdate("playlist/tags/update"),

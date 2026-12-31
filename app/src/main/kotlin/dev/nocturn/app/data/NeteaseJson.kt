@@ -223,6 +223,8 @@ internal object NeteaseJson {
             tags = tags,
             updateFrequency = playlist.string("updateFrequency")?.trim()?.takeIf { it.isNotEmpty() },
             createTime = (playlist.long("createTime") ?: 0L).coerceAtLeast(0L),
+            creatorId = creatorId,
+            specialType = playlist.int("specialType") ?: 0,
         )
     }
 

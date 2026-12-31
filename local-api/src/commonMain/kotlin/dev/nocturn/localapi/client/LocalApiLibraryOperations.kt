@@ -96,6 +96,24 @@ suspend fun LocalApiClient.updatePlaylistTracks(
     })
 }
 
+/** Reorders a playlist by submitting its complete, unique song ID order. */
+suspend fun LocalApiClient.reorderPlaylistSongs(
+    id: Long,
+    songIds: List<Long>,
+    cookie: String,
+): JsonObject {
+    require(id > 0) { "A positive playlist ID is required." }
+    require(songIds.isNotEmpty() && songIds.size <= 2000 && songIds.all { it > 0 } && songIds.distinct().size == songIds.size) {
+        "Supply between 1 and 2000 unique positive song IDs."
+    }
+    requireLibraryCookie(cookie)
+    return request(LocalApiEndpoint.SongOrderUpdate, buildJsonObject {
+        put("pid", id.toString())
+        put("ids", songIds.joinToString(","))
+        put("cookie", cookie)
+    })
+}
+
 suspend fun LocalApiClient.renamePlaylist(id: Long, name: String, cookie: String): JsonObject {
     require(id > 0) { "A positive playlist ID is required." }
     requireLibraryText(name, 40, "playlist name")

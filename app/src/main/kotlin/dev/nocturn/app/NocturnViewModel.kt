@@ -14,6 +14,7 @@ import dev.nocturn.app.data.ScrobbleDraft
 import dev.nocturn.app.data.ScrobbleEnd
 import dev.nocturn.app.data.SettingsStore
 import dev.nocturn.app.data.download.DownloadEntry
+import dev.nocturn.app.data.download.DownloadStorageLocation
 import dev.nocturn.app.data.rankedStreams
 import dev.nocturn.app.data.model.DecoderPreference
 import dev.nocturn.app.data.model.StreamingNetwork
@@ -31,6 +32,7 @@ import dev.nocturn.app.data.model.ColorSchemeKey
 import dev.nocturn.app.data.model.DynamicVariant
 import dev.nocturn.app.data.model.Lyrics
 import dev.nocturn.app.data.model.PlaylistDetail
+import dev.nocturn.app.data.model.PlaylistEditResult
 import dev.nocturn.app.data.model.PlaylistSongsPage
 import dev.nocturn.app.data.model.PlaylistSummary
 import dev.nocturn.app.data.model.RoamingPreset
@@ -65,6 +67,7 @@ import dev.nocturn.app.ui.state.MiniPlayerUiState
 import dev.nocturn.app.ui.state.NavState
 import dev.nocturn.app.ui.state.PlaybackMode
 import dev.nocturn.app.ui.state.PlayerUiState
+import dev.nocturn.app.ui.state.PlaylistPickerUiState
 import dev.nocturn.app.ui.state.PlaylistUiState
 import dev.nocturn.app.ui.state.Screen
 import dev.nocturn.app.ui.state.SearchTab
@@ -209,6 +212,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     private val mutableSongActions = MutableStateFlow(SongActionsUiState())
     val songActions: StateFlow<SongActionsUiState> = mutableSongActions.asStateFlow()
 
+    /** Batch "添加到歌单" picker opened from playlist multi-select. */
+    private val mutablePlaylistPicker = MutableStateFlow(PlaylistPickerUiState())
+    val playlistPicker: StateFlow<PlaylistPickerUiState> = mutablePlaylistPicker.asStateFlow()
+
     /** Whether the now-playing "更多" sheet is presented by the shell. */
     private val mutableShowPlayerMore = MutableStateFlow(false)
     val showPlayerMore: StateFlow<Boolean> = mutableShowPlayerMore.asStateFlow()
@@ -219,6 +226,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     /** Offline download entries (in-flight first is computed by the downloads screen). */
     val downloads: StateFlow<List<DownloadEntry>> = container.downloads.entries
+
+    /** Where new downloads are saved (private directory or user-selected folder). */
+    val downloadStorage: StateFlow<DownloadStorageLocation> = container.downloads.storage
 
     private val mutableMessages = MutableSharedFlow<SnackbarMessage>(extraBufferCapacity = 8)
     val messages: SharedFlow<SnackbarMessage> = mutableMessages.asSharedFlow()
@@ -242,6 +252,13 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     /** Cached account playlists for the "添加到歌单" picker; invalidated on logout. */
     private var cachedPlaylists: List<PlaylistSummary>? = null
+
+    /** Original order captured when a playlist enters manual reorder mode. */
+    private val reorderOriginals = mutableMapOf<Long, List<Song>>()
+
+    /** Selected songs waiting for a target playlist in the batch-add picker. */
+    private data class PendingBatchAdd(val sourcePlaylistId: Long, val songIds: List<Long>)
+    private var pendingBatchAdd: PendingBatchAdd? = null
 
     private var queue: List<Song> = emptyList()
     private val recoveredPlaceholderIds = mutableSetOf<Long>()
@@ -370,6 +387,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         clearRoamingSession()
                     }
                     likedSongIds.clear()
+                    cachedPlaylists = null
+                    pendingBatchAdd = null
+                    mutablePlaylistPicker.value = PlaylistPickerUiState()
                     mutableLibrary.update {
                         it.copy(
                             loggedIn = false,
@@ -378,6 +398,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                             playlists = emptyList(),
                             recentSongs = emptyList(),
                             likedCount = null,
+                            createPlaylistVisible = false,
+                            creatingPlaylist = false,
+                            createPlaylistError = null,
                         )
                     }
                     mutableHome.update { it.copy(isLoggedIn = false, isVip = false) }
@@ -981,6 +1004,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         likedSongIds = likedSongIds.toSet(),
                         isLoggedIn = repository.isLoggedIn(),
                         nowPlayingSongId = mutablePlayer.value.song?.id,
+                        canManage = detail.canEditAs(repository.session.value?.id),
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -1042,6 +1066,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                         nextOffset = page.nextOffset,
                         likedSongIds = likedSongIds.toSet(),
                         error = null,
+                        canManage = detail.canEditAs(repository.session.value?.id),
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -1068,7 +1093,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun togglePlaylistSubscription(playlistId: Long) {
-        val detail = playlistStates[playlistId]?.detail ?: return
+        val state = playlistStates[playlistId] ?: return
+        val detail = state.detail ?: return
+        if (state.subscribing) return
         if (!repository.isLoggedIn()) {
             notify("登录后可收藏歌单")
             return
@@ -1077,12 +1104,14 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             playlistStates.update(playlistId) { it.copy(subscribing = true, subscribeError = null) }
             try {
                 val subscribed = repository.setPlaylistSubscribed(detail.id, !detail.subscribed)
+                val updatedDetail = detail.copy(subscribed = subscribed)
                 playlistStates.update(playlistId) {
                     it.copy(
                         subscribing = false,
                         detail = it.detail?.copy(subscribed = subscribed),
                     )
                 }
+                applyPlaylistSubscriptionSnapshot(updatedDetail, subscribed)
                 notify(if (subscribed) "已收藏歌单" else "已取消收藏")
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1090,7 +1119,592 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 playlistStates.update(playlistId) {
                     it.copy(subscribing = false, subscribeError = error.userMessage())
                 }
+                notify("操作失败：${error.userMessage()}")
             }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Playlist management: create, edit, delete, selection, ordering
+    // ---------------------------------------------------------------------------------------
+
+    fun openCreatePlaylistDialog() {
+        if (!repository.isLoggedIn()) {
+            notify("登录后可创建歌单")
+            return
+        }
+        mutableLibrary.update {
+            it.copy(createPlaylistVisible = true, creatingPlaylist = false, createPlaylistError = null)
+        }
+    }
+
+    fun dismissCreatePlaylistDialog() {
+        if (mutableLibrary.value.creatingPlaylist) return
+        mutableLibrary.update {
+            it.copy(createPlaylistVisible = false, createPlaylistError = null)
+        }
+    }
+
+    fun createPlaylist(name: String, privatePlaylist: Boolean) {
+        if (mutableLibrary.value.creatingPlaylist) return
+        if (!repository.isLoggedIn()) {
+            mutableLibrary.update { it.copy(createPlaylistError = "登录状态已失效，请重新登录") }
+            return
+        }
+        val cleaned = name.trim()
+        if (cleaned.isEmpty() || cleaned.length > 40) {
+            mutableLibrary.update { it.copy(createPlaylistError = "歌单名称需为 1–40 个字符") }
+            return
+        }
+        mutableLibrary.update { it.copy(creatingPlaylist = true, createPlaylistError = null) }
+        viewModelScope.launch {
+            try {
+                val created = repository.createPlaylist(cleaned, privatePlaylist)
+                if (created == null) {
+                    mutableLibrary.update {
+                        it.copy(creatingPlaylist = false, createPlaylistError = "创建失败，请稍后再试")
+                    }
+                    return@launch
+                }
+                upsertPlaylistSummary(created)
+                mutableLibrary.update {
+                    it.copy(
+                        createPlaylistVisible = false,
+                        creatingPlaylist = false,
+                        createPlaylistError = null,
+                    )
+                }
+                notify("已创建歌单「${created.name}」")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableLibrary.update {
+                    it.copy(creatingPlaylist = false, createPlaylistError = error.userMessage())
+                }
+            }
+        }
+    }
+
+    fun openPlaylistEditor(playlistId: Long) {
+        if (!canManagePlaylist(playlistId)) {
+            notify("只能编辑自己创建的歌单")
+            return
+        }
+        playlistStates.update(playlistId) {
+            it.copy(editDialogVisible = true, editSaving = false, editError = null)
+        }
+    }
+
+    fun closePlaylistEditor(playlistId: Long) {
+        if (playlistStates[playlistId]?.editSaving == true) return
+        playlistStates.update(playlistId) {
+            it.copy(editDialogVisible = false, editError = null)
+        }
+    }
+
+    fun savePlaylistEdit(playlistId: Long, name: String, description: String, tags: List<String>) {
+        val state = playlistStates[playlistId] ?: return
+        val current = state.detail ?: return
+        if (state.editSaving) return
+        if (!canManagePlaylist(playlistId)) {
+            playlistStates.update(playlistId) { it.copy(editError = "只能编辑自己创建的歌单") }
+            return
+        }
+        val cleanedName = name.trim()
+        if (cleanedName.isEmpty() || cleanedName.length > 40) {
+            playlistStates.update(playlistId) { it.copy(editError = "歌单名称需为 1–40 个字符") }
+            return
+        }
+        val cleanedDescription = description.trim()
+        if (cleanedDescription.length > 1000) {
+            playlistStates.update(playlistId) { it.copy(editError = "歌单简介最多 1000 个字符") }
+            return
+        }
+        val cleanedTags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanedTags.size > 3) {
+            playlistStates.update(playlistId) { it.copy(editError = "最多添加 3 个标签") }
+            return
+        }
+        if (cleanedTags.any { it.length > 40 || ';' in it }) {
+            playlistStates.update(playlistId) { it.copy(editError = "每个标签需为 1–40 个字符且不能包含分号") }
+            return
+        }
+        playlistStates.update(playlistId) { it.copy(editSaving = true, editError = null) }
+        viewModelScope.launch {
+            try {
+                if (cleanedName != current.name) {
+                    repository.updatePlaylistName(playlistId, cleanedName)
+                }
+                val newDescription = cleanedDescription.ifEmpty { null }
+                if (cleanedDescription != (current.description ?: "")) {
+                    repository.updatePlaylistDescription(playlistId, cleanedDescription)
+                }
+                if (cleanedTags != current.tags) {
+                    repository.updatePlaylistTags(playlistId, cleanedTags)
+                }
+                playlistStates.update(playlistId) {
+                    it.copy(
+                        editSaving = false,
+                        editDialogVisible = false,
+                        editError = null,
+                        detail = it.detail?.copy(
+                            name = cleanedName,
+                            description = newDescription,
+                            tags = cleanedTags,
+                        ),
+                    )
+                }
+                updatePlaylistSummary(playlistId) {
+                    it.copy(name = cleanedName, description = newDescription)
+                }
+                notify("已更新歌单信息")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                playlistStates.update(playlistId) {
+                    it.copy(editSaving = false, editError = error.userMessage())
+                }
+            }
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        val state = playlistStates[playlistId] ?: return
+        val detail = state.detail ?: return
+        if (state.deleting) return
+        if (!canManagePlaylist(playlistId)) {
+            notify("只能删除自己创建的歌单")
+            return
+        }
+        playlistStates.update(playlistId) { it.copy(deleting = true) }
+        viewModelScope.launch {
+            try {
+                repository.deletePlaylist(playlistId)
+                updatePlaylistSummary(playlistId) { null }
+                playlistStates.remove(playlistId)
+                reorderOriginals.remove(playlistId)
+                if (activePlaylistId == playlistId) activePlaylistId = null
+                if (queuePlaylist?.id == playlistId) queuePlaylist = null
+                mutableNavigation.update { nav ->
+                    nav.copy(
+                        stack = nav.stack.filterNot { screen ->
+                            screen is Screen.Playlist && screen.id == playlistId
+                        },
+                    )
+                }
+                pruneDetailStates()
+                notify("已删除歌单「${detail.displayName}」")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                playlistStates.update(playlistId) { it.copy(deleting = false) }
+                notify("删除失败：${error.userMessage()}")
+            }
+        }
+    }
+
+    fun setPlaylistSelectionMode(playlistId: Long, enabled: Boolean) {
+        playlistStates.update(playlistId) {
+            if (enabled) {
+                it.copy(selectionMode = true, selectedIds = emptySet(), reorderMode = false, tracksError = null)
+            } else {
+                it.copy(selectionMode = false, selectedIds = emptySet())
+            }
+        }
+    }
+
+    fun togglePlaylistSongSelection(playlistId: Long, songId: Long) {
+        playlistStates.update(playlistId) { state ->
+            if (!state.selectionMode) return@update state
+            val selected = if (songId in state.selectedIds) {
+                state.selectedIds - songId
+            } else {
+                state.selectedIds + songId
+            }
+            state.copy(selectedIds = selected)
+        }
+    }
+
+    fun setAllPlaylistSongsSelected(playlistId: Long, selected: Boolean) {
+        playlistStates.update(playlistId) { state ->
+            if (!state.selectionMode) return@update state
+            state.copy(selectedIds = if (selected) state.songs.mapTo(linkedSetOf()) { it.id } else emptySet())
+        }
+    }
+
+    fun removeSongsFromPlaylist(
+        playlistId: Long,
+        songIds: List<Long>,
+        fromSelection: Boolean = false,
+    ) {
+        val state = playlistStates[playlistId] ?: return
+        if (state.tracksBusy || state.deleting) return
+        if (!repository.isLoggedIn()) {
+            notify("登录后可管理歌单")
+            return
+        }
+        if (!canManagePlaylist(playlistId)) {
+            notify("只能修改自己创建的歌单")
+            return
+        }
+        val ids = songIds.filter { it > 0 }.distinct()
+        if (ids.isEmpty()) return
+        playlistStates.update(playlistId) { it.copy(tracksBusy = true, tracksError = null) }
+        viewModelScope.launch {
+            try {
+                val result = repository.removeFromPlaylist(playlistId, ids)
+                if (result.success) {
+                    var removedCount = 0
+                    val removedIds = ids.toSet()
+                    playlistStates.update(playlistId) { current ->
+                        val remaining = current.songs.filterNot { it.id in removedIds }
+                        removedCount = current.songs.size - remaining.size
+                        current.copy(
+                            tracksBusy = false,
+                            tracksError = null,
+                            songs = remaining,
+                            detail = current.detail?.let { detail ->
+                                detail.copy(
+                                    trackCount = (detail.trackCount - removedCount).coerceAtLeast(remaining.size),
+                                )
+                            },
+                            selectionMode = if (fromSelection) false else current.selectionMode,
+                            selectedIds = if (fromSelection) emptySet() else current.selectedIds - removedIds,
+                        )
+                    }
+                    if (removedCount > 0) {
+                        updatePlaylistSummary(playlistId) {
+                            it.copy(trackCount = (it.trackCount - removedCount).coerceAtLeast(0))
+                        }
+                    }
+                    notify(
+                        when {
+                            ids.size == 1 && removedCount == 1 -> "已从歌单移除"
+                            removedCount == 0 -> "歌曲已不在歌单中"
+                            else -> "已移除 $removedCount 首歌曲"
+                        },
+                    )
+                } else {
+                    val message = playlistMutationMessage(result, "移除")
+                    playlistStates.update(playlistId) {
+                        it.copy(tracksBusy = false, tracksError = message)
+                    }
+                    notify(message)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                playlistStates.update(playlistId) { it.copy(tracksBusy = false) }
+                notify("移除失败：${error.userMessage()}")
+            }
+        }
+    }
+
+    fun enterPlaylistReorder(playlistId: Long) {
+        val state = playlistStates[playlistId] ?: return
+        if (!canManagePlaylist(playlistId)) {
+            notify("只能调整自己创建的歌单")
+            return
+        }
+        if (state.reorderMode || state.reorderPreparing || state.reorderSaving) return
+        if (state.songs.isEmpty() && !state.hasMore) {
+            notify("歌单里还没有歌曲")
+            return
+        }
+        if (!state.hasMore) {
+            reorderOriginals[playlistId] = state.songs
+            playlistStates.update(playlistId) {
+                it.copy(reorderMode = true, selectionMode = false, selectedIds = emptySet(), tracksError = null)
+            }
+            return
+        }
+        playlistStates.update(playlistId) {
+            it.copy(reorderMode = true, reorderPreparing = true, tracksError = null)
+        }
+        viewModelScope.launch {
+            try {
+                var songs = state.songs
+                var nextOffset = state.nextOffset
+                while (nextOffset != null) {
+                    val page = repository.playlistSongs(playlistId, nextOffset, 200)
+                    val newOffset = page.nextOffset
+                    check(newOffset == null || newOffset > nextOffset) { "Invalid playlist page offset" }
+                    songs = songs + page.songs
+                    nextOffset = newOffset
+                }
+                val ordered = songs.distinctBy { it.id }
+                ensureActive()
+                var applied = false
+                reorderOriginals[playlistId] = ordered
+                playlistStates.update(playlistId) { current ->
+                    if (!current.reorderPreparing) return@update current
+                    applied = true
+                    current.copy(
+                        songs = ordered,
+                        hasMore = false,
+                        nextOffset = null,
+                        reorderPreparing = false,
+                        reorderMode = true,
+                        selectionMode = false,
+                        selectedIds = emptySet(),
+                        tracksError = null,
+                    )
+                }
+                if (!applied) reorderOriginals.remove(playlistId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                playlistStates.update(playlistId) {
+                    it.copy(reorderPreparing = false, reorderMode = false)
+                }
+                reorderOriginals.remove(playlistId)
+                notify("加载歌单歌曲失败：${error.userMessage()}")
+            }
+        }
+    }
+
+    fun movePlaylistSong(playlistId: Long, songId: Long, delta: Int) {
+        playlistStates.update(playlistId) { state ->
+            if (!state.reorderMode || state.reorderSaving || state.reorderPreparing) return@update state
+            val songs = state.songs.toMutableList()
+            val from = songs.indexOfFirst { it.id == songId }
+            if (from < 0) return@update state
+            val to = from + delta
+            if (to !in songs.indices) return@update state
+            val moved = songs.removeAt(from)
+            songs.add(to, moved)
+            state.copy(songs = songs)
+        }
+    }
+
+    fun cancelPlaylistReorder(playlistId: Long) {
+        val state = playlistStates[playlistId] ?: return
+        if (state.reorderSaving) return
+        val original = reorderOriginals.remove(playlistId)
+        playlistStates.update(playlistId) {
+            it.copy(
+                reorderMode = false,
+                reorderPreparing = false,
+                reorderSaving = false,
+                songs = original ?: it.songs,
+                tracksError = null,
+            )
+        }
+    }
+
+    fun savePlaylistOrder(playlistId: Long) {
+        val state = playlistStates[playlistId] ?: return
+        if (!state.reorderMode || state.reorderSaving || state.reorderPreparing) return
+        if (!repository.isLoggedIn()) {
+            notify("登录后可管理歌单")
+            return
+        }
+        if (!canManagePlaylist(playlistId)) {
+            notify("只能调整自己创建的歌单")
+            return
+        }
+        val orderedVisible = state.songs.map { it.id }
+        if (orderedVisible.isEmpty()) {
+            notify("歌单里还没有歌曲")
+            return
+        }
+        playlistStates.update(playlistId) { it.copy(reorderSaving = true, tracksError = null) }
+        viewModelScope.launch {
+            try {
+                val completeIds = runCatching { repository.playlistTrackIds(playlistId) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: orderedVisible
+                val visibleSet = orderedVisible.toSet()
+                val finalOrder = if (completeIds.toSet() == visibleSet) {
+                    orderedVisible
+                } else {
+                    val queue = ArrayDeque(orderedVisible)
+                    buildList {
+                        for (id in completeIds) {
+                            if (id in visibleSet && queue.isNotEmpty()) add(queue.removeFirst()) else add(id)
+                        }
+                        // Defensive: if server trackIds lagged behind the loaded songs, keep them.
+                        while (queue.isNotEmpty()) add(queue.removeFirst())
+                    }
+                }
+                val result = repository.reorderPlaylistSongs(playlistId, finalOrder)
+                if (result.success) {
+                    reorderOriginals.remove(playlistId)
+                    playlistStates.update(playlistId) {
+                        it.copy(reorderSaving = false, reorderMode = false, tracksError = null)
+                    }
+                    notify("已保存歌曲顺序")
+                } else {
+                    val message = playlistMutationMessage(result, "保存顺序")
+                    playlistStates.update(playlistId) {
+                        it.copy(reorderSaving = false, tracksError = message)
+                    }
+                    notify(message)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                playlistStates.update(playlistId) { it.copy(reorderSaving = false) }
+                notify("保存顺序失败：${error.userMessage()}")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Batch add to playlist picker
+    // ---------------------------------------------------------------------------------------
+
+    fun openBatchAddToPlaylist(sourcePlaylistId: Long, songIds: List<Long>) {
+        if (!repository.isLoggedIn()) {
+            notify("登录后即可添加到歌单")
+            return
+        }
+        val ids = songIds.filter { it > 0 }.distinct()
+        if (ids.isEmpty()) return
+        pendingBatchAdd = PendingBatchAdd(sourcePlaylistId, ids)
+        mutablePlaylistPicker.value = PlaylistPickerUiState(
+            visible = true,
+            loading = true,
+            excludedPlaylistId = sourcePlaylistId,
+            title = if (ids.size == 1) "添加 1 首歌曲到歌单" else "添加 ${ids.size} 首歌曲到歌单",
+        )
+        loadPlaylistPickerPlaylists()
+    }
+
+    fun retryPlaylistPicker() {
+        if (!mutablePlaylistPicker.value.visible || mutablePlaylistPicker.value.submitting) return
+        mutablePlaylistPicker.update { it.copy(loading = true, error = null) }
+        loadPlaylistPickerPlaylists()
+    }
+
+    private fun loadPlaylistPickerPlaylists() {
+        viewModelScope.launch {
+            try {
+                val playlists = cachedPlaylists ?: repository.userPlaylists().also { cachedPlaylists = it }
+                mutablePlaylistPicker.update { picker ->
+                    if (!picker.visible) picker else picker.copy(loading = false, playlists = playlists, error = null)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutablePlaylistPicker.update { picker ->
+                    if (!picker.visible) picker else picker.copy(loading = false, error = error.userMessage())
+                }
+            }
+        }
+    }
+
+    fun dismissPlaylistPicker() {
+        if (mutablePlaylistPicker.value.submitting) return
+        mutablePlaylistPicker.value = PlaylistPickerUiState()
+        pendingBatchAdd = null
+    }
+
+    fun dismissPlaylistError(playlistId: Long) {
+        playlistStates.update(playlistId) { it.copy(tracksError = null) }
+    }
+
+    fun selectPlaylistForBatchAdd(targetPlaylistId: Long) {
+        val pending = pendingBatchAdd ?: return
+        val picker = mutablePlaylistPicker.value
+        if (picker.submitting || !picker.visible) return
+        if (targetPlaylistId == pending.sourcePlaylistId) {
+            mutablePlaylistPicker.update { it.copy(error = "不能添加到当前歌单") }
+            return
+        }
+        mutablePlaylistPicker.update { it.copy(submitting = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val result = repository.addToPlaylist(targetPlaylistId, pending.songIds)
+                if (result.success) {
+                    recordPlaylistTrackAddition(targetPlaylistId, pending.songIds.size)
+                    playlistStates.update(pending.sourcePlaylistId) {
+                        it.copy(selectionMode = false, selectedIds = emptySet(), tracksError = null)
+                    }
+                    mutablePlaylistPicker.value = PlaylistPickerUiState()
+                    pendingBatchAdd = null
+                    notify(
+                        if (pending.songIds.size == 1) "已添加到歌单"
+                        else "已添加 ${pending.songIds.size} 首歌曲到歌单",
+                    )
+                } else {
+                    val message = playlistMutationMessage(result, "添加")
+                    mutablePlaylistPicker.update { it.copy(submitting = false, error = message) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutablePlaylistPicker.update { it.copy(submitting = false, error = error.userMessage()) }
+            }
+        }
+    }
+
+    private fun canManagePlaylist(playlistId: Long): Boolean {
+        val detail = playlistStates[playlistId]?.detail ?: return false
+        return repository.isLoggedIn() && detail.canEditAs(repository.session.value?.id)
+    }
+
+    private fun playlistMutationMessage(result: PlaylistEditResult, action: String): String = when (result.code) {
+        512 -> if (action == "移除") "部分歌曲不在歌单中，或暂时无法移除" else "歌单中已存在这些歌曲，或暂时无法${action}"
+        502 -> if (action == "添加") "歌单歌曲数量已达上限" else "${action}失败：歌单状态异常，请刷新后重试"
+        301, 401 -> "登录状态已过期，请重新登录"
+        else -> "${action}失败（${result.code}）"
+    }
+
+    private fun applyPlaylistSubscriptionSnapshot(detail: PlaylistDetail, subscribed: Boolean) {
+        val summary = detail.summary().copy(subscribed = subscribed, specialType = detail.specialType)
+        if (subscribed) {
+            upsertPlaylistSummary(summary)
+        } else {
+            updatePlaylistSummary(detail.id) { null }
+        }
+    }
+
+    private fun updatePlaylistSummary(
+        playlistId: Long,
+        transform: (PlaylistSummary) -> PlaylistSummary?,
+    ) {
+        fun apply(list: List<PlaylistSummary>): List<PlaylistSummary> =
+            list.mapNotNull { if (it.id == playlistId) transform(it) else it }
+
+        mutableLibrary.update { it.copy(playlists = apply(it.playlists)) }
+        mutableSongActions.update { state ->
+            if (state.playlists.isEmpty()) state else state.copy(playlists = apply(state.playlists))
+        }
+        mutablePlaylistPicker.update { picker ->
+            if (picker.playlists.isEmpty()) picker else picker.copy(playlists = apply(picker.playlists))
+        }
+        cachedPlaylists = cachedPlaylists?.let(::apply)
+    }
+
+    private fun upsertPlaylistSummary(summary: PlaylistSummary) {
+        fun apply(list: List<PlaylistSummary>): List<PlaylistSummary> {
+            val index = list.indexOfFirst { it.id == summary.id }
+            return if (index >= 0) {
+                list.toMutableList().also { it[index] = summary }
+            } else {
+                listOf(summary) + list
+            }
+        }
+
+        mutableLibrary.update { it.copy(playlists = apply(it.playlists)) }
+        mutableSongActions.update { state -> state.copy(playlists = apply(state.playlists)) }
+        mutablePlaylistPicker.update { picker ->
+            if (picker.playlists.isEmpty()) picker else picker.copy(playlists = apply(picker.playlists))
+        }
+        cachedPlaylists = cachedPlaylists?.let(::apply)
+    }
+
+    private fun recordPlaylistTrackAddition(playlistId: Long, count: Int) {
+        if (count <= 0) return
+        updatePlaylistSummary(playlistId) { it.copy(trackCount = it.trackCount + count) }
+        playlistStates.update(playlistId) { state ->
+            state.copy(
+                detail = state.detail?.let { detail ->
+                    detail.copy(trackCount = detail.trackCount + count)
+                },
+            )
         }
     }
 
@@ -1275,12 +1889,18 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     playlists = emptyList(),
                     recentSongs = emptyList(),
                     likedCount = null,
+                    createPlaylistVisible = false,
+                    creatingPlaylist = false,
+                    createPlaylistError = null,
                     error = null,
                 )
             }
             mutableHome.update { it.copy(isLoggedIn = false, isVip = false) }
             applyLikedState()
             cachedPlaylists = null
+            pendingBatchAdd = null
+            mutablePlaylistPicker.value = PlaylistPickerUiState()
+            reorderOriginals.clear()
             mutableSongActions.update {
                 if (it.visible) it.copy(loggedIn = false, playlists = emptyList(), playlistsError = null) else it
             }
@@ -1911,10 +2531,10 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
      * the player opens the URL.
      */
     private suspend fun resolvePlayableSongs(songs: List<Song>): List<PlayableSong> {
-        val localPaths = songs.mapNotNull { song ->
-            container.downloads.localPath(song.id)?.let { path -> song.id to path }
+        val localUris = songs.mapNotNull { song ->
+            container.downloads.playbackUri(song.id)?.let { uri -> song.id to uri }
         }.toMap()
-        val remoteSongs = songs.filter { it.id !in localPaths }
+        val remoteSongs = songs.filter { it.id !in localUris }
         val order = container.qualityProfile.order()
         val immerseType = settings.immerseType
         val unblock = settings.unblockEnabled
@@ -1927,7 +2547,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         // A new resolution invalidates the previously opened rendition for the same song id.
         songs.forEach { song -> container.openedStreams.remove(song.id) }
         songs.forEach { song ->
-            val local = localPaths[song.id]
+            val local = localUris[song.id]
             val stream = streams[song.id]
             val label = when {
                 local != null -> "已下载"
@@ -1937,9 +2557,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             container.streamLabels.put(song.id, label)
         }
         return songs.mapNotNull { song ->
-            val local = localPaths[song.id]
+            val local = localUris[song.id]
             if (local != null) {
-                PlayableSong.from(song, Uri.fromFile(File(local)).toString())
+                PlayableSong.from(song, local.toString())
             } else {
                 val stream = streams[song.id] ?: return@mapNotNull null
                 PlayableSong.from(song, stream.url, stream.peakLinear).copy(
@@ -2612,15 +3232,36 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     /** Opens the shared song actions sheet for [song] and lazily fills account playlists. */
     fun openSongActions(song: Song) {
-        mutableSongActions.value = SongActionsUiState(
-            visible = true,
+        mutableSongActions.value = songActionsState(song, visible = true)
+        loadSongActionPlaylists()
+    }
+
+    /** Opens the song actions sheet from a playlist page, enabling "从歌单移除" for own playlists. */
+    fun openSongActionsFromPlaylist(song: Song, playlistId: Long) {
+        mutableSongActions.value = songActionsState(song, visible = true, sourcePlaylistId = playlistId)
+        loadSongActionPlaylists()
+    }
+
+    private fun songActionsState(
+        song: Song,
+        visible: Boolean,
+        sourcePlaylistId: Long? = null,
+    ): SongActionsUiState {
+        val playlistState = sourcePlaylistId?.let { playlistStates[it] }
+        val detail = playlistState?.detail
+        val canRemove = detail != null && repository.isLoggedIn() &&
+            detail.canEditAs(repository.session.value?.id)
+        return SongActionsUiState(
+            visible = visible,
             song = song,
             liked = song.id in likedSongIds,
             loggedIn = repository.isLoggedIn(),
             download = container.downloads.find(song.id),
             playlists = cachedPlaylists.orEmpty(),
+            sourcePlaylistId = sourcePlaylistId?.takeIf { canRemove },
+            sourcePlaylistName = detail?.displayName,
+            canRemoveFromSource = canRemove,
         )
-        loadSongActionPlaylists()
     }
 
     fun closeSongActions() {
@@ -2629,14 +3270,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     /** Reuses the sheet's song metadata for the now-playing menu without presenting the sheet. */
     private fun prepareSongActionsFor(song: Song) {
-        mutableSongActions.value = SongActionsUiState(
-            visible = false,
-            song = song,
-            liked = song.id in likedSongIds,
-            loggedIn = repository.isLoggedIn(),
-            download = container.downloads.find(song.id),
-            playlists = cachedPlaylists.orEmpty(),
-        )
+        mutableSongActions.value = songActionsState(song, visible = false)
         loadSongActionPlaylists()
     }
 
@@ -2686,6 +3320,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             try {
                 val result = repository.addToPlaylist(playlistId, listOf(song.id))
+                if (result.success) recordPlaylistTrackAddition(playlistId, 1)
                 notify(result.userMessage())
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2693,6 +3328,11 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 notify("添加失败：${error.userMessage()}")
             }
         }
+    }
+
+    /** Removes the song currently shown in the "更多" sheet from its source playlist. */
+    fun removeSongFromPlaylist(playlistId: Long, song: Song) {
+        removeSongsFromPlaylist(playlistId, listOf(song.id), fromSelection = false)
     }
 
     // ---------------------------------------------------------------------------------------
@@ -2714,6 +3354,18 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     fun removeDownload(songId: Long) {
         container.downloads.remove(songId)
         notify("已删除本地下载")
+    }
+
+    /** Persists a user-picked download folder for future transfers. */
+    fun setDownloadLocation(treeUri: Uri) {
+        container.downloads.setStorageLocation(treeUri)
+        notify("保存位置已更新：${container.downloads.storage.value.name}")
+    }
+
+    /** Returns future downloads to the app-private directory. */
+    fun resetDownloadLocation() {
+        container.downloads.resetStorageLocation()
+        notify("已恢复默认保存位置")
     }
 
     fun playDownloadedSongs(songs: List<Song>, startSongId: Long? = null) {

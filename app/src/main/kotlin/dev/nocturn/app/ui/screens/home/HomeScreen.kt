@@ -266,7 +266,7 @@ private fun RowScope.HomeBarContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Column(Modifier.weight(1f).padding(start = 16.dp)) {
+    Column(Modifier.weight(1f).padding(start = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(

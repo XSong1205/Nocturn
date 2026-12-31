@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -68,8 +69,10 @@ import dev.nocturn.app.ui.components.BarTitle
 import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
+import dev.nocturn.app.ui.components.LargeTitle
 import dev.nocturn.app.ui.components.SongRow
 import dev.nocturn.app.ui.components.bottomContentPadding
+import dev.nocturn.app.ui.components.scrolledPast
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.state.RoamingUiState
 import dev.nocturn.localapi.client.RoamingMode
@@ -97,6 +100,8 @@ fun RoamingScreen(
 ) {
     var scenesOpen by rememberSaveable { mutableStateOf(false) }
     val wide = LocalWindowWidthClass.current.isAtLeastMedium
+    val listState = rememberLazyListState()
+    val collapsed by listState.scrolledPast(120)
     val currentId = player.song?.id
     val currentIndex = state.songs.indexOfFirst { it.id == currentId }
     val upcoming = if (state.active && currentIndex >= 0) state.songs.drop(currentIndex + 1) else emptyList()
@@ -105,38 +110,47 @@ fun RoamingScreen(
     GlassScaffold(
         modifier = modifier.testTag("roaming-screen"),
         topBar = {
-            GlassTopBar(scrolled = false) {
+            GlassTopBar(scrolled = !wide && collapsed) {
                 BarBackButton(onBack = onBack, testTag = "roaming-back")
-                BarTitle(text = "私人漫游", visible = true)
+                // The wide layout pins its large title above the panes, so only the compact list
+                // swaps its large title for the compact bar title once scrolled away.
+                BarTitle(text = "私人漫游", visible = !wide && collapsed)
             }
         },
     ) { topPadding ->
         if (wide) {
-            Row(
-                Modifier.fillMaxSize().padding(top = topPadding, start = 20.dp, end = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
-            ) {
-                Column(
-                    Modifier.weight(0.9f).verticalScroll(rememberScrollState())
-                        .padding(bottom = bottomContentPadding()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+            Column(Modifier.fillMaxSize().padding(top = topPadding)) {
+                LargeTitle("私人漫游")
+                Row(
+                    Modifier.weight(1f).fillMaxWidth().padding(start = 20.dp, end = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
                 ) {
-                    RoamingHero(state, player, current, currentIndex, onStart, onTogglePlayback, onPrevious, onNext, onTrashCurrent)
-                    RoamingStatus(state, onStart, onContinue)
-                    RoamingChoices(state, onMode, onScene = { scenesOpen = true })
-                }
-                LazyColumn(
-                    Modifier.weight(1.1f).fillMaxSize().testTag("roaming-upcoming"),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding()),
-                ) {
-                    roamingUpcoming(upcoming, currentIndex, onQueueClick)
+                    Column(
+                        Modifier.weight(0.9f).verticalScroll(rememberScrollState())
+                            .padding(bottom = bottomContentPadding()),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        RoamingHero(state, player, current, currentIndex, onStart, onTogglePlayback, onPrevious, onNext, onTrashCurrent)
+                        RoamingStatus(state, onStart, onContinue)
+                        RoamingChoices(state, onMode, onScene = { scenesOpen = true })
+                    }
+                    LazyColumn(
+                        Modifier.weight(1.1f).fillMaxSize().testTag("roaming-upcoming"),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding()),
+                    ) {
+                        roamingUpcoming(upcoming, currentIndex, onQueueClick)
+                    }
                 }
             }
         } else {
             LazyColumn(
-                Modifier.fillMaxSize().testTag("roaming-list"),
+                state = listState,
+                modifier = Modifier.fillMaxSize().testTag("roaming-list"),
                 contentPadding = PaddingValues(top = topPadding, bottom = bottomContentPadding()),
             ) {
+                item(key = "title") {
+                    LargeTitle("私人漫游")
+                }
                 item(key = "hero") {
                     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         RoamingHero(state, player, current, currentIndex, onStart, onTogglePlayback, onPrevious, onNext, onTrashCurrent)

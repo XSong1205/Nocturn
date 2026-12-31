@@ -44,6 +44,7 @@ import dev.nocturn.app.ui.components.BarBackButton
 import dev.nocturn.app.ui.components.BarTitle
 import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
+import dev.nocturn.app.ui.components.LargeTitle
 import dev.nocturn.app.ui.components.SectionHeader
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberDialogBlur
@@ -92,7 +93,7 @@ fun SettingsStorageScreen(
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomContentPadding()),
             ) {
             item(key = "hero") {
-                SettingsHero(title = "存储与缓存")
+                LargeTitle("存储与缓存")
                 Spacer(Modifier.height(12.dp))
             }
 

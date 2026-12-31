@@ -1,6 +1,8 @@
 package dev.nocturn.app.data.download
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import dev.nocturn.app.data.MusicRepository
 import dev.nocturn.app.data.SettingsStore
@@ -11,6 +13,7 @@ import dev.nocturn.app.playback.MediaItemMapping
 import dev.nocturn.localapi.client.AudioQuality
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.MalformedURLException
 import java.net.SocketTimeoutException
@@ -39,9 +42,11 @@ import kotlinx.coroutines.sync.withLock
  * without re-reading disk. Each enqueued song resolves its best quality through the same ladder
  * used for streaming ([SettingsStore.qualityOrder]), transfers the payload with
  * [HttpURLConnection] on a private IO scope, and persists only completed entries through
- * [DownloadStore]. Files live in a private `downloads` directory and are written to a `.part`
- * temporary before being renamed, so a killed process can never leave a half-written payload
- * that looks playable.
+ * [DownloadStore]. Files live in the app-private `downloads` directory by default, or in a
+ * user-selected Storage Access Framework folder when one has been chosen. Private files are
+ * written to a `.part` temporary before being renamed, so a killed process can never leave a
+ * half-written payload that looks playable; SAF documents are removed again if the transfer or
+ * final commit fails.
  *
  * The manager is an application-scoped singleton (see [dev.nocturn.app.AppContainer]); call
  * [close] only when the process's download ownership really ends.
@@ -53,6 +58,7 @@ class DownloadManager(
     private val qualityProfile: StreamQualityProfile,
 ) {
     private val appContext = context.applicationContext
+    private val resolver = appContext.contentResolver
     private val downloadsDir = File(appContext.filesDir, DOWNLOADS_DIR)
     private val store = DownloadStore(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -60,6 +66,7 @@ class DownloadManager(
     private val jobs = mutableMapOf<Long, Job>()
 
     private val mutableEntries = MutableStateFlow<List<DownloadEntry>>(emptyList())
+    private val mutableStorage = MutableStateFlow(initialStorage())
 
     init {
         // Reading the index and pruning orphan payloads touches disk: never do it on the caller's
@@ -76,27 +83,73 @@ class DownloadManager(
     /** Completed + in-flight entries, newest first (stable across recompositions). */
     val entries: StateFlow<List<DownloadEntry>> = mutableEntries.asStateFlow()
 
+    /** Where new downloads are written: the private directory or a user-selected folder. */
+    val storage: StateFlow<DownloadStorageLocation> = mutableStorage.asStateFlow()
+
+    /**
+     * Switches future downloads to [treeUri] (from `ACTION_OPEN_DOCUMENT_TREE`) and persists the
+     * grant across restarts. Existing downloads keep playing from wherever they were written.
+     */
+    fun setStorageLocation(treeUri: Uri) {
+        val description = describeDownloadTree(treeUri)
+        runCatching {
+            resolver.takePersistableUriPermission(
+                treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        settings.downloadLocationUri = treeUri.toString()
+        settings.downloadLocationName = description.name
+        mutableStorage.value = DownloadStorageLocation(
+            treeUri = treeUri.toString(),
+            name = description.name,
+            path = description.path,
+        )
+    }
+
+    /** Returns new downloads to the app-private directory and releases the folder grant. */
+    fun resetStorageLocation() {
+        mutableStorage.value.treeUri?.let { saved ->
+            runCatching {
+                resolver.releasePersistableUriPermission(
+                    Uri.parse(saved),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+        }
+        settings.downloadLocationUri = null
+        settings.downloadLocationName = null
+        mutableStorage.value = DownloadStorageLocation()
+    }
+
     /** The entry for [songId], including failed rows, or null when the song was never enqueued. */
     fun find(songId: Long): DownloadEntry? =
         mutableEntries.value.firstOrNull { it.songId == songId }
 
     /**
-     * Absolute path for a completed download, or null when the song was never downloaded.
+     * Playable URI for a completed download, or null when the song was never downloaded.
      *
-     * Existence is validated when the entry is completed and when the index is loaded, so the hot
-     * path used by queue resolution performs no disk I/O and is safe to call from the main thread.
+     * Private payloads resolve to a `file://` URI and SAF payloads to their persisted
+     * `content://` document URI. Existence is validated when the entry is completed and when the
+     * index is loaded, so the hot path used by queue resolution performs no disk I/O and is safe
+     * to call from the main thread.
      */
-    fun localPath(songId: Long): String? {
+    fun playbackUri(songId: Long): Uri? {
         val entry = find(songId) ?: return null
         if (entry.state != DownloadState.Completed) return null
-        return entry.filePath?.takeIf { it.isNotBlank() }
+        val path = entry.filePath?.takeIf { it.isNotBlank() } ?: return null
+        return if (DownloadPayloads.isContentUri(path)) {
+            runCatching { Uri.parse(path) }.getOrNull()
+        } else {
+            Uri.fromFile(File(path))
+        }
     }
 
     /** IDs whose payload is complete and still present on disk. */
     fun downloadedIds(): Set<Long> = mutableEntries.value
         .asSequence()
         .filter { it.state == DownloadState.Completed }
-        .filter { entry -> entry.filePath?.let(::File)?.isFile == true }
+        .filter { entry -> DownloadPayloads.exists(appContext, entry.filePath) }
         .map { it.songId }
         .toSet()
 
@@ -148,10 +201,10 @@ class DownloadManager(
         delete(songId)
     }
 
-    /** Total bytes on disk for completed downloads, measured from the actual files. */
+    /** Total bytes on disk for completed downloads, measured from the actual payloads. */
     fun totalSizeBytes(): Long = mutableEntries.value.sumOf { entry ->
         if (entry.state != DownloadState.Completed) return@sumOf 0L
-        entry.filePath?.let(::File)?.takeIf { it.isFile }?.length() ?: 0L
+        DownloadPayloads.size(appContext, entry.filePath).takeIf { it > 0L } ?: entry.sizeBytes
     }
 
     /** Cancels every running transfer and snapshots the completed entries one last time. */
@@ -165,7 +218,7 @@ class DownloadManager(
     // ---------------------------------------------------------------------------------------
 
     private fun loadEntries(): List<DownloadEntry> = store.load()
-        .filter { entry -> entry.filePath?.let(::File)?.isFile == true }
+        .filter { entry -> DownloadPayloads.exists(appContext, entry.filePath) }
         .sortedByDescending { it.createdAt }
 
     private suspend fun runDownload(songId: Long) {
@@ -208,20 +261,81 @@ class DownloadManager(
         }
         coroutineContext.ensureActive()
         val extension = extensionOf(sourceUrl)
+        val quality = stream.reportedQuality ?: stream.requestedQuality
+        if (!markDownloading(songId, job, quality)) return
+        val location = mutableStorage.value
+        val treeUri = location.treeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        if (location.isCustom && treeUri != null) {
+            downloadToTree(songId, job, sourceUrl, extension, treeUri)
+        } else {
+            downloadToPrivate(songId, job, sourceUrl, extension)
+        }
+    }
+
+    private suspend fun downloadToPrivate(songId: Long, job: Job, sourceUrl: String, extension: String) {
         val target = File(downloadsDir, "$songId.$extension")
         // Each attempt owns a uniquely named partial file, so a cancelled/restarted job can never
         // delete the bytes a concurrent retry is writing.
         val part = File(downloadsDir, "$songId.${job.hashCode()}.$extension$PART_SUFFIX")
-        val quality = stream.reportedQuality ?: stream.requestedQuality
-        if (!markDownloading(songId, job, quality)) return
         try {
-            downloadTo(target, part, sourceUrl, songId)
-            if (!completeDownload(songId, job, target)) target.delete()
+            val sizeBytes = streamAudio(sourceUrl, songId) {
+                downloadsDir.mkdirs()
+                part.delete()
+                part.outputStream()
+            }
+            if (!job.isActive) {
+                part.delete()
+                return
+            }
+            if (target.exists() && !target.delete()) {
+                throw IOException("Unable to replace the previous payload.")
+            }
+            if (!part.renameTo(target)) throw IOException("Unable to publish the downloaded payload.")
+            if (!completeDownload(songId, job, target.absolutePath, sizeBytes)) target.delete()
         } catch (cancelled: CancellationException) {
             part.delete()
             throw cancelled
         } catch (error: Exception) {
             part.delete()
+            markFailed(songId, job, failureMessage(error))
+        }
+    }
+
+    private suspend fun downloadToTree(
+        songId: Long,
+        job: Job,
+        sourceUrl: String,
+        extension: String,
+        treeUri: Uri,
+    ) {
+        val document = DownloadPayloads.createDocument(
+            appContext,
+            treeUri,
+            "$songId.$extension",
+            DownloadPayloads.mimeTypeOf(extension),
+        )
+        if (document == null) {
+            markFailed(songId, job, "无法写入所选文件夹")
+            return
+        }
+        val path = document.toString()
+        try {
+            val sizeBytes = streamAudio(sourceUrl, songId) {
+                DownloadPayloads.openDocumentOutput(appContext, document)
+                    ?: throw IOException("Unable to open the selected folder.")
+            }
+            if (!job.isActive) {
+                DownloadPayloads.delete(appContext, path)
+                return
+            }
+            if (!completeDownload(songId, job, path, sizeBytes)) {
+                DownloadPayloads.delete(appContext, path)
+            }
+        } catch (cancelled: CancellationException) {
+            DownloadPayloads.delete(appContext, path)
+            throw cancelled
+        } catch (error: Exception) {
+            DownloadPayloads.delete(appContext, path)
             markFailed(songId, job, failureMessage(error))
         }
     }
@@ -239,6 +353,7 @@ class DownloadManager(
                     quality = quality,
                     progress = 0f,
                     sizeBytes = 0L,
+                    totalBytes = 0L,
                     filePath = null,
                     error = null,
                 )
@@ -246,21 +361,35 @@ class DownloadManager(
             true
         }
 
-    private suspend fun publishProgress(songId: Long, progress: Float, downloadedBytes: Long) {
+    private suspend fun publishProgress(
+        songId: Long,
+        progress: Float,
+        downloadedBytes: Long,
+        totalBytes: Long,
+    ) {
         mutex.withLock {
             val current = mutableEntries.value
             val index = current.indexOfFirst { it.songId == songId }
             if (index >= 0 && current[index].state == DownloadState.Downloading) {
                 val entry = current[index]
                 mutableEntries.value = current.toMutableList().also {
-                    it[index] = entry.copy(progress = progress, sizeBytes = downloadedBytes)
+                    it[index] = entry.copy(
+                        progress = progress,
+                        sizeBytes = downloadedBytes,
+                        totalBytes = totalBytes,
+                    )
                 }
             }
         }
     }
 
     /** Returns false when the entry disappeared (cancel/remove) while the payload was written. */
-    private suspend fun completeDownload(songId: Long, job: Job, file: File): Boolean =
+    private suspend fun completeDownload(
+        songId: Long,
+        job: Job,
+        filePath: String,
+        sizeBytes: Long,
+    ): Boolean =
         mutex.withLock {
             if (jobs[songId] !== job) return@withLock false
             val current = mutableEntries.value
@@ -270,8 +399,9 @@ class DownloadManager(
                 it[index] = current[index].copy(
                     state = DownloadState.Completed,
                     progress = 1f,
-                    filePath = file.absolutePath,
-                    sizeBytes = file.length(),
+                    filePath = filePath,
+                    sizeBytes = sizeBytes,
+                    totalBytes = sizeBytes,
                     error = null,
                 )
             }
@@ -291,6 +421,7 @@ class DownloadManager(
                         state = DownloadState.Failed,
                         progress = 0f,
                         sizeBytes = 0L,
+                        totalBytes = 0L,
                         filePath = null,
                         error = reason,
                     )
@@ -315,7 +446,13 @@ class DownloadManager(
     }
 
     private fun deletePayloadFiles(songId: Long, entry: DownloadEntry) {
-        entry.filePath?.let { path -> runCatching { File(path).delete() } }
+        entry.filePath?.let { path ->
+            if (DownloadPayloads.isContentUri(path)) {
+                DownloadPayloads.delete(appContext, path)
+            } else {
+                runCatching { File(path).delete() }
+            }
+        }
         val prefix = "$songId."
         downloadsDir.listFiles()?.forEach { file ->
             val extension = file.name.substringAfterLast('.', "")
@@ -330,7 +467,10 @@ class DownloadManager(
         mutex.withLock {
             val referenced = mutableEntries.value
                 .filter { it.state == DownloadState.Completed }
-                .mapNotNull { entry -> entry.filePath?.let { File(it).name } }
+                .mapNotNull { entry ->
+                    val path = entry.filePath ?: return@mapNotNull null
+                    if (DownloadPayloads.isContentUri(path)) null else File(path).name
+                }
                 .toSet()
             downloadsDir.listFiles()?.forEach { file ->
                 val extension = file.name.substringAfterLast('.', "")
@@ -341,13 +481,41 @@ class DownloadManager(
         }
     }
 
+    private fun initialStorage(): DownloadStorageLocation {
+        val saved = settings.downloadLocationUri ?: return DownloadStorageLocation()
+        val uri = runCatching { Uri.parse(saved) }.getOrNull()
+        if (uri == null) {
+            settings.downloadLocationUri = null
+            settings.downloadLocationName = null
+            return DownloadStorageLocation()
+        }
+        val persisted = runCatching {
+            resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+        }.getOrDefault(false)
+        if (!persisted) {
+            // The folder grant was revoked (folder deleted, data restored): fall back safely.
+            settings.downloadLocationUri = null
+            settings.downloadLocationName = null
+            return DownloadStorageLocation()
+        }
+        val description = describeDownloadTree(uri)
+        return DownloadStorageLocation(
+            treeUri = saved,
+            name = settings.downloadLocationName ?: description.name,
+            path = description.path,
+        )
+    }
+
     // ---------------------------------------------------------------------------------------
     // Transfer
     // ---------------------------------------------------------------------------------------
 
-    private suspend fun downloadTo(target: File, part: File, url: String, songId: Long) {
-        downloadsDir.mkdirs()
-        part.delete()
+    /** Streams [url] into the output opened by [openOutput] and returns the payload size. */
+    private suspend fun streamAudio(
+        url: String,
+        songId: Long,
+        openOutput: () -> OutputStream,
+    ): Long {
         val connection = openConnection(url)
         try {
             connection.connectTimeout = CONNECT_TIMEOUT_MS
@@ -366,7 +534,7 @@ class DownloadManager(
             var lastPublishedAt = 0L
             var lastProgress = -1f
             connection.inputStream.use { input ->
-                part.outputStream().use { output ->
+                openOutput().use { output ->
                     val buffer = ByteArray(BUFFER_SIZE)
                     while (true) {
                         coroutineContext.ensureActive()
@@ -383,7 +551,7 @@ class DownloadManager(
                         if (now - lastPublishedAt >= PROGRESS_INTERVAL_MS || progress - lastProgress >= PROGRESS_STEP) {
                             lastPublishedAt = now
                             lastProgress = progress
-                            publishProgress(songId, progress, downloadedBytes)
+                            publishProgress(songId, progress, downloadedBytes, totalBytes)
                         }
                     }
                     output.flush()
@@ -393,10 +561,7 @@ class DownloadManager(
             if (totalBytes > 0L && downloadedBytes != totalBytes) {
                 throw IOException("Truncated download: $downloadedBytes of $totalBytes bytes.")
             }
-            if (target.exists() && !target.delete()) {
-                throw IOException("Unable to replace the previous payload.")
-            }
-            if (!part.renameTo(target)) throw IOException("Unable to publish the downloaded payload.")
+            return downloadedBytes
         } finally {
             connection.disconnect()
         }
@@ -421,6 +586,7 @@ class DownloadManager(
 
     private fun failureMessage(error: Throwable): String = when (error) {
         is HttpStatusException -> "服务器暂不可用（${error.status}）"
+        is SecurityException -> "无法访问保存文件夹"
         is MalformedURLException -> "音源地址无效"
         is SocketTimeoutException -> "网络超时，请稍后再试"
         is UnknownHostException -> "网络连接失败，请检查网络"

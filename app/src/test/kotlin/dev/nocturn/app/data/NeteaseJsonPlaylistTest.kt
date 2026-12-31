@@ -1,5 +1,6 @@
 package dev.nocturn.app.data
 
+import dev.nocturn.app.data.model.PlaylistDetail
 import dev.nocturn.app.data.model.Song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -169,6 +170,62 @@ class NeteaseJsonPlaylistTest {
         assertEquals(listOf(7L), page.playlists.map { it.id })
         assertEquals("我", page.playlists.first().creatorName)
         assertEquals(10L, page.playlists.first().playCount)
+    }
+
+    @Test
+    fun playlistDetailKeepsOwnerAndSpecialTypeForEditPermissions() {
+        val body = json(
+            """
+            {
+              "code": 200,
+              "playlist": {
+                "id": 5,
+                "name": "XSong0507喜欢的音乐",
+                "specialType": 5,
+                "creator": {"userId": 900, "nickname": "XSong0507"}
+              }
+            }
+            """.trimIndent(),
+        )
+        val detail = NeteaseJson.parsePlaylistDetail(body, selfUserId = 900)
+        assertEquals(900L, detail?.creatorId)
+        assertEquals(5, detail?.specialType)
+        assertEquals("我喜欢的音乐", detail?.displayName)
+        assertFalse(detail?.canEditAs(900) == true)
+    }
+
+    @Test
+    fun likedAndRadarPlaylistsAdaptTheirDisplayTitleAndEyebrow() {
+        val liked = PlaylistDetail(
+            id = 1,
+            name = "XSong0507喜欢的音乐",
+            coverUrl = null,
+            creatorId = 900,
+            specialType = 5,
+        )
+        assertEquals("我喜欢的音乐", liked.displayName)
+        assertEquals("歌单", liked.displayKind)
+        assertFalse(liked.canEditAs(900))
+
+        val likedWithoutType = liked.copy(specialType = 0)
+        assertEquals("我喜欢的音乐", likedWithoutType.displayName)
+        assertFalse(likedWithoutType.canEditAs(900))
+
+        val radar = PlaylistDetail(id = 2, name = "今日从Hotel听起|私人雷达", coverUrl = null, creatorId = 900)
+        assertEquals("今日从Hotel听起", radar.displayName)
+        assertEquals("私人雷达", radar.displayKind)
+        assertFalse(radar.canEditAs(900))
+
+        val plainRadar = PlaylistDetail(id = 3, name = "私人雷达", coverUrl = null)
+        assertEquals("私人雷达", plainRadar.displayName)
+        assertEquals("歌单", plainRadar.displayKind)
+
+        val normal = PlaylistDetail(id = 4, name = "我的夜行歌单", coverUrl = null, creatorId = 900)
+        assertEquals("我的夜行歌单", normal.displayName)
+        assertEquals("歌单", normal.displayKind)
+        assertTrue(normal.canEditAs(900))
+        assertFalse(normal.canEditAs(901))
+        assertFalse(normal.canEditAs(null))
     }
 
     @Test

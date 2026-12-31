@@ -286,6 +286,26 @@ class SettingsStore(context: Context) {
             preferences.edit().putBoolean(KEY_QQ_LYRIC_FALLBACK, value).apply()
         }
 
+    /** Persisted SAF tree URI for offline downloads; null keeps the app-private directory. */
+    var downloadLocationUri: String?
+        get() = preferences.getString(KEY_DOWNLOAD_LOCATION_URI, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            preferences.edit().apply {
+                if (value.isNullOrBlank()) remove(KEY_DOWNLOAD_LOCATION_URI)
+                else putString(KEY_DOWNLOAD_LOCATION_URI, value)
+            }.apply()
+        }
+
+    /** Cached folder name for the persisted download tree so the UI renders before any I/O. */
+    var downloadLocationName: String?
+        get() = preferences.getString(KEY_DOWNLOAD_LOCATION_NAME, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            preferences.edit().apply {
+                if (value.isNullOrBlank()) remove(KEY_DOWNLOAD_LOCATION_NAME)
+                else putString(KEY_DOWNLOAD_LOCATION_NAME, value)
+            }.apply()
+        }
+
     fun searchHistory(limit: Int = 10): List<String> {
         val raw = preferences.getString(KEY_HISTORY, null) ?: return emptyList()
         return raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.take(limit)
@@ -328,5 +348,7 @@ class SettingsStore(context: Context) {
         const val KEY_HISTORY = "search-history"
         const val KEY_ROAMING_MODE = "roaming-mode"
         const val KEY_ROAMING_SCENE = "roaming-scene"
+        const val KEY_DOWNLOAD_LOCATION_URI = "download-location-uri"
+        const val KEY_DOWNLOAD_LOCATION_NAME = "download-location-name"
     }
 }

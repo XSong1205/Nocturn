@@ -127,8 +127,20 @@ class MediaItemMappingTest {
             "https://m701.music.126.net/a.mp3",
             MediaItemMapping.normalizePlayableUrl("http://m701.music.126.net/a.mp3"),
         )
-        assertNull(MediaItemMapping.normalizePlayableUrl("content://media/external/audio/1"))
+        val document = "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2F7.flac"
+        assertEquals(document, MediaItemMapping.normalizePlayableUrl(document))
+        assertNull(MediaItemMapping.normalizePlayableUrl("ftp://example.com/a.mp3"))
         assertNull(MediaItemMapping.normalizePlayableUrl(""))
+    }
+
+    @Test
+    fun userSelectedFolderDocumentsPlayWithoutRenewalKeys() {
+        val document = "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2F42.flac"
+        val item = requireNotNull(MediaItemMapping.buildMediaItem(playableSong(url = document)))
+
+        assertEquals(document, requireNotNull(item.localConfiguration).uri.toString())
+        assertEquals("42", item.mediaId)
+        assertNull(item.localConfiguration?.customCacheKey)
     }
 
     @Test

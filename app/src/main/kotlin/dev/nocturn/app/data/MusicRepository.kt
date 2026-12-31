@@ -179,12 +179,34 @@ interface MusicRepository {
 
     suspend fun setPlaylistSubscribed(playlistId: Long, subscribed: Boolean): Boolean
 
+    /** Creates a playlist for the signed-in account and returns its server summary. */
+    suspend fun createPlaylist(name: String, privatePlaylist: Boolean = false): PlaylistSummary? = null
+
+    suspend fun updatePlaylistName(playlistId: Long, name: String): Boolean = false
+
+    suspend fun updatePlaylistDescription(playlistId: Long, description: String): Boolean = false
+
+    suspend fun updatePlaylistTags(playlistId: Long, tags: List<String>): Boolean = false
+
+    suspend fun deletePlaylist(playlistId: Long): Boolean = false
+
     /**
      * Adds [songIds] to an account playlist through the single-submission `playlist/tracks`
      * adapter. Business codes are preserved (512 = tracks already present or unavailable).
      */
     suspend fun addToPlaylist(playlistId: Long, songIds: List<Long>): PlaylistEditResult =
         PlaylistEditResult(success = false, code = -1)
+
+    /** Removes [songIds] from an account playlist; business codes are preserved. */
+    suspend fun removeFromPlaylist(playlistId: Long, songIds: List<Long>): PlaylistEditResult =
+        PlaylistEditResult(success = false, code = -1)
+
+    /** Reorders a playlist to exactly [orderedSongIds]; business codes are preserved. */
+    suspend fun reorderPlaylistSongs(playlistId: Long, orderedSongIds: List<Long>): PlaylistEditResult =
+        PlaylistEditResult(success = false, code = -1)
+
+    /** Complete ordered track-id list for a playlist (including tracks without song details). */
+    suspend fun playlistTrackIds(playlistId: Long): List<Long> = emptyList()
 
     /** Queries remaining free listening time and today's claim status. */
     suspend fun getFreeListenRights(): FreeListenRights = FreeListenRights()

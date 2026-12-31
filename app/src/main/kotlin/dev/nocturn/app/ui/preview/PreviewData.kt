@@ -400,6 +400,7 @@ object PreviewData {
             state = DownloadState.Downloading,
             progress = 0.42f,
             sizeBytes = 3_600_000,
+            totalBytes = 8_388_608,
         ),
         DownloadEntry(
             song = songs[2],

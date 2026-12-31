@@ -7,6 +7,7 @@ import { validateParameters } from '../src/endpoints.mjs';
 const require = createRequire(import.meta.url);
 const parameters = require('../src/provider-parameters.cjs');
 const playlistTracks = require('../src/playlist-tracks.cjs');
+const songOrderUpdate = require('../src/song-order-update.cjs');
 const cookie = 'MUSIC_U=isolated-test;';
 const token = 'nocturn_library_' + 'b'.repeat(48);
 const validRequests = [
@@ -18,6 +19,7 @@ const validRequests = [
   ['playlist/create', { name: '夜曲', privacy: 10, type: 'NORMAL', cookie }],
   ['playlist/delete', { id: '9007199254740993,9007199254740995', cookie }],
   ['playlist/tracks', { pid: '9007199254740993', tracks: '347230,4278232', op: 'add', cookie }],
+  ['song/order/update', { pid: '9007199254740993', ids: '9007199254740995,347230', cookie }],
   ['playlist/name/update', { id: '123', name: '夜曲 "选集"', cookie }],
   ['playlist/desc/update', { id: '123', desc: '', cookie }],
   ['playlist/tags/update', { id: '123', tags: '', cookie }],
@@ -172,6 +174,45 @@ test('playlist metadata validates bounds and permits explicitly clearing descrip
     assert.match(validateParameters('playlist/tags/update', { id: '1', tags, cookie }), /tags/);
   }
   assert.match(validateParameters('playlist/tags/update', { id: '1', cookie }), /tags/);
+});
+
+test('playlist song order updates accept bounded unique ids and submit once', async () => {
+  const maxBatch = Array.from({ length: 2000 }, (_, index) => String(9007199254740993n + BigInt(index))).join(',');
+  assert.equal(validateParameters('song/order/update', { pid: '123', ids: '1,2,3', cookie }), null);
+  assert.equal(validateParameters('song/order/update', { pid: '123', ids: '[5268328,1219871]', cookie }), null);
+  assert.equal(validateParameters('song/order/update', { pid: '123', ids: maxBatch, cookie }), null);
+  for (const ids of ['', '1,', '1,0', '1,-2', '1,2,1', '1, 2', Array(2001).fill('1').join(','), 1, [1, 2], '[1,"x"]', 'not-json']) {
+    assert.match(validateParameters('song/order/update', { pid: '123', ids, cookie }), /ids/, JSON.stringify(ids));
+  }
+  assert.match(validateParameters('song/order/update', { pid: '1,2', ids: '1,2', cookie }), /pid/);
+  for (const body of [{ pid: '123', ids: '1' }, { pid: '123', ids: '1', cookie: '   ' }, { pid: '123', cookie }]) {
+    assert.match(validateParameters('song/order/update', body), /cookie|ids/);
+  }
+  for (const raw of ['9007199254740995,347230', '[9007199254740995,347230]']) {
+    let calls = 0;
+    const result = await songOrderUpdate(
+      parameters({ pid: '9007199254740993', ids: raw }, { MUSIC_U: 'test' }),
+      async (url, data, options) => {
+        calls++;
+        assert.equal(url, '/api/playlist/manipulate/tracks');
+        assert.deepEqual(data, {
+          pid: '9007199254740993',
+          trackIds: '["9007199254740995","347230"]',
+          op: 'update',
+        });
+        assert.equal(options.timeout, 12000);
+        assert.deepEqual(options.cookie, { MUSIC_U: 'test' });
+        return { status: 200, body: { code: 200 } };
+      },
+    );
+    assert.equal(calls, 1);
+    assert.equal(result.body.code, 200);
+  }
+  const denied = await songOrderUpdate(
+    parameters({ pid: '123', ids: '1,2' }, { MUSIC_U: 'test' }),
+    async () => { throw { status: 512, body: { code: 512, message: 'denied' } }; },
+  );
+  assert.deepEqual(denied, { status: 200, body: { code: 512, message: 'denied' } });
 });
 
 test('playlist edits bound song batches and keep playlist IDs scalar except batch deletion', () => {

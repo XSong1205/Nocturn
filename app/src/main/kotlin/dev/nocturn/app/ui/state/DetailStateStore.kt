@@ -42,4 +42,9 @@ class DetailStateStore<S> {
     fun retain(ids: Set<Long>) {
         mutable.update { map -> map.filterKeys { it in ids } }
     }
+
+    /** Drops one entry, e.g. after its playlist was deleted. */
+    fun remove(id: Long) {
+        mutable.update { map -> map - id }
+    }
 }

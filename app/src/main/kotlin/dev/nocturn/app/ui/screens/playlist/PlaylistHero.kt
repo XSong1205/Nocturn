@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -67,12 +68,18 @@ internal fun PlaylistHero(
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
-    val likedPlaylist = detail.name.contains("喜欢") ||
-        detail.name.contains("Favorite", ignoreCase = true)
+    val likedPlaylist = detail.isLikedPlaylist
+    val displayName = detail.displayName
+    val kindLabel = detail.displayKind
+    val radarPlaylist = kindLabel == "私人雷达"
     val coverSize = if (wide) 168.dp else 132.dp
     val coverShape = MaterialTheme.shapes.large
-    val placeholderIcon: ImageVector =
-        if (likedPlaylist) Icons.Rounded.Favorite else Icons.AutoMirrored.Rounded.QueueMusic
+    val headerIcon: ImageVector = when {
+        likedPlaylist -> Icons.Rounded.Favorite
+        radarPlaylist -> Icons.Rounded.Radar
+        else -> Icons.AutoMirrored.Rounded.QueueMusic
+    }
+    val placeholderIcon: ImageVector = headerIcon
     val placeholderContainer =
         if (likedPlaylist) colors.primaryContainer else colors.secondaryContainer
     val placeholderContent =
@@ -101,7 +108,7 @@ internal fun PlaylistHero(
                     ),
                 shape = coverShape,
                 seed = detail.id.hashCode(),
-                contentDescription = detail.name,
+                contentDescription = displayName,
                 placeholder = {
                     Box(
                         modifier = Modifier
@@ -122,22 +129,21 @@ internal fun PlaylistHero(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = if (likedPlaylist) Icons.Rounded.Favorite
-                        else Icons.AutoMirrored.Rounded.QueueMusic,
+                        imageVector = headerIcon,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "歌单",
+                        text = kindLabel,
                         style = MaterialTheme.typography.labelLargeEmphasized,
                         color = colors.primary,
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = detail.name,
+                    text = displayName,
                     style = if (wide) {
                         MaterialTheme.typography.headlineMediumEmphasized
                     } else {

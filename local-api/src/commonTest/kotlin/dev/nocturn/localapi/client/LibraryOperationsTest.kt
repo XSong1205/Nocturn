@@ -122,6 +122,23 @@ class LibraryOperationsTest {
     }
 
     @Test
+    fun playlistSongReorderingSendsTheCompleteOrderAndRequiresAnAccount() = runTest {
+        val ids = listOf(Long.MAX_VALUE, 347230L, 4278232L)
+        withApi({ route, body ->
+            assertEquals("song/order/update", route)
+            assertEquals(Long.MAX_VALUE.toString(), body.text("pid"))
+            assertEquals(ids.joinToString(","), body.text("ids"))
+            assertTrue(body["pid"]!!.jsonPrimitive.isString)
+            assertTrue(body["ids"]!!.jsonPrimitive.isString)
+            assertEquals(COOKIE, body.text("cookie"))
+            """{"code":502}"""
+        }) { api ->
+            val result = api.reorderPlaylistSongs(Long.MAX_VALUE, ids, COOKIE)
+            assertEquals("502", result.text("code"))
+        }
+    }
+
+    @Test
     fun playlistDeletionSendsABoundedCsvListWithoutNumericRounding() = runTest {
         val ids = List(200) { Long.MAX_VALUE - it }
         withApi({ route, body ->
@@ -251,6 +268,12 @@ class LibraryOperationsTest {
             assertFailsWith<IllegalArgumentException> { api.updatePlaylistTags(0, emptyList(), COOKIE) }
             assertFailsWith<IllegalArgumentException> { api.updatePlaylistTags(1, emptyList(), "") }
             assertFailsWith<IllegalArgumentException> { api.subscribePlaylist(0, cookie = COOKIE) }
+            assertFailsWith<IllegalArgumentException> { api.reorderPlaylistSongs(0, listOf(1), COOKIE) }
+            assertFailsWith<IllegalArgumentException> { api.reorderPlaylistSongs(1, emptyList(), COOKIE) }
+            assertFailsWith<IllegalArgumentException> { api.reorderPlaylistSongs(1, listOf(0), COOKIE) }
+            assertFailsWith<IllegalArgumentException> { api.reorderPlaylistSongs(1, listOf(1, 1), COOKIE) }
+            assertFailsWith<IllegalArgumentException> { api.reorderPlaylistSongs(1, List(2001) { it + 1L }, COOKIE) }
+            assertFailsWith<IllegalArgumentException> { api.reorderPlaylistSongs(1, listOf(1), "") }
             assertFailsWith<IllegalArgumentException> { api.subscribePlaylist(1, cookie = "") }
             assertFailsWith<IllegalArgumentException> { api.subscribeAlbum(0, cookie = COOKIE) }
             assertFailsWith<IllegalArgumentException> { api.subscribeAlbum(1, cookie = "") }

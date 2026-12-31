@@ -150,6 +150,31 @@ class DownloadStoreTest {
         assertEquals(listOf(7L), loaded.map { it.songId })
     }
 
+    @Test
+    fun loadKeepsContentUriPayloadsInsideUserSelectedFolders() {
+        downloadsDir.mkdirs()
+        val document = "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2F42.flac"
+        val entries = JSONArray().put(
+            JSONObject()
+                .put("song", songJson(42L))
+                .put("quality", "Lossless")
+                .put("filePath", document)
+                .put("sizeBytes", 12_345L)
+                .put("createdAt", 99L),
+        )
+        File(downloadsDir, "index.json").writeText(
+            JSONObject().put("version", 1).put("entries", entries).toString(),
+            Charsets.UTF_8,
+        )
+
+        val restored = DownloadStore(context).load().single()
+
+        assertEquals(42L, restored.songId)
+        assertEquals(document, restored.filePath)
+        assertEquals(12_345L, restored.sizeBytes)
+        assertEquals(AudioQuality.Lossless, restored.quality)
+    }
+
     private fun songJson(id: Long): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", "Song $id")

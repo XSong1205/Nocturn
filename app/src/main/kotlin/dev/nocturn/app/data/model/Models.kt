@@ -78,7 +78,41 @@ data class PlaylistDetail(
     val tags: List<String> = emptyList(),
     val updateFrequency: String? = null,
     val createTime: Long = 0,
+    val creatorId: Long? = null,
+    val specialType: Int = 0,
 ) {
+    val isLikedPlaylist: Boolean
+        get() = specialType == 5 || name == "我喜欢的音乐" || name.endsWith("喜欢的音乐")
+
+    val isRadarPlaylist: Boolean
+        get() = name.contains("私人雷达")
+
+    /** "XSong0507喜欢的音乐" -> "我喜欢的音乐"; "今日从Hotel听起|私人雷达" -> "今日从Hotel听起". */
+    val displayName: String
+        get() {
+            if (isLikedPlaylist) return "我喜欢的音乐"
+            val parts = name.split('|').map(String::trim).filter(String::isNotEmpty)
+            if (isRadarPlaylist && parts.size >= 2) {
+                val radar = parts.firstOrNull { it.contains("私人雷达") }
+                val others = parts.filter { it != radar }
+                if (radar != null && others.isNotEmpty()) return others.joinToString(" | ")
+            }
+            return name
+        }
+
+    /** Eyebrow shown above the title: "私人雷达" for radar collections, otherwise "歌单". */
+    val displayKind: String
+        get() {
+            val parts = name.split('|').map(String::trim).filter(String::isNotEmpty)
+            val hasSeparateRadar = isRadarPlaylist && parts.size >= 2 &&
+                parts.any { it != parts.firstOrNull { part -> part.contains("私人雷达") } }
+            return if (hasSeparateRadar) "私人雷达" else "歌单"
+        }
+
+    /** Only the owner can edit, delete or reorder a regular playlist; special collections stay read-only. */
+    fun canEditAs(accountId: Long?): Boolean =
+        accountId != null && creatorId == accountId && !isLikedPlaylist && !isRadarPlaylist
+
     fun summary() = PlaylistSummary(
         id = id,
         name = name,
@@ -88,6 +122,9 @@ data class PlaylistDetail(
         creatorName = creatorName,
         description = description,
         updateFrequency = updateFrequency,
+        specialType = specialType,
+        creatorId = creatorId,
+        subscribed = subscribed,
     )
 }
 

@@ -98,6 +98,7 @@ Android 播放器、网络设置和新音源请求共用会员限制。非会员
 | 精品歌单 | `/playlist/highquality/tags`、`/top/playlist/highquality`；下一页传前页最后一个歌单的 `updateTime` 为 `before`，不接受 `offset` |
 | 创建与删除 | `/playlist/create` 支持 `privacy=0/10` 和 `NORMAL/VIDEO/SHARED`；`/playlist/delete` 接受 1–200 个逗号分隔 ID |
 | 歌单歌曲维护 | `/playlist/tracks` 使用 `pid`、`op=add/del`、`tracks`（1–200 个歌曲 ID）；保留大 ID 字符串 |
+| 歌单歌曲排序 | `/song/order/update` 使用 `pid`、`ids`（1–2000 个不重复歌曲 ID，完整顺序）；本地适配器转换为上游 `playlist/manipulate/tracks` 的 `op=update` JSON 数组，保留大 ID 精度并仅提交一次 |
 | 歌单元数据 | `/playlist/name/update`、`/playlist/desc/update`、`/playlist/tags/update`；名称 1–40 字符，简介最多 1000 字符，标签最多 3 个、每个最多 40 字符，以分号分隔；空简介／空标签用于清除 |
 | 专辑与歌手收藏 | `/album/sub`、`/artist/sub` 统一 `t=1/2` 为收藏／取消；`/album/sublist`、`/artist/sublist` 显式 `limit/offset` 分页 |
 | 歌手全部歌曲 | `/artist/songs` 支持 `hot/time` 排序及 `limit/offset`；不受 `/artists` 热门歌曲预览数量限制 |

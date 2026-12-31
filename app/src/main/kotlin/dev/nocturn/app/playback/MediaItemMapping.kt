@@ -55,12 +55,14 @@ internal object MediaItemMapping {
 
     /**
      * Resolves the media source URI. Remote streams must be HTTP(S) and are upgraded to HTTPS;
-     * an app-private download may instead be referenced with a `file:` URI.
+     * an offline download may instead be referenced with a `file:` URI (private storage) or a
+     * `content:` URI (document in the user-selected download folder).
      */
     fun normalizePlayableUrl(rawUrl: String?): String? {
         val trimmed = rawUrl?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
         if (trimmed.startsWith("file:", ignoreCase = true)) return trimmed
+        if (trimmed.startsWith("content:", ignoreCase = true)) return trimmed
         return normalizeUrl(trimmed)
     }
 
