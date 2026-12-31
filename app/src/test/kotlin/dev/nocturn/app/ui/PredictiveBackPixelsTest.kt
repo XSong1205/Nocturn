@@ -112,6 +112,45 @@ class PredictiveBackPixelsTest {
         }
     }
 
+    @Test
+    fun rightEdgePredictiveSlideMovesLeftAndCancelsBackToOpaqueRest() {
+        start()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 100f, 0f, BackEventCompat.EDGE_RIGHT))
+                dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 100f, 0f, BackEventCompat.EDGE_RIGHT))
+            }
+            advanceFrames(1)
+            var progress = 0f
+            while (progress < 0.5f - 1e-4f) {
+                progress = minOf(progress + 0.02f, 0.5f)
+                compose.runOnIdle {
+                    dispatcher.dispatchOnBackProgressed(
+                        BackEventCompat(0f, 100f, progress, BackEventCompat.EDGE_RIGHT),
+                    )
+                }
+                advanceFrames(1)
+            }
+            advanceFrames(3)
+            val bitmap = frame()
+            // Right edge drags top card left: left half is still top card, right half reveals background.
+            assertColor(foreground, bitmap, 2, bitmap.height / 2)
+            assertColor(background, bitmap, bitmap.width - 3, bitmap.height / 2)
+            assertEquals(0, pops)
+
+            compose.runOnIdle { dispatcher.dispatchOnBackCancelled() }
+            advanceFrames(30)
+            val restored = frame()
+            assertColor(foreground, restored, 2, 2)
+            assertColor(foreground, restored, restored.width / 2, restored.height / 2)
+            assertColor(foreground, restored, restored.width - 3, restored.height - 3)
+            assertEquals(0, pops)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun start() {
         compose.setContent {
             dispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher

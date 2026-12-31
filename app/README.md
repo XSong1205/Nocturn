@@ -19,7 +19,7 @@
 ## Material 3 Expressive 设计
 
 - `MaterialExpressiveTheme` + `MotionScheme.expressive()`：弹簧空间位移、强调式排版（`headlineLargeEmphasized` 等）。
-- 页面与全屏播放器使用 AndroidX Navigation 3 `NavDisplay`：普通切换采用 Material 3 Expressive `fastEffectsSpec`，手势返回使用导航库内置的预测返回缩放过渡，随手势缩小当前页并露出上一页，取消时恢复；重复详情页分别保存滚动状态，返回优先收起播放器。
+- 页面路由基于 AndroidX Navigation 3 `SceneState` / `rememberDecoratedNavEntries`，转场采用连续栈坐标一镜到底引擎（全宽卡片滑入/滑出 + 底层视差，临界阻尼弹簧可随时打断，预测返回线性跟手并在松手后按手势方向与速度收敛）；新页面立即可交互且立即 `RESUMED`，重复详情页独立保存状态，各 tab 返回栈与滚动位置互不丢失，返回优先收起播放器。详见 `docs/NAVIGATION.md`。
 - 珊瑚橙 / 荧光青柠 / 天空蓝在茄紫色夜景上的品牌调色板，浅色与深色两套完整 `ColorScheme`。
 - 组件：`ShortNavigationBar`、`LargeFlexibleTopAppBar` / `MediumFlexibleTopAppBar`、`HorizontalCenteredHeroCarousel`、`HorizontalMultiBrowseCarousel`、`ButtonGroup`、`SplitButton`、`HorizontalFloatingToolbar`、`ToggleButton`、`SegmentedButton`、`LinearWavyProgressIndicator`、`ContainedLoadingIndicator`、`MaterialShapes` 绘制、`ModalBottomSheet`、`PullToRefreshBox`。
 - 封面在无网络时使用按歌曲 ID 稳定生成的原创渐变几何插画，离线、加载中与测试截图都不会出现空白占位。

@@ -170,11 +170,11 @@ Layouts must design for the **available window width** and **platform form facto
 
 ### 4.5 Motion, Fluid Transitions & Real-Time Lyrics Engine
 
-- **Navigation Transitions (`PageTransitions.kt`)**:
-  - Jetpack Navigation 3 standard: push and pop use opposite full-width horizontal slides (mirrored in RTL).
-  - Predictive back gesture: identical pop transform sought continuously through edge swipe, commit, or cancel.
-  - Top-level tab switching: smooth crossfade animation.
-  - Reduced-motion: respect system animation scales; zero-duration instant swaps when animations are disabled.
+- **Navigation Transitions (`PageTransitions.kt`, `PageTransitionController.kt`, `AppNavigation.kt`)**:
+  - Navigation 3 `SceneState` / `rememberDecoratedNavEntries` with per-tab `SaveableStateHolder` decorators and one single-call-site `key(contentKey)` render loop (never move entries across call sites — avoids `SaveableStateProvider` duplicate-key crashes).
+  - Continuous stack-coordinate `position` driven by critically damped (`dampingRatio = 1f`) M3 `fastSpatialSpec` stiffness spring; covering card full-width slide (mirrored in RTL) over 22% parallax + 0.94 underlying scale, alpha 1 (no ghosting). Position read in draw phase only.
+  - Predictive back seeks finger progress linearly via sequential `snapTo` and keeps edge `slideSign` through commit/cancel; current route page is `RESUMED` immediately (not gated on spring tail), `NavigationBackHandler` is unconditional and 1:1 with `navigationEventState`.
+  - Top-level tab switching: smooth crossfade (`defaultEffectsSpec`); reduced-motion: respect system `MotionDurationScale` (zero-duration instant swaps when animations are disabled). See `docs/NAVIGATION.md`.
 - **Accompanist Fluid Lyrics Engine (`docs/LYRICS_UI.md`)**:
   - Fluid scrolling using 560ms fluid curve `CubicBezierEasing(0.22f, 0.12f, 0.2f, 1f)` paired with near-critically damped spring chains (`stiffness = 280f`, `damping = 32f`, `coupling = 0.28f`, `minResponse = 0.50f`). Chain toggles preserve row offsets and ease them to zero.
   - Motion/blur tuning is exposed via `LyricsMotionConfig` (optional trailing `motionConfig` on `KaraokeLyricsView`/`LyricsView`); prefer tuning existing `KaraokeLyricsView` parameters (`scrollAnimationSpec`, `scrollChain`, `blurDelta` in px, `topFade`/`bottomFade`) first.

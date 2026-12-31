@@ -1,6 +1,5 @@
 package dev.nocturn.app.data
 
-import android.os.Build
 import dev.nocturn.localapi.client.AudioQuality
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
@@ -256,7 +255,11 @@ internal class ScrobbleQueue(private val directory: File?) {
     }
 
     private fun moveIntoPlace(temp: File, target: File) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        // Shared with desktop JVM, where android.os.Build is unavailable; java.nio.file needs API 26+.
+        val supportsNioMove = runCatching {
+            Class.forName("android.os.Build\$VERSION").getField("SDK_INT").getInt(null) >= 26
+        }.getOrDefault(true)
+        if (supportsNioMove) {
             try {
                 Files.move(
                     temp.toPath(),

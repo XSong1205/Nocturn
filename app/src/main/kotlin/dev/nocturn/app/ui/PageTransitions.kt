@@ -1,116 +1,85 @@
 package dev.nocturn.app.ui
 
-import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.material3.MotionScheme
+import androidx.navigationevent.NavigationEvent
+import kotlin.math.abs
 
-/** Native, seekable NavDisplay transforms built on Material 3 Expressive spring physics. */
+/**
+ * Motion tokens and pure geometry for the continuous stack-coordinate page transition.
+ *
+ * Every page transform is a pure function of its fixed stack slot minus the shared continuous
+ * [PageTransitionController.position] coordinate, so push, pop, predictive seek and release all move
+ * along one physical curve with no second animation layer.
+ */
 internal object PageTransitions {
-    /**
-     * M3 Expressive responsive spatial spring:
-     * - dampingRatio = 0.90f: critically damped response with zero overshoot and edge bounce.
-     * - stiffness = 300f (~400ms natural settlement): guarantees a calibrated, reasonable minimum
-     *   playback duration for short-stroke gesture navigations on domestic OEM ROMs (MIUI/HyperOS),
-     *   giving the card visible inertia, physical weight, and silky deceleration.
-     */
-    private val spatialFloatSpring = spring<Float>(
-        dampingRatio = 0.90f,
-        stiffness = 380f,
-        visibilityThreshold = 0.01f,
-    )
-    private val spatialOffsetSpring = spring<IntOffset>(
-        dampingRatio = 0.90f,
-        stiffness = 300f,
-        visibilityThreshold = IntOffset(2, 2),
-    )
+    /** Fraction of the viewport width a covered page shifts as parallax while recessed. */
+    const val ParallaxFraction = 0.22f
+
+    /** Scale reached by a covered page at full recession (`delta == -1`). */
+    const val UnderlyingScale = 0.94f
 
     /**
-     * Forward push transition:
-     * - Incoming page slides in full-width from the side on top (zIndex = 1f) as a solid, crisp card.
-     * - Outgoing underlying page moves with 25% parallax displacement and scales down to 0.93,
-     *   providing rich spatial depth and layered continuity without visual artifacts or ghosting.
+     * Critically damped spatial spring in stack-index units. Damping is forced to 1 (the M3 spatial
+     * stiffness token is kept) so the coordinate never overshoots past a destination index and
+     * underlying/covering roles never invert mid-animation.
      */
-    fun push(direction: Int): ContentTransform {
-        val enter = slideInHorizontally(
-            animationSpec = spatialOffsetSpring,
-            initialOffsetX = { direction * it },
+    fun positionSpring(motionScheme: MotionScheme): SpringSpec<Float> {
+        val base = motionScheme.fastSpatialSpec<Float>() as? SpringSpec<Float>
+        return spring(
+            dampingRatio = 1f,
+            stiffness = base?.stiffness ?: 1400f,
+            visibilityThreshold = 0.002f,
         )
+    }
 
-        val exit = slideOutHorizontally(
-            animationSpec = spatialOffsetSpring,
-            targetOffsetX = { -direction * (it / 4) },
-        ) + scaleOut(
-            animationSpec = spatialFloatSpring,
-            targetScale = 0.93f,
-            transformOrigin = TransformOrigin.Center,
-        )
+    /** Tab cross-dissolve token (`dampingRatio = 1`, zero bounce). */
+    fun tabExitSpec(motionScheme: MotionScheme): FiniteAnimationSpec<Float> =
+        motionScheme.defaultEffectsSpec()
 
-        return (enter togetherWith exit).apply {
-            targetContentZIndex = 1f
+    /** Physical edge-following sign: left edge slides the top card right, right edge slides it left. */
+    fun swipeSignForEdge(@NavigationEvent.SwipeEdge swipeEdge: Int, layoutDirectionSign: Float): Float =
+        if (swipeEdge == NavigationEvent.EDGE_RIGHT) -layoutDirectionSign else layoutDirectionSign
+
+    /**
+     * Transform for a layer whose continuous offset from the viewport coordinate is [delta].
+     *
+     * - `delta == 0`: resting, full-screen, opaque, unscaled (`translationX = 0`).
+     * - `delta > 0`: covering card displaced by `delta` of a viewport along [slideSign].
+     * - `delta < 0`: underlying card parallaxing from [ParallaxFraction] width and [UnderlyingScale]
+     *   back toward rest as `delta` approaches 0. Both pages keep alpha 1 to avoid ghosting.
+     */
+    fun transformFor(
+        delta: Float,
+        widthPx: Float,
+        slideSign: Float,
+        crossfade: Boolean,
+    ): PageVisualTransform {
+        if (crossfade) {
+            val alpha = (1f - abs(delta)).coerceIn(0f, 1f)
+            return PageVisualTransform(translationX = 0f, scale = 1f, alpha = alpha)
+        }
+        return if (delta >= 0f) {
+            PageVisualTransform(
+                translationX = delta * widthPx * slideSign,
+                scale = 1f,
+                alpha = 1f,
+            )
+        } else {
+            val recession = (-delta).coerceIn(0f, 1f)
+            PageVisualTransform(
+                translationX = -slideSign * recession * ParallaxFraction * widthPx,
+                scale = 1f - (1f - UnderlyingScale) * recession,
+                alpha = 1f,
+            )
         }
     }
-
-    /**
-     * Pop / back transition:
-     * - Incoming underlying page expands from 25% parallax displacement and scales up from 0.93 to 1.0.
-     * - Outgoing top page slides full-width out to the side while remaining on top (target zIndex = -1f)
-     *   at full opacity, feeling like a physical card sliding off.
-     */
-    fun pop(direction: Int): ContentTransform {
-        val enter = slideInHorizontally(
-            animationSpec = spatialOffsetSpring,
-            initialOffsetX = { -direction * (it / 4) },
-        ) + scaleIn(
-            animationSpec = spatialFloatSpring,
-            initialScale = 0.93f,
-            transformOrigin = TransformOrigin.Center,
-        )
-
-        val exit = slideOutHorizontally(
-            animationSpec = spatialOffsetSpring,
-            targetOffsetX = { direction * it },
-        )
-
-        return (enter togetherWith exit).apply {
-            targetContentZIndex = -1f
-        }
-    }
-
-    /**
-     * Tab switch transition: Material 3 Shared Axis Z transition.
-     * Outgoing tab dissolves smoothly with fadeOut.
-     * Incoming tab blooms in from 0.95 to 1.0 with a soft fade, creating an unmistakable spatial depth sensation
-     * while keeping frame rates at a rock-solid 120 FPS.
-     */
-    fun switchTab(): ContentTransform {
-        val enter = fadeIn(animationSpec = spatialFloatSpring) + scaleIn(
-            animationSpec = spatialFloatSpring,
-            initialScale = 0.95f,
-            transformOrigin = TransformOrigin.Center,
-        )
-        val exit = fadeOut(animationSpec = spatialFloatSpring)
-        return enter togetherWith exit
-    }
-
-    /**
-     * Desktop / Expanded wide screen transition: gentle fade through without lateral sliding.
-     */
-    fun fadeThrough(): ContentTransform =
-        (fadeIn(animationSpec = spatialFloatSpring) + scaleIn(
-            animationSpec = spatialFloatSpring,
-            initialScale = 0.96f,
-            transformOrigin = TransformOrigin.Center,
-        )) togetherWith (fadeOut(animationSpec = spatialFloatSpring) + scaleOut(
-            animationSpec = spatialFloatSpring,
-            targetScale = 1.02f,
-            transformOrigin = TransformOrigin.Center,
-        ))
 }
+
+internal data class PageVisualTransform(
+    val translationX: Float,
+    val scale: Float,
+    val alpha: Float,
+)

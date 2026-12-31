@@ -409,13 +409,17 @@ class AppNavigationTest {
                 actions.getValue(Screen.Home)(2)
                 actions.getValue(Screen.Album(1))(3)
             }
-            assertEquals("Neither transitioning page accepts navigation", listOf(1L), clicks)
+            assertEquals(
+                "Outgoing page ignores navigation while the current destination is already interactive",
+                listOf(1L, 3L),
+                clicks,
+            )
             advanceFrames(30)
             compose.runOnIdle {
                 actions.getValue(Screen.Home)(4)
                 actions.getValue(Screen.Album(1))(5)
             }
-            assertEquals("Only the resumed destination accepts navigation", listOf(1L, 5L), clicks)
+            assertEquals("After settling only the current destination accepts navigation", listOf(1L, 3L, 5L), clicks)
         } finally {
             compose.mainClock.autoAdvance = true
         }
