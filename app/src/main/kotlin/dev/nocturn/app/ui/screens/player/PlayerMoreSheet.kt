@@ -72,6 +72,7 @@ import dev.nocturn.app.ui.components.GlassModalBottomSheet
 import dev.nocturn.app.ui.components.GlassSheetHost
 import dev.nocturn.app.ui.components.PlaylistPickerSheet
 import dev.nocturn.app.ui.components.SongInfoDialog
+import dev.nocturn.app.ui.components.SongTitleText
 import dev.nocturn.app.ui.components.VipTag
 import dev.nocturn.app.ui.components.glassDialogContainerColor
 import dev.nocturn.app.ui.components.rememberDialogBlur
@@ -298,12 +299,11 @@ private fun TrackHeader(
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = song.name,
+                SongTitleText(
+                    title = song.name,
                     style = MaterialTheme.typography.titleMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (song.isVipOnly) {

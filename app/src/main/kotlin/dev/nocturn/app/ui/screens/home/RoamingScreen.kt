@@ -71,6 +71,7 @@ import dev.nocturn.app.ui.components.GlassScaffold
 import dev.nocturn.app.ui.components.GlassTopBar
 import dev.nocturn.app.ui.components.LargeTitle
 import dev.nocturn.app.ui.components.SongRow
+import dev.nocturn.app.ui.components.SongTitleText
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.scrolledPast
 import dev.nocturn.app.ui.state.PlayerUiState
@@ -215,11 +216,20 @@ private fun RoamingHero(
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.primary,
                     )
-                    Text(
-                        text = current?.name ?: if (state.active) "等待下一首" else "下一首，交给你的口味",
-                        style = MaterialTheme.typography.headlineSmallEmphasized,
-                        color = colors.onSurface,
-                    )
+                    if (current != null) {
+                        SongTitleText(
+                            title = current.name,
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            color = colors.onSurface,
+                            maxLines = 2,
+                        )
+                    } else {
+                        Text(
+                            text = if (state.active) "等待下一首" else "下一首，交给你的口味",
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            color = colors.onSurface,
+                        )
+                    }
                     Text(
                         text = current?.artistText ?: "私人漫游会持续准备符合当前选择的歌曲",
                         style = MaterialTheme.typography.bodyMedium,

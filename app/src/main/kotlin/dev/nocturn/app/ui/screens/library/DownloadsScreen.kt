@@ -62,6 +62,7 @@ import dev.nocturn.app.ui.components.GlassTopBar
 import dev.nocturn.app.ui.components.LargeTitle
 import dev.nocturn.app.ui.components.MetaChip
 import dev.nocturn.app.ui.components.SongRow
+import dev.nocturn.app.ui.components.SongTitleText
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.components.scrolledPast
@@ -442,12 +443,11 @@ private fun ActiveDownloadRow(
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.song.name,
+            SongTitleText(
+                title = entry.song.name,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -522,12 +522,11 @@ private fun FailedDownloadRow(
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.song.name,
+            SongTitleText(
+                title = entry.song.name,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             Text(

@@ -62,6 +62,7 @@ import dev.nocturn.app.playback.RepeatMode
 import dev.nocturn.app.ui.components.CoverArt
 import dev.nocturn.app.ui.components.LikeButton
 import dev.nocturn.app.ui.components.PlayPauseButton
+import dev.nocturn.app.ui.components.SongTitleText
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.util.formatDuration
@@ -150,12 +151,11 @@ fun DesktopPlayerBar(
                                 }),
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            Text(
-                                text = song.name,
+                            SongTitleText(
+                                title = song.name,
                                 style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(

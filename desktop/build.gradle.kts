@@ -49,6 +49,7 @@ kotlin {
             "dev/nocturn/app/ui/components/CoverArt.kt",
             "dev/nocturn/app/ui/components/Haptics.kt",
             "dev/nocturn/app/ui/components/SongRow.kt",
+            "dev/nocturn/app/ui/components/SongTitleText.kt",
             "dev/nocturn/app/data/LyricsMapping.kt",
             "dev/nocturn/app/ui/util/Format.kt",
             "dev/nocturn/app/ui/screens/player/NowPlayingLayout.kt",

@@ -88,6 +88,7 @@ import dev.nocturn.app.ui.components.GlassSheetHost
 import dev.nocturn.app.ui.components.LocalShellBackdrop
 import dev.nocturn.app.ui.components.NocturnBackdrop
 import dev.nocturn.app.ui.components.PlayerMonetBackdrop
+import dev.nocturn.app.ui.components.SongTitleText
 import dev.nocturn.app.ui.components.glass
 import dev.nocturn.app.ui.components.glassHairlineColor
 import androidx.compose.foundation.BorderStroke
@@ -546,12 +547,11 @@ fun MiniPlayer(
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = shown.name,
+                                SongTitleText(
+                                    title = shown.name,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = shown.artistText,

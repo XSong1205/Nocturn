@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.ui.components.GeneratedCover
 import dev.nocturn.app.ui.components.LikeButton
+import dev.nocturn.app.ui.components.SongTitleText
 import dev.nocturn.app.ui.components.rememberHaptics
 
 @Suppress("ModifierParameter") // Apply sheet drag to the header and cover, leaving lyrics scrollable.
@@ -697,11 +698,11 @@ internal fun PlayerSongDetails(
             label = "track-details",
         ) { track ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    track.name,
+                SongTitleText(
+                    title = track.name,
                     style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = if (compact) 1 else 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("player-track-title"),
                 )
                 Text(

@@ -123,12 +123,11 @@ fun SongRow(
             Spacer(Modifier.width(coverGap))
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = song.name,
+            SongTitleText(
+                title = song.name,
                 style = MaterialTheme.typography.titleSmall,
                 color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(SongListDensity.textGap))
             Row(verticalAlignment = Alignment.CenterVertically) {
