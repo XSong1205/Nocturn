@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/XSong1205/Nocturn/releases"><img src="https://img.shields.io/github/v/release/XSong1205/Nocturn?style=flat" alt="GitHub Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/XSong1205/Nocturn?style=flat" alt="MIT License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/XSong1205/Nocturn?style=flat" alt="A-GPL 3 License" /></a>
   <img src="https://img.shields.io/badge/Kotlin%20Multiplatform-2.4.21-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin Multiplatform 2.4.21" />
   <img src="https://img.shields.io/badge/Jetpack Compose-4285F4?style=flat&logo=jetpackcompose&logoColor=white" alt="Compose Multiplatform" />
   <img src="https://img.shields.io/badge/UI-Material%203%20Expressive-4285F4?style=flat&logo=jetpackcompose&logoColor=white" alt="Material 3 Expressive" />
