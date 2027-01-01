@@ -23,43 +23,43 @@ Nocturn 是一个用 Material 3 Expressive 设计的网易云音乐第三方客�
 
 <table align="center">
   <tr>
-    <td align="center" valign="top">
-      <img src="docs/images/readme/Home.jpg" height="460" alt="首页：每日推荐、私人雷达、私人漫游、推荐歌曲和底部导航" />
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/Home.jpg" width="100%" alt="首页：每日推荐、私人雷达、私人漫游、推荐歌曲和底部导航" />
       <br /><sub>首页</sub>
     </td>
-    <td align="center" valign="top">
-      <img src="docs/images/readme/NowPlaying.jpg" height="460" alt="正在播放页：专辑封面、波形进度条、播放控制和歌词等入口" />
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/NowPlaying.jpg" width="100%" alt="正在播放页：专辑封面、波形进度条、播放控制和歌词等入口" />
       <br /><sub>正在播放</sub>
     </td>
-    <td align="center" valign="top">
-      <img src="docs/images/readme/Lyrics.jpg" height="460" alt="歌词页：逐行歌词、翻译，当前句高亮" />
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/Lyrics.jpg" width="100%" alt="歌词页：逐行歌词、翻译，当前句高亮" />
       <br /><sub>歌词</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" valign="top">
-      <img src="docs/images/readme/AdvancedSearch.jpg" height="460" alt="高级搜索：输入歌词句子也能匹配到对应歌曲" />
-      <br /><sub>高级搜索（支持按歌词搜索）</sub>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/AdvancedSearch.jpg" width="100%" alt="高级搜索：输入歌词句子也能匹配到对应歌曲" />
+      <br /><sub>高级搜索</sub>
     </td>
-    <td align="center" valign="top">
-      <img src="docs/images/readme/Mine.jpg" height="460" alt="我的页：账号信息、我喜欢的音乐、最近播放、我的下载和我的歌单" />
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/Mine.jpg" width="100%" alt="我的页：账号信息、我喜欢的音乐、最近播放、我的下载和我的歌单" />
       <br /><sub>我的</sub>
     </td>
-    <td align="center" valign="top">
-      <img src="docs/images/readme/Playlist.jpg" height="460" alt="歌单页：播放全部、心动模式、歌曲列表和正在播放高亮" />
-      <br /><sub>我喜欢的音乐</sub>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/Playlist.jpg" width="100%" alt="歌单页：播放全部、心动模式、歌曲列表和正在播放高亮" />
+      <br /><sub>歌单</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" valign="top">
-      <img src="docs/images/readme/LSSelector.jpg" height="460" alt="分享歌词页：选择要分享的歌词片段，支持智能连选和翻译" />
-      <br /><sub>分享歌词：挑选片段</sub>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/LSSelector.jpg" width="72%" alt="歌词分享选择器：选择要分享的歌词片段，支持智能连选和翻译" />
+      <br /><sub>歌词分享选择器</sub>
     </td>
-    <td align="center" valign="top">
-      <img src="docs/images/readme/LyricsSharePoster.png" height="460" alt="生成的歌词分享海报：歌词、翻译、歌曲信息和 Nocturn 标志" />
-      <br /><sub>歌词分享海报</sub>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/images/readme/LyricsSharePoster.png" width="100%" alt="生成的歌词分享海报：歌词、翻译、歌曲信息和 Nocturn 标志" />
+      <br /><sub>歌词海报</sub>
     </td>
-    <td></td>
+    <td width="33%"></td>
   </tr>
 </table>
 
@@ -108,5 +108,10 @@ Nocturn 是一个用 Material 3 Expressive 设计的网易云音乐第三方客�
 - **Android**：安装包见仓库的 [GitHub Releases](https://github.com/XSong1205/Nocturn/releases)。系统要求 Android 7.0（API 24）及以上。注意 Android 12 以下无法调用模糊，Android 10 以下不支持Accompanist-Lyrics-UI，采用基础视图。
 - **Windows**：x64 桌面版，与 Android 端是同一个应用，支持扫码、验证码、密码登录，快捷键、右键菜单和文件拖放，可打包为免安装目录。使用说明见 [desktop/README.md](desktop/README.md)。
 - 建议登录使用。
+
+## 鸣谢
+
+- [Accompanist Lyrics UI](https://github.com/6xingyv/accompanist-lyrics-core)：歌词渲染组件
+- [api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)：网易云音乐 API 实现
 
 
