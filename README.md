@@ -6,9 +6,9 @@
 
 <p align="center">
   <a href="https://github.com/XSong1205/Nocturn/releases"><img src="https://img.shields.io/github/v/release/XSong1205/Nocturn?style=flat" alt="GitHub Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/XSong1205/Nocturn?style=flat" alt="A-GPL 3 License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-blue?style=flat&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjZmZmJyBzdHJva2Utd2lkdGg9JzIuMicgc3Ryb2tlLWxpbmVjYXA9J3JvdW5kJyBzdHJva2UtbGluZWpvaW49J3JvdW5kJz48cGF0aCBkPSdtMTYgMTYgMy04IDMgOGMtLjg3LjY1LTEuOTIgMS0zIDFzLTIuMTMtLjM1LTMtMVonLz48cGF0aCBkPSdtMiAxNiAzLTggMyA4Yy0uODcuNjUtMS45MiAxLTMgMXMtMi4xMy0uMzUtMy0xWicvPjxwYXRoIGQ9J003IDIxaDEwJy8%2BPHBhdGggZD0nTTEyIDN2MTgnLz48cGF0aCBkPSdNMyA3aDJjMiAwIDUtMSA3LTIgMiAxIDUgMiA3IDJoMicvPjwvc3ZnPg%3D%3D" alt="AGPL-3.0 License" /></a>
   <img src="https://img.shields.io/badge/Kotlin%20Multiplatform-2.4.21-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin Multiplatform 2.4.21" />
-  <img src="https://img.shields.io/badge/Jetpack Compose-4285F4?style=flat&logo=jetpackcompose&logoColor=white" alt="Compose Multiplatform" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=flat&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/UI-Material%203%20Expressive-4285F4?style=flat&logo=jetpackcompose&logoColor=white" alt="Material 3 Expressive" />
   <img src="https://img.shields.io/github/last-commit/XSong1205/Nocturn?style=flat" alt="Last commit" />
 </p>
