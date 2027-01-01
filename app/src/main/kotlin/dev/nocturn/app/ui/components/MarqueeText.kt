@@ -26,7 +26,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -51,9 +50,10 @@ internal const val MarqueeMaxPassMillis = 20_000L
  * Single-line text that scrolls itself like the Apple Music player when it overflows, and sits
  * perfectly still when it fits. The text rests [MarqueeStillMillis], then glides one full pass
  * with a nonlinear acceleration and an eased stop at the far edge, rests, glides back and
- * repeats. Leading and trailing feather masks fade the glyphs at the viewport edges so the clip
- * never looks cut. Re-composition, song change or viewport resize restarts the cadence from the
- * resting position.
+ * repeats. Each viewport edge dissolves exactly the glyphs that currently sit past it, so the
+ * resting head renders fully opaque while the tail fades into the far edge, and after a pass the
+ * landed tail is fully readable while the head dissolves back at the origin. Re-composition,
+ * song change or viewport resize restarts the cadence from the resting position.
  *
  * Nothing here is Android-specific: the desktop target compiles this file verbatim.
  */
@@ -78,6 +78,7 @@ fun MarqueeText(
     var textWidth by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val threshold = remember(density) { with(density) { MarqueeOverflowThreshold.toPx() } }
+    val fadePx = remember(density) { with(density) { MarqueeFadeWidth.toPx() } }
     val distance = (textWidth - viewportWidth).coerceAtLeast(0)
     val scrolling = viewportWidth > 0 && distance > threshold
     val scroll = remember { Animatable(0f) }
@@ -102,7 +103,19 @@ fun MarqueeText(
         modifier = modifier
             .onSizeChanged { viewportWidth = it.width }
             .clipToBounds()
-            .then(if (scrolling) Modifier.marqueeFeather(MarqueeFadeWidth) else Modifier),
+            .then(
+                if (scrolling) {
+                    Modifier.marqueeFeather(
+                        // How much of the line sits past each edge right now. Both are read
+                        // while drawing, so the bands track the glide without recomposing.
+                        clippedLeft = { scroll.value },
+                        clippedRight = { distance.toFloat() - scroll.value },
+                        fadePx = fadePx,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Text(
             text = text,
@@ -167,20 +180,47 @@ private fun marqueePassEasing(distancePx: Float, cruisePxPerMillis: Float, total
 
 private fun square(value: Float) = value * value
 
-/** Alpha feather on both horizontal edges; [BlendMode.DstIn] keeps the background untouched. */
-private fun Modifier.marqueeFeather(fade: Dp): Modifier =
+/**
+ * Alpha stops for the directional feather: each edge dissolves exactly as much of the line as
+ * currently sits past it (capped at [fadePx]), so the resting head and the landed tail render
+ * fully opaque while the opposite edge fades the clipped glyphs away.
+ */
+internal fun marqueeMaskStops(
+    clippedLeftPx: Float,
+    clippedRightPx: Float,
+    width: Float,
+    fadePx: Float,
+): Array<Pair<Float, Color>> {
+    val bandLeft = clippedLeftPx.coerceIn(0f, fadePx)
+    val bandRight = clippedRightPx.coerceIn(0f, fadePx)
+    if (width <= 0f) return arrayOf(0f to Color.Black, 1f to Color.Black)
+    // Sub-half-pixel bands are treated as absent so the mask never dithers on rounding noise.
+    val leftStop = (bandLeft / width).coerceAtMost(0.5f)
+    val rightStop = (1f - bandRight / width).coerceAtLeast(leftStop)
+    return when {
+        bandLeft > 0.5f && bandRight > 0.5f -> arrayOf(
+            0f to Color.Transparent,
+            leftStop to Color.Black,
+            rightStop to Color.Black,
+            1f to Color.Transparent,
+        )
+        bandLeft > 0.5f -> arrayOf(0f to Color.Transparent, leftStop to Color.Black, 1f to Color.Black)
+        bandRight > 0.5f -> arrayOf(0f to Color.Black, rightStop to Color.Black, 1f to Color.Transparent)
+        else -> arrayOf(0f to Color.Black, 1f to Color.Black)
+    }
+}
+
+private fun Modifier.marqueeFeather(
+    clippedLeft: () -> Float,
+    clippedRight: () -> Float,
+    fadePx: Float,
+): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
-            if (size.width <= 0f) return@drawWithContent
-            val band = (fade.toPx() / size.width).coerceIn(0f, 0.5f)
-            if (band <= 0f) return@drawWithContent
             drawRect(
                 Brush.horizontalGradient(
-                    0f to Color.Transparent,
-                    band to Color.Black,
-                    1f - band to Color.Black,
-                    1f to Color.Transparent,
+                    *marqueeMaskStops(clippedLeft(), clippedRight(), size.width, fadePx),
                 ),
                 blendMode = BlendMode.DstIn,
             )

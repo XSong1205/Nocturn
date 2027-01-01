@@ -19,6 +19,7 @@ import dev.nocturn.app.ui.components.MarqueeRestMillis
 import dev.nocturn.app.ui.components.MarqueeRampMillis
 import dev.nocturn.app.ui.components.MarqueeStillMillis
 import dev.nocturn.app.ui.components.MarqueeText
+import dev.nocturn.app.ui.components.marqueeMaskStops
 import dev.nocturn.app.ui.components.marqueePassSpec
 import dev.nocturn.app.ui.theme.NocturnTheme
 import org.junit.Assert.assertEquals
@@ -91,6 +92,41 @@ class MarqueeTextTest {
         val (shortMillis, shortEasing) = marqueePassSpec(20f, Density(1f))
         assertTrue("short pass should stay in the arc range: $shortMillis", shortMillis in 1_200..2_000)
         assertTrue("short pass should use the plain arc", shortEasing === FastOutSlowInEasing)
+    }
+
+    @Test
+    fun maskKeepsTheRestingHeadAndLandedTailOpaque() {
+        val width = 300f
+        val fade = 48f
+
+        // Resting at the start: the head is fully opaque, only the clipped tail dissolves.
+        val atStart = marqueeMaskStops(clippedLeftPx = 0f, clippedRightPx = 200f, width = width, fadePx = fade)
+        assertEquals(3, atStart.size)
+        assertEquals(0f, atStart.first().first)
+        assertEquals(1f, atStart.first().second.alpha)
+        assertEquals(0f, atStart.last().second.alpha)
+
+        // Landed at the far edge: the tail is fully readable, only the head dissolves back.
+        val atEnd = marqueeMaskStops(clippedLeftPx = 200f, clippedRightPx = 0f, width = width, fadePx = fade)
+        assertEquals(3, atEnd.size)
+        assertEquals(0f, atEnd.first().second.alpha)
+        assertEquals(1f, atEnd.first().first)
+        assertEquals(1f, atEnd.last().second.alpha)
+
+        // Mid glide with both edges clipping: both dissolve, stops stay strictly ordered.
+        val midGlide = marqueeMaskStops(clippedLeftPx = 60f, clippedRightPx = 60f, width = width, fadePx = fade)
+        assertEquals(4, midGlide.size)
+        assertTrue(midGlide.zipWithNext().all { (a, b) -> a.first < b.first })
+        assertEquals(0f, midGlide.first().second.alpha)
+        assertEquals(0f, midGlide.last().second.alpha)
+        assertEquals(1f, midGlide[1].second.alpha)
+        assertEquals(1f, midGlide[2].second.alpha)
+
+        // Oversized clipping and a degenerate narrow viewport never produce unordered stops.
+        val clamped = marqueeMaskStops(clippedLeftPx = 10_000f, clippedRightPx = 10_000f, width = width, fadePx = fade)
+        assertTrue(clamped.zipWithNext().all { (a, b) -> a.first <= b.first })
+        val narrow = marqueeMaskStops(clippedLeftPx = 60f, clippedRightPx = 60f, width = 40f, fadePx = fade)
+        assertTrue(narrow.zipWithNext().all { (a, b) -> a.first <= b.first })
     }
 
     @Test
