@@ -254,10 +254,32 @@ class SettingsStoreTest {
         val store = SettingsStore(context)
         store.recordSearch("First")
         store.recordSearch("Second")
-        assertEquals(listOf("Second", "First"), store.searchHistory())
+assertEquals(listOf("Second", "First"), store.searchHistory())
 
         store.clearSearchHistory()
         assertTrue(store.searchHistory().isEmpty())
+    }
+
+    @Test
+    fun searchHistoryRemovesASingleEntryCaseInsensitively() {
+        val store = SettingsStore(context)
+        store.clearSearchHistory()
+        store.recordSearch("First")
+        store.recordSearch("Second")
+        store.recordSearch("Third")
+
+        store.removeSearchHistory("second")
+        assertEquals(listOf("Third", "First"), store.searchHistory())
+
+        store.removeSearchHistory("  Third  ")
+        assertEquals(listOf("First"), store.searchHistory())
+
+        store.removeSearchHistory("missing")
+        assertEquals(listOf("First"), store.searchHistory())
+
+        store.removeSearchHistory("first")
+        assertTrue(store.searchHistory().isEmpty())
+        store.clearSearchHistory()
     }
 
     @Test

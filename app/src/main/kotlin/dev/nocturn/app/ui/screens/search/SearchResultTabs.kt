@@ -8,11 +8,9 @@ package dev.nocturn.app.ui.screens.search
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -21,6 +19,13 @@ import androidx.compose.ui.unit.dp
 import dev.nocturn.app.ui.components.rememberHaptics
 import dev.nocturn.app.ui.state.SearchTab
 
+/**
+ * Result tabs rendered as a Material tab row.
+ *
+ * The four result kinds are parallel sub-views of one result set, so they use the tab row rather
+ * than a segmented button row or a button group: the primary indicator marks the current sub-view
+ * and the row scrolls horizontally when the labels no longer fit.
+ */
 @Composable
 internal fun SearchResultTabs(
     selected: SearchTab,
@@ -29,23 +34,29 @@ internal fun SearchResultTabs(
 ) {
     val haptics = rememberHaptics()
     val tabs = SearchTab.entries
-    SingleChoiceSegmentedButtonRow(
+    PrimaryTabRow(
+        selectedTabIndex = tabs.indexOf(selected),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
             .testTag("search-tabs"),
     ) {
-        tabs.forEachIndexed { index, tab ->
-            SegmentedButton(
+        tabs.forEach { tab ->
+            Tab(
                 selected = selected == tab,
                 onClick = {
                     haptics.step()
                     onTabChange(tab)
                 },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
-                icon = {},
-                label = { Text(tab.label, maxLines = 1) },
-                modifier = Modifier.heightIn(min = 48.dp).testTag(searchTabTag(tab)),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag(searchTabTag(tab)),
+                text = {
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
+                },
             )
         }
     }

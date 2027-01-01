@@ -319,6 +319,16 @@ class SettingsStore(context: Context) {
         preferences.edit().putString(KEY_HISTORY, next.joinToString("\n")).apply()
     }
 
+    /** Drops one entry, matched case-insensitively, and keeps the rest in their current order. */
+    fun removeSearchHistory(keyword: String) {
+        val value = keyword.trim()
+        if (value.isEmpty()) return
+        val next = searchHistory().filterNot { it.equals(value, ignoreCase = true) }
+        preferences.edit().apply {
+            if (next.isEmpty()) remove(KEY_HISTORY) else putString(KEY_HISTORY, next.joinToString("\n"))
+        }.apply()
+    }
+
     fun clearSearchHistory() {
         preferences.edit().remove(KEY_HISTORY).apply()
     }

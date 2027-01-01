@@ -170,7 +170,7 @@ class SearchLibraryScreensTest {
             )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("search-input").performTextInput("x")
+        compose.onNodeWithTag("search-expanded-input").performTextInput("x")
         compose.waitForIdle()
         assertEquals("x", queried)
     }
@@ -212,7 +212,98 @@ class SearchLibraryScreensTest {
         assertTrue(compose.onAllNodesWithTag("search-suggestion").fetchSemanticsNodes().isNotEmpty())
         compose.onAllNodesWithTag("search-suggestion")[0].performClick()
 
-        assertEquals("晴天", suggestion)
+assertEquals("晴天", suggestion)
+    }
+
+    @Test
+    fun expandedSearchShowsExploreContentInTheExpandedSurface() {
+        setScreen { SearchScreen(state = PreviewData.searchIdle.copy(expanded = true)) }
+        compose.waitForIdle()
+
+        // The landing page stays behind the full-screen surface; only the expanded surface offers
+        // the per-item history rows and its own input field.
+        compose.onNodeWithTag("search-expanded").assertExists()
+        compose.onNodeWithTag("search-expanded-input").assertExists()
+        assertEquals(
+            PreviewData.searchIdle.history.size,
+            compose.onAllNodesWithTag("search-history-row").fetchSemanticsNodes().size,
+        )
+        assertTrue(compose.onAllNodesWithTag("search-hot").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun collapsedSearchHidesTheExitAction() {
+        setScreen { SearchScreen(state = PreviewData.searchIdle) }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("search-expanded-close").assertDoesNotExist()
+        compose.onNodeWithTag("search-clear-query").assertDoesNotExist()
+    }
+
+    @Test
+    fun expandedSearchListsHistoryRowsWithSingleItemRemoval() {
+        var removed: String? = null
+        setScreen {
+            SearchScreen(
+                state = PreviewData.searchIdle.copy(expanded = true),
+                onRemoveHistory = { removed = it },
+            )
+        }
+        compose.waitForIdle()
+
+        assertEquals(
+            PreviewData.searchIdle.history.size,
+            compose.onAllNodesWithTag("search-history-row").fetchSemanticsNodes().size,
+        )
+        compose.onAllNodesWithTag("search-history-remove")[0].performClick()
+
+        assertEquals(PreviewData.searchIdle.history.first(), removed)
+    }
+
+    @Test
+    fun expandedSearchOffersFillAndCommitActionsForSuggestions() {
+        var filled: String? = null
+        var committed: String? = null
+        setScreen {
+            SearchScreen(
+                state = PreviewData.searchIdle.copy(
+                    expanded = true,
+                    query = "晴",
+                    suggestions = listOf("晴天", "晴天 - 周杰伦"),
+                ),
+                onSuggestionClick = { committed = it },
+                onQueryChange = { filled = it },
+            )
+        }
+        compose.waitForIdle()
+
+        compose.onAllNodesWithTag("search-suggestion-fill")[0].performClick()
+        assertEquals("晴天", filled)
+
+        compose.onAllNodesWithTag("search-suggestion")[1].performClick()
+        assertEquals("晴天 - 周杰伦", committed)
+    }
+
+    @Test
+    fun leavingSearchResultsFromTheLeadingActionReportsBack() {
+        var backs = 0
+        setScreen { SearchScreen(state = PreviewData.searchResults, onBack = { backs += 1 }) }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("search-expanded-close").performClick()
+
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun clearingTheQueryFromTheTrailingActionReportsEmptyQuery() {
+        var query: String? = null
+        setScreen { SearchScreen(state = PreviewData.searchResults, onQueryChange = { query = it }) }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("search-clear-query").performClick()
+
+        assertEquals("", query)
     }
 
     // ---------------------------------------------------------------------------------------

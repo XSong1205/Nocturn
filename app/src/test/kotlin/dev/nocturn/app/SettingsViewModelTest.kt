@@ -416,7 +416,56 @@ class SettingsViewModelTest {
         model.clearSearchHistory()
         assertEquals(0, model.settingsUi.value.searchHistoryCount)
         assertTrue(settingsStore.searchHistory().isEmpty())
-        assertTrue(model.search.value.history.isEmpty())
+assertTrue(model.search.value.history.isEmpty())
+    }
+
+    @Test
+    fun removingOneSearchHistoryEntryKeepsTheRest() {
+        val app = RuntimeEnvironment.getApplication() as NocturnApplication
+        val settingsStore = SettingsStore(app)
+        settingsStore.clearSearchHistory()
+        settingsStore.recordSearch("First")
+        settingsStore.recordSearch("Second")
+
+        val model = createViewModel()
+        model.removeSearchHistory("first")
+
+        assertEquals(listOf("Second"), settingsStore.searchHistory())
+        assertEquals(listOf("Second"), model.search.value.history)
+        assertEquals(1, model.settingsUi.value.searchHistoryCount)
+
+        settingsStore.clearSearchHistory()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun backFromSearchResultsReturnsToSuggestionsBeforeCollapsing() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val model = createViewModel()
+            model.submitSearch("晴天")
+            runCurrent()
+
+            assertEquals("晴天", model.search.value.submittedKeyword)
+            assertTrue(model.search.value.expanded)
+
+            // First back press leaves the results but keeps the keyword ready to edit.
+            assertTrue(model.onSearchBack())
+            assertEquals(null, model.search.value.submittedKeyword)
+            assertEquals("晴天", model.search.value.query)
+            assertTrue(model.search.value.expanded)
+            assertTrue(model.search.value.songs.isEmpty())
+
+            // Second press collapses the window, and nothing is left to consume after that.
+            assertTrue(model.onSearchBack())
+            assertFalse(model.search.value.expanded)
+            assertFalse(model.onSearchBack())
+
+            advanceTimeBy(200)
+            runCurrent()
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

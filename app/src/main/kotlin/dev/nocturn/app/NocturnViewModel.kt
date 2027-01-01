@@ -590,8 +590,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
             mutableNavigation.update { it.copy(stack = it.stack.dropLast(1)) }
             return true
         }
-        if (nav.tab == AppTab.Search && mutableSearch.value.expanded) {
-            mutableSearch.update { it.copy(expanded = false) }
+        if (nav.tab == AppTab.Search && onSearchBack()) {
             return true
         }
         return false
@@ -802,7 +801,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateSearchQuery(query: String) {
-        mutableSearch.update { it.copy(query = query.take(80), submittedKeyword = null) }
+        mutableSearch.update { it.copy(query = query.take(80), submittedKeyword = null, loadingMore = false) }
         suggestionRequest?.cancel()
         if (query.isBlank()) {
             mutableSearch.update { it.copy(suggestions = emptyList()) }
@@ -843,6 +842,7 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 expanded = true,
                 submittedKeyword = value,
                 loading = true,
+                loadingMore = false,
                 error = null,
                 suggestions = emptyList(),
                 songs = emptyList(),
@@ -859,7 +859,9 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectSearchTab(tab: SearchTab) {
         if (tab == mutableSearch.value.tab) return
-        mutableSearch.update { it.copy(tab = tab) }
+        // A page still in flight for the previous tab is dropped, so its spinner must not
+        // keep the newly selected tab from paging.
+        mutableSearch.update { it.copy(tab = tab, loadingMore = false) }
         if (mutableSearch.value.resultCount(tab) == 0 &&
             mutableSearch.value.submittedKeyword != null
         ) {
@@ -882,14 +884,43 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         notify("搜索历史已清除")
     }
 
+    fun removeSearchHistory(keyword: String) {
+        settings.removeSearchHistory(keyword)
+        val history = settings.searchHistory()
+        mutableSearch.update { it.copy(history = history) }
+        mutableSettings.update { it.copy(searchHistoryCount = history.size) }
+    }
+
+    /**
+     * Steps back one level at a time: results -> suggestions -> collapsed capsule.
+     *
+     * Results are cleared first so a single back press is always visible; the query stays in the
+     * field so the next keyword can be edited instead of retyped.
+     */
     fun onSearchBack(): Boolean {
         val state = mutableSearch.value
-        if (state.expanded || state.submittedKeyword != null) {
-            if (state.expanded) {
-                mutableSearch.update { it.copy(expanded = false) }
-            } else {
-                mutableSearch.update { it.copy(submittedKeyword = null, songs = emptyList(), playlists = emptyList(), albums = emptyList(), artists = emptyList(), hasMore = false, query = "") }
+        if (state.submittedKeyword != null) {
+            val query = state.query
+            searchRequest?.cancel()
+            mutableSearch.update {
+                it.copy(
+                    submittedKeyword = null,
+                    loading = false,
+                    loadingMore = false,
+                    error = null,
+                    suggestions = emptyList(),
+                    songs = emptyList(),
+                    playlists = emptyList(),
+                    albums = emptyList(),
+                    artists = emptyList(),
+                    hasMore = false,
+                )
             }
+            if (query.isNotBlank()) updateSearchQuery(query)
+            return true
+        }
+        if (state.expanded) {
+            mutableSearch.update { it.copy(expanded = false) }
             return true
         }
         return false
@@ -899,38 +930,51 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         val keyword = mutableSearch.value.submittedKeyword ?: return
         searchRequest?.cancel()
         searchRequest = viewModelScope.launch {
-            mutableSearch.update { it.copy(tab = tab, loading = true, error = null) }
+            mutableSearch.update { it.copy(tab = tab, loading = true, loadingMore = false, error = null) }
             try {
+                // A response that arrives after the user left these results (or searched again)
+                // must not repopulate the surface they are no longer looking at.
+                val current = { mutableSearch.value.submittedKeyword == keyword }
                 when (tab) {
                     SearchTab.Songs -> {
                         val page: SearchSongsPage = repository.searchSongs(keyword, 0, 30)
-                        mutableSearch.update {
-                            it.copy(songs = page.songs, hasMore = page.hasMore, loading = false)
+                        if (current()) {
+                            mutableSearch.update {
+                                it.copy(songs = page.songs, hasMore = page.hasMore, loading = false)
+                            }
                         }
                     }
                     SearchTab.Playlists -> {
                         val page: SearchPlaylistsPage = repository.searchPlaylists(keyword, 0, 30)
-                        mutableSearch.update {
-                            it.copy(playlists = page.playlists, hasMore = page.hasMore, loading = false)
+                        if (current()) {
+                            mutableSearch.update {
+                                it.copy(playlists = page.playlists, hasMore = page.hasMore, loading = false)
+                            }
                         }
                     }
                     SearchTab.Albums -> {
                         val page: SearchAlbumsPage = repository.searchAlbums(keyword, 0, 30)
-                        mutableSearch.update {
-                            it.copy(albums = page.albums, hasMore = page.hasMore, loading = false)
+                        if (current()) {
+                            mutableSearch.update {
+                                it.copy(albums = page.albums, hasMore = page.hasMore, loading = false)
+                            }
                         }
                     }
                     SearchTab.Artists -> {
                         val page: SearchArtistsPage = repository.searchArtists(keyword, 0, 30)
-                        mutableSearch.update {
-                            it.copy(artists = page.artists, hasMore = page.hasMore, loading = false)
+                        if (current()) {
+                            mutableSearch.update {
+                                it.copy(artists = page.artists, hasMore = page.hasMore, loading = false)
+                            }
                         }
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                mutableSearch.update { it.copy(loading = false, error = error.userMessage()) }
+                if (mutableSearch.value.submittedKeyword == keyword) {
+                    mutableSearch.update { it.copy(loading = false, error = error.userMessage()) }
+                }
             }
         }
     }
@@ -948,37 +992,54 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             mutableSearch.update { it.copy(loadingMore = true) }
             try {
+                // Only append to the page the request was started for; a newer keyword or tab
+                // owns the surface now.
+                val current = {
+                    val latest = mutableSearch.value
+                    latest.submittedKeyword == keyword && latest.tab == state.tab
+                }
                 when (state.tab) {
                     SearchTab.Songs -> {
                         val page = repository.searchSongs(keyword, offset, 30)
-                        mutableSearch.update {
-                            it.copy(songs = it.songs + page.songs, hasMore = page.hasMore, loadingMore = false)
+                        if (current()) {
+                            mutableSearch.update {
+                                it.copy(songs = it.songs + page.songs, hasMore = page.hasMore, loadingMore = false)
+                            }
                         }
                     }
                     SearchTab.Playlists -> {
                         val page = repository.searchPlaylists(keyword, offset, 30)
-                        mutableSearch.update {
-                            it.copy(playlists = it.playlists + page.playlists, hasMore = page.hasMore, loadingMore = false)
+                        if (current()) {
+                            mutableSearch.update {
+                                it.copy(playlists = it.playlists + page.playlists, hasMore = page.hasMore, loadingMore = false)
+                            }
                         }
                     }
                     SearchTab.Albums -> {
                         val page = repository.searchAlbums(keyword, offset, 30)
-                        mutableSearch.update {
-                            it.copy(albums = it.albums + page.albums, hasMore = page.hasMore, loadingMore = false)
+                        if (current()) {
+                            mutableSearch.update {
+                                it.copy(albums = it.albums + page.albums, hasMore = page.hasMore, loadingMore = false)
+                            }
                         }
                     }
                     SearchTab.Artists -> {
                         val page = repository.searchArtists(keyword, offset, 30)
-                        mutableSearch.update {
-                            it.copy(artists = it.artists + page.artists, hasMore = page.hasMore, loadingMore = false)
+                        if (current()) {
+                            mutableSearch.update {
+                                it.copy(artists = it.artists + page.artists, hasMore = page.hasMore, loadingMore = false)
+                            }
                         }
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                mutableSearch.update {
-                    it.copy(loadingMore = false, error = error.userMessage())
+                val latest = mutableSearch.value
+                if (latest.submittedKeyword == keyword && latest.tab == state.tab) {
+                    mutableSearch.update {
+                        it.copy(loadingMore = false, error = error.userMessage())
+                    }
                 }
             }
         }

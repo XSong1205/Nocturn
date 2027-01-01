@@ -157,9 +157,10 @@ fun NocturnApp(model: NocturnViewModel) {
         { screen -> ScreenContent(screen = screen, model = model) }
     }
 
-    // Search keeps its own two-level back (close the expanded bar, then clear the results) so a
-    // back gesture on the results page returns to the search landing instead of leaving the app.
-    // Higher-priority handlers (navigation stack, player) are composed after this one.
+    // Search keeps its own two-level back (clear the results, then close the expanded surface) so
+    // a back gesture on the results page returns to the suggestions instead of leaving the app.
+    // Inside the expanded search surface the dialog's own handler takes over; this one covers the
+    // collapsed shell. Higher-priority handlers (navigation stack, player) are composed after it.
     BackHandler(
         enabled = navigation.isTabRoot && navigation.tab == AppTab.Search && !playerVisible &&
             searchBackActive,
@@ -657,6 +658,7 @@ private fun SearchRoute(model: NocturnViewModel) {
         onSuggestionClick = { keyword -> model.submitSearch(keyword) },
         onHotClick = { keyword -> model.submitSearch(keyword) },
         onClearHistory = model::clearSearchHistory,
+        onRemoveHistory = model::removeSearchHistory,
         onTabChange = model::selectSearchTab,
         onLoadMore = model::loadMoreSearch,
         onSongClick = { song, songs ->
