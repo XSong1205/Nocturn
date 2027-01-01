@@ -1,4 +1,4 @@
-# Nocturn 桌面预览版 · Windows x64
+# Nocturn · Windows x64
 
 ## 使用免安装版
 
