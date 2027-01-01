@@ -46,6 +46,7 @@ import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.screens.player.MiniPlayer
 import dev.nocturn.app.ui.screens.player.PlayerScreen
+import dev.nocturn.app.ui.screens.player.PlayerSheetDrag
 import dev.nocturn.app.ui.state.PlaybackMode
 import dev.nocturn.app.ui.state.PlayerUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
@@ -764,6 +765,47 @@ class PlayerScreensTest {
         assertEquals(1, nextCount)
         assertEquals(1, previousCount)
         assertEquals("a horizontal swipe must not open the full player", 0, expandCount)
+    }
+
+    @Test
+    fun diagonalUpwardSwipeOnMiniPlayerPrefersSheetDragOverTrackSkip() {
+        var nextCount = 0
+        var previousCount = 0
+        val sheetDeltas = mutableListOf<Float>()
+        var sheetDragEnds = 0
+        val fakeSheetDrag = object : PlayerSheetDrag {
+            override fun onDragStart() = Unit
+            override fun onDrag(deltaY: Float) { sheetDeltas += deltaY }
+            override fun onDragEnd(velocityY: Float) { sheetDragEnds++ }
+        }
+        compose.setContent {
+            NocturnTheme(themeMode = ThemeMode.Dark) {
+                MiniPlayer(
+                    state = PreviewData.miniPlayerState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    onNext = { nextCount++ },
+                    onPrevious = { previousCount++ },
+                    sheetDrag = fakeSheetDrag,
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("mini-player").performTouchInput {
+            swipe(
+                start = center,
+                end = center.copy(x = center.x - 70f, y = center.y - 240f),
+                durationMillis = 180,
+            )
+        }
+        compose.waitForIdle()
+
+        assertEquals("Diagonal upward pull must not skip forward", 0, nextCount)
+        assertEquals("Diagonal upward pull must not skip backward", 0, previousCount)
+        assertEquals(1, sheetDragEnds)
+        assertTrue("Sheet received the vertical pull", sheetDeltas.sum() < -40f)
     }
 
     @Test

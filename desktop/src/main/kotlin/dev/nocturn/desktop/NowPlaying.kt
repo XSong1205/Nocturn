@@ -45,6 +45,7 @@ internal fun NowPlaying(ui: DesktopState, track: Track) {
     val collapse = { ui.volumeOpen = false; ui.fullPlayer = false }
     DisposableEffect(ui) { onDispose { ui.volumeOpen = false } }
     val artworkState = rememberPlayerArtworkState(song)
+    val swap = rememberPlayerSwapEngine(song)
     val threshold = with(LocalDensity.current) { 140.dp.toPx() }
     var drag by remember { mutableFloatStateOf(0f) }
     val dismiss = Modifier.draggable(
@@ -62,11 +63,14 @@ internal fun NowPlaying(ui: DesktopState, track: Track) {
             onShowLyricsChange = { immersion.reveal(); lyrics = it },
             immersion = immersion, onCollapse = collapse, dismissDrag = dismiss, error = null,
             artwork = { modifier, thumbnail, onClick ->
-                PlayerArtwork(song, artworkState, player.playing, player.loading, modifier, thumbnail, onClick)
+                PlayerArtwork(song, artworkState, swap, player.playing, player.loading, modifier, thumbnail, onClick)
             },
             details = { compact ->
                 SongMenu(ui, track, menu, { menu = it }) {
-                    PlayerSongDetails(song, ui.liked(track), { ui.like(track) }, compact, onMore = { menu = true })
+                    PlayerSongDetails(
+                        liked = ui.liked(track), onToggleLike = { ui.like(track) },
+                        compact = compact, swap = swap, onMore = { menu = true },
+                    )
                 }
             },
             lyrics = { modifier ->
@@ -109,9 +113,9 @@ internal fun NowPlaying(ui: DesktopState, track: Track) {
                             preview = null
                             immersion.reveal()
                         },
-                        onPrevious = { immersion.reveal(); player.previous() },
+                        onPrevious = { immersion.reveal(); swap.expectDirection(-1); player.previous() },
                         onTogglePlay = { immersion.reveal(); player.toggle() },
-                        onNext = { immersion.reveal(); player.next() },
+                        onNext = { immersion.reveal(); swap.expectDirection(1); player.next() },
                         onOpenQueue = { immersion.reveal(); ui.queueOpen = true },
                         lyricsVisible = lyrics,
                         onLyricsVisibleChange = if (showLyricsToggle) {

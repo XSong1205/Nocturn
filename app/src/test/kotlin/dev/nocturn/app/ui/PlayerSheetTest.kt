@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -23,12 +27,20 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import dev.nocturn.app.ui.preview.PreviewData
+import dev.nocturn.app.ui.screens.player.MiniPlayer
+import dev.nocturn.app.ui.screens.player.PlayerScreen
 import dev.nocturn.app.ui.theme.NocturnTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -348,7 +360,10 @@ class PlayerSheetTest {
                 }
                 advanceFrames(1)
             }
-            assertTrue("The preview pulls the player down", playerBounds().top > 1f)
+            assertTrue(
+                "The preview pulls the player down (progress=${sheet.progress}, top=${playerBounds().top})",
+                playerBounds().top > 1f,
+            )
             compose.runOnIdle { backDispatcher.dispatchOnBackCancelled() }
             advanceFrames(120)
             assertEquals(0, collapses)
@@ -357,6 +372,248 @@ class PlayerSheetTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    fun moderateFlingVelocityOpensEvenWhenScreenTravelIsLong() {
+        start()
+        // Simulate a 3x-density phone where mini.top is ~2400px and 1.2 progress/s flings are hard to reach.
+        compose.runOnIdle {
+            sheet.miniBounds = Rect(24f, 2400f, 1020f, 2580f)
+            sheet.containerSize = Size(1080f, 2700f)
+            sheet.onDragStart()
+            sheet.onDrag(-120f)
+            sheet.onDragEnd(-1500f)
+        }
+        compose.waitForIdle()
+        assertEquals("A brisk upward fling expands from a short drag", 1, expands)
+        assertEquals(1f, sheet.progress, 0.001f)
+    }
+
+    @Test
+    fun moderateFlingDownClosesWithoutRequiringAHalfwayDrag() {
+        start()
+        compose.runOnIdle {
+            sheet.miniBounds = Rect(24f, 2400f, 1020f, 2580f)
+            sheet.containerSize = Size(1080f, 2700f)
+        }
+        compose.runOnIdle { visible = true }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            sheet.onDragStart()
+            sheet.onDrag(60f)
+            sheet.onDragEnd(1400f)
+        }
+        compose.waitForIdle()
+        assertEquals(1, collapses)
+        compose.onNodeWithTag("player").assertDoesNotExist()
+    }
+
+    @Test
+    fun pullingBeyondTheEndpointsGivesRubberBandFeedbackAndSpringsBack() {
+        start()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                sheet.onDragStart()
+                sheet.onDrag(400f)
+            }
+            assertEquals("Progress itself never drops below collapsed", 0f, sheet.progress, 0f)
+            assertTrue("Collapsed overscroll gives downward give", sheet.overscrollPx > 0f)
+            assertTrue("Overscroll stays bounded", sheet.overscrollPx <= sheet.maxOverscrollPx + 0.5f)
+            compose.runOnIdle { sheet.onDragEnd(0f) }
+            advanceFrames(150)
+            assertEquals("Overscroll springs back to zero", 0f, sheet.overscrollPx, 0.5f)
+            compose.onNodeWithTag("player").assertDoesNotExist()
+
+            compose.runOnIdle { visible = true }
+            advanceFrames(150)
+            compose.runOnIdle {
+                sheet.onDragStart()
+                sheet.onDrag(-400f)
+            }
+            assertEquals("Progress itself never exceeds full screen", 1f, sheet.progress, 0f)
+            assertTrue("Open overscroll gives upward give", sheet.overscrollPx < 0f)
+            compose.runOnIdle { sheet.onDragEnd(0f) }
+            advanceFrames(150)
+            assertEquals(0f, sheet.overscrollPx, 0.5f)
+            assertEquals(914f, playerBounds().height, 0.5f)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun coverFlightHandsOverBetweenEndpointsAndStaysSquare() {
+        val mini = Rect(22f, 820f, 66f, 864f)
+        val hero = Rect(40f, 180f, 370f, 510f)
+        assertEquals(mini, coverFlightRect(mini, hero, 0f))
+        assertEquals(hero, coverFlightRect(mini, hero, 1f))
+        for (step in 1 until 10) {
+            val rect = coverFlightRect(mini, hero, step / 10f)
+            assertEquals("Cover never stretches out of square", rect.width, rect.height, 0.001f)
+        }
+
+        start()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                sheet.onDragStart()
+                sheet.onDrag(-sheet.miniBounds!!.top * 0.4f)
+            }
+            advanceFrames(2)
+            assertFalse("Without cover anchors the real slots stay visible", sheet.isCoverInFlight())
+            assertEquals(1f, sheet.coverSlotAlpha(), 0f)
+
+            compose.runOnIdle {
+                sheet.miniCoverBounds = mini
+                sheet.heroCoverBounds = hero
+            }
+            assertTrue(sheet.isCoverInFlight())
+            assertEquals("Real cover slots yield to the flight cover mid-morph", 0f, sheet.coverSlotAlpha(), 0f)
+            assertEquals("Mini content fades out by this point", 0f, sheet.miniContentAlpha(), 0f)
+
+            compose.runOnIdle {
+                sheet.onDrag(sheet.miniBounds!!.top * 0.4f)
+                sheet.onDragEnd(0f)
+            }
+            advanceFrames(150)
+            assertFalse(sheet.isCoverInFlight())
+            assertEquals(1f, sheet.coverSlotAlpha(), 0f)
+            assertEquals(1f, sheet.miniContentAlpha(), 0f)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun shellClicksAndSemanticsAreBlockedDuringTransitionAndRestoredAfterClose() {
+        var shellClicks = 0
+        compose.setContent {
+            sheet = rememberPlayerSheetState()
+            NocturnTheme {
+                PlayerNavigationHost(
+                    visible = visible,
+                    onCollapse = { visible = false },
+                    onExpand = { visible = true },
+                    state = sheet,
+                    shell = {
+                        Box(Modifier.fillMaxSize()) {
+                            Button(
+                                onClick = { shellClicks++ },
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 120.dp)
+                                    .testTag("shell-button"),
+                            ) { Text("Shell action") }
+                        }
+                    },
+                    player = { Box(Modifier.fillMaxSize()) },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("shell-button").performClick()
+        assertEquals(1, shellClicks)
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                sheet.onDragStart()
+                sheet.onDrag(-200f)
+            }
+            advanceFrames(2)
+            compose.onNodeWithTag("shell-button").assertDoesNotExist()
+            // Tap where the shell button sits, outside the partially opened sheet window.
+            compose.onRoot().performTouchInput { click(Offset(205f, 150f)) }
+            advanceFrames(2)
+            assertEquals("Shell button underneath must not receive taps mid-transition", 1, shellClicks)
+
+            compose.runOnIdle { sheet.onDragEnd(0f) }
+            advanceFrames(150)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("shell-button").assertExists().performClick()
+        assertEquals(2, shellClicks)
+    }
+
+    @Test
+    fun completingABackGestureCollapsesAndFullySettlesTheSheet() {
+        start()
+        compose.runOnIdle { visible = true }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 100f, 0f, BackEventCompat.EDGE_LEFT))
+                backDispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 100f, 0.6f, BackEventCompat.EDGE_LEFT))
+            }
+            advanceFrames(3)
+            assertTrue("Preview pulls the open sheet down", sheet.progress < 0.95f)
+            compose.runOnIdle { backDispatcher.onBackPressed() }
+            advanceFrames(150)
+            assertEquals(1, collapses)
+            assertEquals(0f, sheet.progress, 0.001f)
+            assertFalse(abs(sheet.overscrollPx) > 0.5f)
+            compose.onNodeWithTag("player").assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun realPlayerCoverTargetsMatchTheDrawnHeroAndDockRectsWhenSettled() {
+        compose.setContent {
+            sheet = rememberPlayerSheetState()
+            NocturnTheme {
+                PlayerNavigationHost(
+                    visible = visible,
+                    onCollapse = { visible = false },
+                    onExpand = { visible = true },
+                    state = sheet,
+                    shell = {
+                        Box(Modifier.fillMaxSize()) {
+                            MiniPlayer(
+                                state = PreviewData.miniPlayerState,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .onGloballyPositioned { sheet.miniBounds = it.boundsInRoot() },
+                                onExpand = { visible = true },
+                                sheetDrag = sheet,
+                            )
+                        }
+                    },
+                    player = {
+                        PlayerScreen(state = PreviewData.playerState, sheetDrag = sheet)
+                    },
+                )
+            }
+        }
+        compose.waitForIdle()
+        val miniCover = sheet.miniCoverBounds!!
+        assertEquals(44f, miniCover.width, 1f)
+        assertEquals(44f, miniCover.height, 1f)
+
+        compose.runOnIdle { visible = true }
+        compose.waitForIdle()
+        assertEquals(1f, sheet.progress, 0.001f)
+        val hero = compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot
+        val reportedHero = sheet.heroCoverBounds!!
+        assertEquals(hero.left, reportedHero.left, 2f)
+        assertEquals(hero.top, reportedHero.top, 2f)
+        assertEquals(hero.width, reportedHero.width, 2f)
+
+        compose.onNodeWithTag("player-toggle-lyrics").performClick()
+        compose.waitForIdle()
+        val dock = compose.onNodeWithTag("player-cover-thumbnail").fetchSemanticsNode().boundsInRoot
+        val reportedDock = sheet.dockCoverBounds!!
+        assertEquals(dock.left, reportedDock.left, 2f)
+        assertEquals(dock.top, reportedDock.top, 2f)
+        assertEquals(dock.width, reportedDock.width, 2f)
     }
 
     @Test

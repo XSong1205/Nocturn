@@ -51,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,11 +66,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -137,6 +142,13 @@ fun PlayerScreen(
     val hasRomanization = remember(state.lyrics) { state.lyrics.lines.any { !it.romanization.isNullOrBlank() } }
     val song = state.song
     val artwork = rememberPlayerArtworkState(song)
+    // One shared conveyor for the whole track unit (cover + title + artist): the same spring
+    // phase drives every surface, so a track change glides as a single widget everywhere.
+    val swap = rememberPlayerSwapEngine(song)
+    val sheetMorph = LocalPlayerMorphBridge.current
+    SideEffect {
+        sheetMorph?.updatePlayerMeta(lyricsVisible = showLyrics, coverBitmap = artwork.presentation?.image)
+    }
     var sharing by retain { mutableStateOf<LyricsShareState?>(null) }
     val lyrics = state.lyrics
     val onLyricLineLongClick: ((Int) -> Unit)? = remember(song, lyrics, showTranslation, showRomanization, artwork) {
@@ -241,6 +253,7 @@ fun PlayerScreen(
                         PlayerArtwork(
                             song = song,
                             artwork = artwork,
+                            swap = swap,
                             playing = state.playing,
                             buffering = state.buffering,
                             modifier = artworkModifier,
@@ -251,7 +264,13 @@ fun PlayerScreen(
                 },
                 details = { compact ->
                     if (song != null) {
-                        PlayerSongDetails(song, state.liked, onToggleLike, compact, onMore = onOpenMore)
+                        PlayerSongDetails(
+                            liked = state.liked,
+                            onToggleLike = onToggleLike,
+                            compact = compact,
+                            swap = swap,
+                            onMore = onOpenMore,
+                        )
                     }
                 },
                 lyrics = { lyricsModifier ->
@@ -306,9 +325,9 @@ fun PlayerScreen(
                             seekPreview = null
                             immersion.reveal()
                         },
-                        onPrevious = { immersion.reveal(); onPrevious() },
+                        onPrevious = { immersion.reveal(); swap.expectDirection(-1); onPrevious() },
                         onTogglePlay = { immersion.reveal(); onTogglePlay() },
-                        onNext = { immersion.reveal(); onNext() },
+                        onNext = { immersion.reveal(); swap.expectDirection(1); onNext() },
                         onOpenQueue = { immersion.reveal(); queueVisible = true },
                         lyricsVisible = showLyrics,
                         onLyricsVisibleChange = if (showLyricsToggle) {
@@ -326,6 +345,8 @@ fun PlayerScreen(
             state = queueState,
             onDismiss = { queueVisible = false },
             onSongClick = { index ->
+                val current = state.currentIndex
+                if (current >= 0) swap.expectDirection(if (index >= current) 1 else -1)
                 queueVisible = false
                 onQueueSongClick(index)
             },
@@ -373,6 +394,15 @@ fun MiniPlayer(
     val currentOnNext by rememberUpdatedState(onNext)
     val currentOnPrevious by rememberUpdatedState(onPrevious)
     val currentSheetDrag by rememberUpdatedState(sheetDrag)
+    val morph = LocalPlayerMorphBridge.current
+    val miniCoverShape = MaterialTheme.shapes.small
+    val miniCoverCornerPx = remember(miniCoverShape, density) {
+        with(density) {
+            val sidePx = 44.dp.toPx()
+            val outline = miniCoverShape.createOutline(Size(sidePx, sidePx), LayoutDirection.Ltr, density)
+            (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 14.dp.toPx()
+        }
+    }
 
     LaunchedEffect(song.id) {
         if (exitSongId != null) {
@@ -468,8 +498,15 @@ fun MiniPlayer(
             velocity.addPosition(change.uptimeMillis, change.position)
             dragX += amount.x
             dragY += amount.y
+            var justLockedVertical = false
             if (axis == 0) {
-                axis = if (abs(dragX) > abs(dragY)) 1 else 2
+                when {
+                    abs(dragY) > abs(dragX) * AXIS_LOCK_BIAS -> {
+                        axis = 2
+                        justLockedVertical = true
+                    }
+                    abs(dragX) > abs(dragY) * AXIS_LOCK_BIAS -> axis = 1
+                }
                 if (axis == 2) currentSheetDrag?.onDragStart()
             }
             if (axis == 1) {
@@ -477,8 +514,8 @@ fun MiniPlayer(
                 val past = abs(dragX) > skipThreshold
                 if (past && !armed) haptics.threshold()
                 armed = past
-            } else {
-                currentSheetDrag?.onDrag(amount.y)
+            } else if (axis == 2) {
+                currentSheetDrag?.onDrag(if (justLockedVertical) dragY else amount.y)
             }
         }
     }
@@ -538,15 +575,35 @@ fun MiniPlayer(
                                 alpha = 1f - (abs(offset) / (size.width * 0.6f)).coerceIn(0f, 0.6f)
                             },
                         ) {
-                            CoverArt(
-                                imageUrl = shown.cover,
-                                modifier = Modifier.size(44.dp),
-                                shape = MaterialTheme.shapes.small,
-                                seed = shown.id.hashCode(),
-                                contentDescription = null,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .then(
+                                        if (morph != null) {
+                                            Modifier.onGloballyPositioned {
+                                                morph.reportMiniCover(it.boundsInRoot(), miniCoverCornerPx)
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            ) {
+                                CoverArt(
+                                    imageUrl = shown.cover,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .graphicsLayer { alpha = morph?.coverSlotAlpha() ?: 1f },
+                                    shape = MaterialTheme.shapes.small,
+                                    seed = shown.id.hashCode(),
+                                    contentDescription = null,
+                                )
+                            }
                             Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .graphicsLayer { alpha = morph?.miniContentAlpha() ?: 1f },
+                            ) {
                                 SongTitleText(
                                     title = shown.name,
                                     style = MaterialTheme.typography.titleSmall,
@@ -568,7 +625,9 @@ fun MiniPlayer(
                             haptics.confirm()
                             onTogglePlay()
                         },
-                        modifier = Modifier.testTag("mini-player-toggle-play"),
+                        modifier = Modifier
+                            .testTag("mini-player-toggle-play")
+                            .graphicsLayer { alpha = morph?.miniContentAlpha() ?: 1f },
                     ) {
                         AnimatedContent(
                             targetState = state.playing,
@@ -590,6 +649,7 @@ fun MiniPlayer(
                     progress = { state.progress.coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .graphicsLayer { alpha = morph?.miniContentAlpha() ?: 1f }
                         .padding(horizontal = 14.dp)
                         .padding(bottom = 8.dp),
                     color = MaterialTheme.colorScheme.primary,
@@ -600,6 +660,9 @@ fun MiniPlayer(
         }
     }
 }
+
+/** A diagonal gesture must lean clearly toward one axis before it locks out the other. */
+private const val AXIS_LOCK_BIAS = 1.15f
 
 // ---------------------------------------------------------------------------------------------
 // Previews

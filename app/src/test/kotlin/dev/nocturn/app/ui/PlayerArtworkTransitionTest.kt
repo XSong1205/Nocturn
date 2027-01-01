@@ -16,16 +16,16 @@ import coil3.size.Size
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
 import dev.nocturn.app.ui.preview.PreviewData
-import dev.nocturn.app.ui.screens.player.PlayerArtworkState
 import dev.nocturn.app.ui.screens.player.rememberPlayerArtworkState
 import dev.nocturn.app.ui.theme.NocturnTheme
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -35,7 +35,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Deterministic Coil requests for the Now Playing artwork hand-off. */
+/**
+ * Deterministic Coil requests for the Now Playing artwork hand-off.
+ *
+ * The swap conveyor owns the track-change motion; these tests pin the commit semantics the
+ * conveyor and the backdrop rely on: the old presentation stands in while the next cover
+ * loads, bitmap and seed color commit together, and a failed cover presents the semantic
+ * fallback instead of a stale bitmap.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -51,7 +58,7 @@ class PlayerArtworkTransitionTest {
     }
 
     @Test
-    fun nextCoverWaitsForExitAndBothLoadsBeforeCommittingColorAndBitmapTogether() {
+    fun nextCoverKeepsTheOldPresentationWhileLoadingThenCommitsBitmapAndColorTogether() {
         val nextSongGate = CompletableDeferred<Unit>()
         val nextRequests = AtomicInteger()
         val loader = imageLoader { chain ->
@@ -63,15 +70,13 @@ class PlayerArtworkTransitionTest {
                 success(chain.request, Red)
             }
         }
+        val nextSong = track(2, "next")
         val song = mutableStateOf<Song?>(track(1, "first"))
         val observed = AtomicReference<Observation?>(null)
         compose.setContent {
             NocturnTheme(themeMode = ThemeMode.Dark) {
                 val state = rememberPlayerArtworkState(song.value, loader)
-                val presentation = state.presentation
-                val alpha = state.alpha.value
-                val scale = state.scale.value
-                SideEffect { observed.set(Observation(presentation, alpha, scale)) }
+                SideEffect { observed.set(Observation(state.presentation, state.presentationFor(nextSong))) }
             }
         }
 
@@ -79,12 +84,12 @@ class PlayerArtworkTransitionTest {
         val first = observed.get()!!.presentation!!
         assertTrue("first cover uses its extracted color", isRed(first.seed))
 
-        compose.runOnIdle { song.value = track(2, "next") }
-        awaitCondition { nextRequests.get() >= 2 && observed.get()!!.alpha < 0.02f }
+        compose.runOnIdle { song.value = nextSong }
+        awaitCondition { nextRequests.get() >= 2 }
         val loading = observed.get()!!
         assertEquals("old artwork stays in composition while loading", 1L, loading.presentation?.key?.songId)
         assertEquals("old bitmap stays attached while loading", first.image, loading.presentation?.image)
-        assertTrue("the old cover is fully shrunk and faded before presentation changes (alpha=${loading.alpha}, scale=${loading.scale})", loading.alpha < 0.02f)
+        assertNull("the next cover is not exposed before its bitmap and color are ready", loading.next)
         assertTrue("both bitmap and color requests started", nextRequests.get() >= 2)
 
         nextSongGate.complete(Unit)
@@ -92,10 +97,7 @@ class PlayerArtworkTransitionTest {
         val committed = observed.get()!!
         assertNotNull("next bitmap is present in the same commit", committed.presentation?.image)
         assertTrue("next backdrop seed comes from the same commit", isBlue(committed.presentation!!.seed))
-
-        awaitCondition { observed.get()!!.alpha > 0.99f }
-        assertTrue("next cover fades in after commit", observed.get()!!.alpha > 0.99f)
-        assertTrue("next cover settles at its resting scale", observed.get()!!.scale in 0.999f..1.001f)
+        assertSame("the committed presentation feeds the swap layers", committed.presentation, committed.next)
     }
 
     @Test
@@ -113,31 +115,30 @@ class PlayerArtworkTransitionTest {
                 success(chain.request, Red)
             }
         }
+        val nextSong = track(2, "next")
         val song = mutableStateOf<Song?>(track(1, "first"))
         val observed = AtomicReference<Observation?>(null)
         compose.setContent {
             NocturnTheme(themeMode = ThemeMode.Dark) {
                 val state = rememberPlayerArtworkState(song.value, loader)
-                val presentation = state.presentation
-                val alpha = state.alpha.value
-                val scale = state.scale.value
-                SideEffect { observed.set(Observation(presentation, alpha, scale)) }
+                SideEffect { observed.set(Observation(state.presentation, state.presentationFor(nextSong))) }
             }
         }
 
         awaitCondition { observed.get()?.presentation?.key?.songId == 1L && observed.get()?.image != null }
-        compose.runOnIdle { song.value = track(2, "next") }
-        awaitCondition { nextImageRequests.get() >= 1 && observed.get()!!.alpha < 0.02f }
+        compose.runOnIdle { song.value = nextSong }
+        awaitCondition { nextImageRequests.get() >= 1 }
 
         // The 480px bitmap has already resolved, but its 128px color extraction is still pending.
         assertEquals("cover and color commit synchronously", 1L, observed.get()?.presentation?.key?.songId)
-        assertTrue("old cover is gone while the background is not yet ready (alpha=${observed.get()!!.alpha}, scale=${observed.get()!!.scale})", observed.get()!!.alpha < 0.02f)
+        assertNull("old cover stands in while the background is not yet ready", observed.get()!!.next)
 
         colorGate.complete(Unit)
         awaitCondition { observed.get()?.presentation?.key?.songId == 2L }
         val committed = observed.get()!!
         assertNotNull("next bitmap revealed only once color is ready", committed.presentation?.image)
         assertTrue("revealed with the extracted next-track color", isBlue(committed.presentation!!.seed))
+        assertSame("the swap layers see the same committed presentation", committed.presentation, committed.next)
     }
 
     @Test
@@ -149,30 +150,28 @@ class PlayerArtworkTransitionTest {
                 success(chain.request, Red)
             }
         }
+        val nextSong = track(2, "missing")
         val song = mutableStateOf<Song?>(track(1, "first"))
         val observed = AtomicReference<Observation?>(null)
         compose.setContent {
             NocturnTheme(themeMode = ThemeMode.Dark) {
                 val state = rememberPlayerArtworkState(song.value, loader)
-                val presentation = state.presentation
-                val alpha = state.alpha.value
-                val scale = state.scale.value
-                SideEffect { observed.set(Observation(presentation, alpha, scale)) }
+                SideEffect { observed.set(Observation(state.presentation, state.presentationFor(nextSong))) }
             }
         }
 
         awaitCondition { observed.get()?.presentation?.key?.songId == 1L && observed.get()?.image != null }
-        compose.runOnIdle { song.value = track(2, "missing") }
-        awaitCondition { observed.get()?.presentation?.key?.songId == 2L && (observed.get()?.alpha ?: 0f) > 0.99f }
+        compose.runOnIdle { song.value = nextSong }
+        awaitCondition { observed.get()?.presentation?.key?.songId == 2L }
         val fallback = observed.get()!!.presentation!!
         assertEquals("the old bitmap is not reused for a failed next cover", null, fallback.image)
         assertTrue("fallback backdrop is a concrete semantic color", fallback.seed != Color.Unspecified)
+        assertSame("the swap layers render the semantic fallback for the failed cover", fallback, observed.get()!!.next)
     }
 
     private data class Observation(
         val presentation: dev.nocturn.app.ui.screens.player.PlayerArtworkPresentation?,
-        val alpha: Float,
-        val scale: Float,
+        val next: dev.nocturn.app.ui.screens.player.PlayerArtworkPresentation?,
     ) {
         val image get() = presentation?.image
     }

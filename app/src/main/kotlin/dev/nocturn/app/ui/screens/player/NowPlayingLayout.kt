@@ -61,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -74,9 +75,12 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -99,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.ui.components.GeneratedCover
 import dev.nocturn.app.ui.components.LikeButton
+import dev.nocturn.app.ui.components.MarqueeText
 import dev.nocturn.app.ui.components.SongTitleText
 import dev.nocturn.app.ui.components.rememberHaptics
 
@@ -133,6 +138,8 @@ internal fun NowPlayingLayout(
         SideEffect { immersion.eligible = !lyricsBesidePlayback }
         val hidden = showLyrics && !lyricsBesidePlayback && immersion.hidden
         LaunchedEffect(hidden) { if (hidden) snapDockLayout = false }
+        val morph = LocalPlayerMorphBridge.current
+        val morphTravelPx = with(LocalDensity.current) { 20.dp.toPx() }
         val controlsActivity = Modifier.controlActivity(immersion)
         val landscape = !lyricsBesidePlayback && maxWidth >= 540.dp && maxWidth > maxHeight
         val compact = maxHeight < 500.dp
@@ -337,7 +344,12 @@ internal fun NowPlayingLayout(
                                     fadeOut(tween(240, delayMillis = 40)) +
                                     slideOutVertically(tween(360, delayMillis = 40, easing = ImmersionEasing)) { it },
                             ) {
-                                Column(Modifier.then(controlsActivity).padding(top = sectionGap)) {
+                                Column(
+                                    Modifier
+                                        .then(controlsActivity)
+                                        .padding(top = sectionGap)
+                                        .morphChromeEntrance(morph, morphTravelPx),
+                                ) {
                                     controls(compact, !compact)
                                 }
                             }
@@ -430,6 +442,31 @@ private fun SinglePaneLyrics(
 
 internal val ImmersionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
+/**
+ * Draw-phase bridge to the Android mini-player sheet host. Lives in this shared file (compiled by
+ * the desktop source set too) so NowPlayingLayout and PlayerArtwork never depend on the Android
+ * sheet class directly. Null on desktop and standalone previews.
+ */
+internal interface PlayerMorphBridge {
+    fun chromeAlpha(): Float
+    fun miniContentAlpha(): Float
+    fun coverSlotAlpha(): Float
+    fun reportCoverBounds(thumbnail: Boolean, coords: LayoutCoordinates)
+    fun releaseCoverBounds(thumbnail: Boolean)
+    fun reportMiniCover(bounds: Rect, cornerRadiusPx: Float)
+    fun updatePlayerMeta(lyricsVisible: Boolean, coverBitmap: ImageBitmap?)
+}
+
+internal val LocalPlayerMorphBridge = staticCompositionLocalOf<PlayerMorphBridge?> { null }
+
+/** Sheet morph only: draw-phase alpha and lift of full-screen chrome, null-safe off the sheet. */
+private fun Modifier.morphChromeEntrance(morph: PlayerMorphBridge?, travelPx: Float): Modifier =
+    if (morph == null) this else graphicsLayer {
+        val alpha = morph.chromeAlpha()
+        this.alpha = alpha
+        translationY = (1f - alpha) * travelPx
+    }
+
 @Composable
 private fun PlayerHeader(
     showLyricsToggle: Boolean,
@@ -441,7 +478,9 @@ private fun PlayerHeader(
     dismissDrag: Modifier,
 ) {
     val haptics = rememberHaptics()
-    Box(modifier) {
+    val morph = LocalPlayerMorphBridge.current
+    val morphTravelPx = with(LocalDensity.current) { 16.dp.toPx() }
+    Box(modifier.morphChromeEntrance(morph, morphTravelPx)) {
         Spacer(Modifier.fillMaxWidth().height(headerHeight).then(dismissDrag).testTag("player-header"))
         Box(
             modifier = Modifier
@@ -590,6 +629,8 @@ private fun CoverAndDetails(
         extraCoverSpacing -> 40.dp
         else -> 16.dp
     }
+    val morph = LocalPlayerMorphBridge.current
+    val morphTravelPx = with(LocalDensity.current) { 16.dp.toPx() }
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -599,7 +640,9 @@ private fun CoverAndDetails(
         ),
     ) {
         artwork(Modifier.weight(1f, fill = false).fillMaxWidth(), false, onArtworkClick)
-        details(compact)
+        Box(Modifier.fillMaxWidth().morphChromeEntrance(morph, morphTravelPx)) {
+            details(compact)
+        }
     }
 }
 
@@ -607,6 +650,7 @@ private fun CoverAndDetails(
 internal fun PlayerArtwork(
     song: Song,
     artwork: PlayerArtworkState,
+    swap: PlayerSwapEngine,
     playing: Boolean,
     buffering: Boolean,
     modifier: Modifier,
@@ -614,6 +658,12 @@ internal fun PlayerArtwork(
     onClick: (() -> Unit)?,
 ) {
     val haptics = rememberHaptics()
+    val morph = LocalPlayerMorphBridge.current
+    if (morph != null) {
+        DisposableEffect(morph, thumbnail) {
+            onDispose { morph.releaseCoverBounds(thumbnail) }
+        }
+    }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight, 440.dp)
         val shape = RoundedCornerShape(percent = 10)
@@ -627,7 +677,6 @@ internal fun PlayerArtwork(
             label = "artwork-playback-scale",
         )
         val shadow = with(LocalDensity.current) { if (thumbnail) 0f else 4.dp.toPx() }
-        val presentation = artwork.presentation
         val clickModifier = if (onClick == null) {
             Modifier
         } else {
@@ -640,37 +689,72 @@ internal fun PlayerArtwork(
                     onClickLabel = if (thumbnail) "查看封面" else "查看歌词",
                 ) { haptics.tap(); onClick() }
         }
+        // The container owns clicks, semantics and the shared cover morph; the swap conveyor
+        // rides inside it, so a track change can never disturb the lyrics hand-off bounds.
         Box(
             modifier = Modifier
                 .size(side)
                 .then(LocalArtworkTransition.current)
                 .testTag(if (thumbnail) "player-cover-thumbnail" else "player-cover")
                 .graphicsLayer {
-                    scaleX = playbackScale * artwork.scale.value
-                    scaleY = playbackScale * artwork.scale.value
-                    alpha = artwork.alpha.value
-                    this.shape = shape
-                    shadowElevation = shadow
+                    scaleX = playbackScale
+                    scaleY = playbackScale
                 }
-                .clip(shape)
+                .then(
+                    if (morph != null) {
+                        Modifier.onGloballyPositioned { coords -> morph.reportCoverBounds(thumbnail, coords) }
+                    } else {
+                        Modifier
+                    },
+                )
                 .then(clickModifier),
             contentAlignment = Alignment.Center,
         ) {
-            if (presentation != null) {
-                val image = presentation.image
-                if (image != null) {
-                    Image(
-                        bitmap = image,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    GeneratedCover(
-                        seed = presentation.key.songId.hashCode(),
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+            TrackSwapLayers(
+                swap = swap,
+                travelScale = if (thumbnail) DockSwapTravelScale else 1f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = morph?.coverSlotAlpha() ?: 1f },
+            ) { track, _ ->
+                PlayerArtworkLayer(track, artwork, shape, shadow)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerArtworkLayer(
+    song: Song,
+    artwork: PlayerArtworkState,
+    shape: RoundedCornerShape,
+    shadow: Float,
+) {
+    // While a track's bitmap is still loading, the newest committed presentation stands in so
+    // the gliding layer never flashes a generated placeholder between songs.
+    val presentation = artwork.presentationFor(song) ?: artwork.presentation
+    Box(
+        modifier = Modifier.fillMaxSize().graphicsLayer {
+            this.shape = shape
+            clip = true
+            shadowElevation = shadow
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (presentation != null) {
+            val image = presentation.image
+            if (image != null) {
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                GeneratedCover(
+                    seed = presentation.key.songId.hashCode(),
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }
@@ -678,41 +762,24 @@ internal fun PlayerArtwork(
 
 @Composable
 internal fun PlayerSongDetails(
-    song: Song,
     liked: Boolean,
     onToggleLike: () -> Unit,
     compact: Boolean,
+    swap: PlayerSwapEngine,
     onMore: (() -> Unit)? = null,
 ) {
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     Row(
         modifier = Modifier.fillMaxWidth().testTag("player-track-details"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AnimatedContent(
-            targetState = song,
-            contentKey = { it.id },
+        // Title and artist ride the same conveyor as the cover: one track unit, one motion.
+        TrackSwapLayers(
+            swap = swap,
+            travelScale = if (compact) DockSwapTravelScale else 1f,
             modifier = Modifier.weight(1f),
-            transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-            label = "track-details",
-        ) { track ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SongTitleText(
-                    title = track.name,
-                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (compact) 1 else 2,
-                    modifier = Modifier.testTag("player-track-title"),
-                )
-                Text(
-                    track.artistText,
-                    style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        ) { track, current ->
+            PlayerTrackText(track, compact, current)
         }
         LikeButton(liked = liked, onToggle = onToggleLike, modifier = Modifier.size(48.dp).testTag("player-like"))
         if (onMore != null) {
@@ -731,6 +798,27 @@ internal fun PlayerSongDetails(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerTrackText(song: Song, compact: Boolean, current: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Single line with an Apple Music style auto scroll: overlong titles and artists
+        // glide instead of being cut with an ellipsis, in every player layout.
+        SongTitleText(
+            title = song.name,
+            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmallEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = if (current) Modifier.testTag("player-track-title") else Modifier,
+            marquee = true,
+        )
+        MarqueeText(
+            text = song.artistText,
+            style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
