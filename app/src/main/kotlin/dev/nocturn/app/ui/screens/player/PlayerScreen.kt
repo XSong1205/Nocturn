@@ -304,7 +304,7 @@ fun PlayerScreen(
                         )
                     }
                 } else null,
-                controls = { compact, showLyricsToggle ->
+                controls = { compact, showLyricsToggle, dockStyle ->
                     PlayerControls(
                         progress = displayedProgress,
                         positionMs = displayedPositionMs,
@@ -319,6 +319,7 @@ fun PlayerScreen(
                             }
                         },
                         compact = compact,
+                        dockStyle = dockStyle,
                         onSeekPreview = { immersion.reveal(); seekPreview = it },
                         onSeekCommit = {
                             seekPreview?.let(onSeek)
@@ -678,6 +679,7 @@ private const val AXIS_LOCK_BIAS = 1.15f
 )
 @Preview(name = "播放器 · 小窗", widthDp = 320, heightDp = 480, showBackground = true)
 @Preview(name = "播放器 · 横向小窗", widthDp = 680, heightDp = 340, showBackground = true)
+@Preview(name = "播放器 · 手机横屏", widthDp = 844, heightDp = 390, showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PlayerScreenPreview() {
     NocturnTheme(themeMode = ThemeMode.System) {

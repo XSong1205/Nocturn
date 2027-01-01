@@ -14,9 +14,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -120,7 +118,7 @@ internal fun NowPlayingLayout(
     details: @Composable (Boolean) -> Unit,
     lyrics: @Composable (Modifier) -> Unit,
     captions: (@Composable () -> Unit)?,
-    controls: @Composable (compact: Boolean, showLyricsToggle: Boolean) -> Unit,
+    controls: @Composable (compact: Boolean, showLyricsToggle: Boolean, dockStyle: PlayerDockStyle) -> Unit,
     immersion: LyricsImmersion,
     modifier: Modifier = Modifier,
 ) {
@@ -153,10 +151,19 @@ internal fun NowPlayingLayout(
             landscape -> 820.dp
             else -> 496.dp
         }
-        val showHeaderToggle = hasSong && compact
-        val headerHeight = if (showHeaderToggle) 48.dp else 32.dp
-        val contentBounds = Modifier.widthIn(max = contentWidth + gutter * 2)
-            .fillMaxWidth().padding(horizontal = gutter)
+        val showHeaderToggle = hasSong && compact && !landscape
+        val headerHeight = when {
+            landscape -> 20.dp
+            showHeaderToggle -> 48.dp
+            else -> 32.dp
+        }
+        val contentBounds = if (landscape) {
+            val landscapeGutter = if (maxWidth < 600.dp) 20.dp else 24.dp
+            Modifier.fillMaxWidth().padding(horizontal = landscapeGutter)
+        } else {
+            Modifier.widthIn(max = contentWidth + gutter * 2)
+                .fillMaxWidth().padding(horizontal = gutter)
+        }
         Column(contentBounds.fillMaxHeight().padding(top = headerHeight)) {
             if (error != null) PlayerErrorBanner(error)
 
@@ -167,14 +174,15 @@ internal fun NowPlayingLayout(
 
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val bottomInset = when {
+                    landscape -> 12.dp
                     compact -> 12.dp
-                    landscape || lyricsBesidePlayback -> 24.dp
+                    lyricsBesidePlayback -> 24.dp
                     else -> (maxHeight * 0.045f).coerceIn(28.dp, 40.dp)
                 }
                 // Keep portrait transport anchored until immersion actually hides it.
                 val snapReveal = snapDockLayout && !hidden
                 val lowerInset = animateDpAsState(
-                    targetValue = if (hidden || (landscape && showLyrics)) 0.dp else bottomInset,
+                    targetValue = if (!landscape && hidden) 0.dp else bottomInset,
                     animationSpec = if (snapReveal) snap() else tween(if (hidden) 400 else 300, easing = ImmersionEasing),
                     label = "player-bottom-inset",
                 )
@@ -200,7 +208,7 @@ internal fun NowPlayingLayout(
                                 compact = compact,
                                 modifier = Modifier.weight(1f).fillMaxWidth().then(dismissDrag),
                             )
-                            controls(compact, false)
+                            controls(compact, false, PlayerDockStyle.Standard)
                         }
                         Surface(
                             modifier = Modifier.weight(1.12f).fillMaxHeight().testTag("player-lyrics-pane"),
@@ -215,59 +223,21 @@ internal fun NowPlayingLayout(
                         }
                     }
 
-                    landscape -> {
-                        val panelWidth = (maxWidth - 24.dp) * (1.1f / 2.1f)
-                        val stageHeight = maxHeight
-                        val lyricWidth = if (hidden) maxWidth else maxWidth - panelWidth - 24.dp
-                        Row(
-                            modifier = Modifier.fillMaxSize().then(bottomPadding),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PlayerStage(
-                                showLyrics = showLyrics,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                cover = {
-                                    artwork(Modifier.fillMaxSize().then(dismissDrag), false) { onShowLyricsChange(true) }
-                                },
-                                lyrics = {
-                                    SinglePaneLyrics(
-                                        artwork, details, lyrics, captions, compact, dismissDrag,
-                                        onArtworkClick = {
-                                            if (hidden) snapDockLayout = true
-                                            onShowLyricsChange(false)
-                                        },
-                                        immersion = immersion, hidden = hidden,
-                                        renderWidth = lyricWidth, renderHeight = stageHeight,
-                                    ) { lyricsBodyTop = it }
-                                },
-                            )
-                            AnimatedVisibility(
-                                visible = !hidden,
-                                enter = if (snapDockLayout) {
-                                    fadeIn(tween(240)) +
-                                        slideInVertically(tween(300, easing = ImmersionEasing)) { it }
-                                } else {
-                                    expandHorizontally(tween(300, easing = ImmersionEasing), expandFrom = Alignment.End) +
-                                        fadeIn(tween(240)) + slideInVertically(tween(300, easing = ImmersionEasing)) { it }
-                                },
-                                exit = shrinkHorizontally(tween(400, easing = ImmersionEasing), shrinkTowards = Alignment.End) +
-                                    fadeOut(tween(240, delayMillis = 40)) +
-                                    slideOutVertically(tween(360, delayMillis = 40, easing = ImmersionEasing)) { it },
-                            ) {
-                                Row {
-                                    Spacer(Modifier.width(24.dp))
-                                    Column(
-                                        modifier = Modifier.width(panelWidth).then(controlsActivity)
-                                            .verticalScroll(rememberScrollState()),
-                                        verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 20.dp),
-                                    ) {
-                                        details(compact)
-                                        controls(compact, !compact)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    landscape -> LandscapeNowPlayingContent(
+                        modifier = Modifier.fillMaxSize().then(bottomPadding),
+                        showLyrics = showLyrics,
+                        onShowLyricsChange = onShowLyricsChange,
+                        dismissDrag = dismissDrag,
+                        artwork = artwork,
+                        details = details,
+                        lyrics = lyrics,
+                        captions = captions,
+                        controls = controls,
+                        controlsActivity = controlsActivity,
+                        immersion = immersion,
+                        hidden = hidden,
+                        onLyricsBodyTopChange = { lyricsBodyTop = it },
+                    )
 
                     else -> {
                         val fontScale = LocalDensity.current.fontScale
@@ -350,7 +320,7 @@ internal fun NowPlayingLayout(
                                         .padding(top = sectionGap)
                                         .morphChromeEntrance(morph, morphTravelPx),
                                 ) {
-                                    controls(compact, !compact)
+                                    controls(compact, !compact, PlayerDockStyle.Standard)
                                 }
                             }
                         }
@@ -367,6 +337,173 @@ internal fun NowPlayingLayout(
             dismissDrag = dismissDrag,
             modifier = contentBounds,
         )
+    }
+}
+
+/**
+ * Phone landscape layout modeled on two-pane reference players:
+ * - Start side: a single large square cover that keeps its position in cover and lyrics modes.
+ * - End side: song title/artist once at the top, followed by the playback dock (cover mode) or
+ *   by the lyrics flow with an auto-hiding floating transport dock (lyrics mode).
+ */
+@Suppress("ModifierParameter")
+@Composable
+private fun LandscapeNowPlayingContent(
+    modifier: Modifier,
+    showLyrics: Boolean,
+    onShowLyricsChange: (Boolean) -> Unit,
+    dismissDrag: Modifier,
+    artwork: @Composable (Modifier, Boolean, (() -> Unit)?) -> Unit,
+    details: @Composable (Boolean) -> Unit,
+    lyrics: @Composable (Modifier) -> Unit,
+    captions: (@Composable () -> Unit)?,
+    controls: @Composable (Boolean, Boolean, PlayerDockStyle) -> Unit,
+    controlsActivity: Modifier,
+    immersion: LyricsImmersion,
+    hidden: Boolean,
+    onLyricsBodyTopChange: (Float) -> Unit,
+) {
+    val morph = LocalPlayerMorphBridge.current
+    val morphTravelPx = with(LocalDensity.current) { 20.dp.toPx() }
+    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+        val paneWidth = maxWidth
+        val paneHeight = maxHeight
+        val coverSide = minOf(paneHeight, paneWidth * 0.44f, 420.dp).coerceAtLeast(96.dp)
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier.width(coverSide).fillMaxHeight(),
+                contentAlignment = Alignment.Center,
+            ) {
+                artwork(Modifier.size(coverSide).then(dismissDrag), false) {
+                    immersion.reveal()
+                    onShowLyricsChange(!showLyrics)
+                }
+            }
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(dismissDrag)
+                        .morphChromeEntrance(morph, morphTravelPx),
+                ) {
+                    details(false)
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (!showLyrics) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .then(controlsActivity)
+                                .morphChromeEntrance(morph, morphTravelPx),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            controls(true, true, PlayerDockStyle.LandscapeCover)
+                        }
+                    } else {
+                        LandscapeLyricsContent(
+                            lyrics = lyrics,
+                            captions = captions,
+                            controls = controls,
+                            controlsActivity = controlsActivity,
+                            morph = morph,
+                            morphTravelPx = morphTravelPx,
+                            immersion = immersion,
+                            hidden = hidden,
+                            onLyricsBodyTopChange = onLyricsBodyTopChange,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Suppress("ModifierParameter")
+@Composable
+private fun LandscapeLyricsContent(
+    lyrics: @Composable (Modifier) -> Unit,
+    captions: (@Composable () -> Unit)?,
+    controls: @Composable (Boolean, Boolean, PlayerDockStyle) -> Unit,
+    controlsActivity: Modifier,
+    morph: PlayerMorphBridge?,
+    morphTravelPx: Float,
+    immersion: LyricsImmersion,
+    hidden: Boolean,
+    onLyricsBodyTopChange: (Float) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { onLyricsBodyTopChange(it.positionInRoot().y) },
+    ) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            lyrics(
+                Modifier.fillMaxSize()
+                    .lyricEdgeFeather(if (hidden) 0.dp else 20.dp)
+                    .clipToBounds(),
+            )
+            if (captions != null) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !hidden,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    enter = fadeIn(tween(220, delayMillis = 60)),
+                    exit = fadeOut(tween(200)),
+                ) {
+                    Surface(
+                        modifier = Modifier.testTag("player-caption-actions"),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = SecondaryControlContainerAlpha),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            captions()
+                        }
+                    }
+                }
+            }
+            // Blank-area recovery target while the compact transport bar is hidden.
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = hidden,
+                    enter = fadeIn(tween(400, easing = ImmersionEasing)),
+                    exit = fadeOut(tween(300, easing = ImmersionEasing)),
+                ) {
+                    Spacer(
+                        Modifier.fillMaxWidth().height(48.dp)
+                            .clickable(
+                                interactionSource = null,
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = "显示播放控件",
+                            ) { immersion.reveal() }
+                            .semantics { contentDescription = "显示播放控件" }
+                            .testTag("player-reveal-controls"),
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = !hidden,
+            modifier = Modifier.fillMaxWidth(),
+            enter = fadeIn(tween(200)) + expandVertically(tween(280, easing = ImmersionEasing), expandFrom = Alignment.Bottom),
+            exit = fadeOut(tween(160)) + shrinkVertically(tween(240, easing = ImmersionEasing), shrinkTowards = Alignment.Bottom),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(controlsActivity)
+                    .morphChromeEntrance(morph, morphTravelPx),
+            ) {
+                controls(true, true, PlayerDockStyle.LandscapeLyrics)
+            }
+        }
     }
 }
 

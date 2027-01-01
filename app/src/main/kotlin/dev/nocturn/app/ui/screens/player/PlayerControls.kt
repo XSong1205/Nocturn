@@ -73,6 +73,13 @@ import kotlin.math.roundToInt
 
 internal const val SecondaryControlContainerAlpha = 0.10f
 
+/** Visual rhythm of the Now Playing playback dock. */
+internal enum class PlayerDockStyle {
+    Standard,
+    LandscapeCover,
+    LandscapeLyrics,
+}
+
 @Composable
 internal fun PlayerControls(
     progress: Float,
@@ -93,6 +100,7 @@ internal fun PlayerControls(
     onLyricsVisibleChange: ((Boolean) -> Unit)? = null,
     extraAction: (@Composable () -> Unit)? = null,
     supportingPopup: (@Composable () -> Unit)? = null,
+    dockStyle: PlayerDockStyle = PlayerDockStyle.Standard,
 ) {
     val haptics = rememberHaptics()
     val queueButton: @Composable () -> Unit = {
@@ -108,6 +116,105 @@ internal fun PlayerControls(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("player-dock")) {
+        if (dockStyle == PlayerDockStyle.LandscapeLyrics) {
+            // Slim single-row transport under the landscape lyrics so it never covers the active line.
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onLyricsVisibleChange != null) {
+                        PlayerLyricsAction(lyricsVisible, onLyricsVisibleChange)
+                    }
+                    PlayerSkipButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        description = "上一首",
+                        compact = true,
+                        onClick = { haptics.step(); onPrevious() },
+                        modifier = Modifier.testTag("player-previous"),
+                    )
+                    PlayerPrimaryButton(
+                        playing = playing,
+                        compact = true,
+                        onClick = onTogglePlay,
+                    )
+                    PlayerSkipButton(
+                        icon = Icons.Rounded.SkipNext,
+                        description = "下一首",
+                        compact = true,
+                        onClick = { haptics.step(); onNext() },
+                        modifier = Modifier.testTag("player-next"),
+                    )
+                    extraAction?.invoke()
+                    queueButton()
+                }
+                supportingPopup?.invoke()
+            }
+            return@BoxWithConstraints
+        }
+        if (dockStyle == PlayerDockStyle.LandscapeCover) {
+            // Phone landscape follows a wide horizontal dock rhythm: full-width progress bar on
+            // top, widely spaced transport in the middle, and ungrouped utility actions below.
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PlayerProgressSection(
+                    progress = progress,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    inlineTimeline = false,
+                    playing = playing,
+                    buffering = buffering,
+                    seeking = seeking,
+                    onSeekPreview = onSeekPreview,
+                    onSeekCommit = onSeekCommit,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlayerSkipButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        description = "上一首",
+                        compact = true,
+                        onClick = { haptics.step(); onPrevious() },
+                        modifier = Modifier.testTag("player-previous"),
+                    )
+                    PlayerPrimaryButton(
+                        playing = playing,
+                        compact = true,
+                        onClick = onTogglePlay,
+                    )
+                    PlayerSkipButton(
+                        icon = Icons.Rounded.SkipNext,
+                        description = "下一首",
+                        compact = true,
+                        onClick = { haptics.step(); onNext() },
+                        modifier = Modifier.testTag("player-next"),
+                    )
+                }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (extraAction != null) Arrangement.SpaceEvenly else Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (onLyricsVisibleChange != null) {
+                            PlayerLyricsAction(lyricsVisible, onLyricsVisibleChange)
+                        }
+                        modeButton()
+                        extraAction?.invoke()
+                        queueButton()
+                    }
+                    supportingPopup?.invoke()
+                }
+            }
+            return@BoxWithConstraints
+        }
         val compactTransport = compact || maxWidth < 240.dp
         val inlineActions = compact && maxWidth >= 264.dp && extraAction == null
         val inlineTimeline = useInlineTimeline(compact || extraAction != null, maxWidth, LocalDensity.current.fontScale)

@@ -84,16 +84,18 @@ internal fun NowPlaying(ui: DesktopState, track: Track) {
                         { immersion.reveal(); player.showTranslation = it }, { immersion.reveal(); player.showRomanization = it })
                 }
             } else null,
-            controls = { compact, showLyricsToggle ->
+            controls = { compact, showLyricsToggle, dockStyle ->
                 val duration = player.durationMs
                 val position = preview?.let { (it * duration).roundToLong() } ?: player.positionMs
                 // Preserve room for the popover below the capsule, even in a maximised window.
                 // Opening it must not resize the cover or displace the transport under the mouse.
-                Column(Modifier.fillMaxWidth().padding(bottom = 56.dp)) {
+                val bottomRoom = if (dockStyle == PlayerDockStyle.LandscapeCover) 24.dp else 56.dp
+                Column(Modifier.fillMaxWidth().padding(bottom = bottomRoom)) {
                     PlayerControls(
                         progress = (position.toFloat() / duration.coerceAtLeast(1L)).coerceIn(0f, 1f),
                         positionMs = position, durationMs = duration, playing = player.playing,
                         buffering = player.loading, seeking = preview != null, compact = compact,
+                        dockStyle = dockStyle,
                         modeButton = { ModeMenu(player) },
                         extraAction = {
                             ActionIcon(player.volumeIcon, "调节音量") {

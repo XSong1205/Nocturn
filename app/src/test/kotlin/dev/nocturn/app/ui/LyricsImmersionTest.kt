@@ -138,31 +138,28 @@ class LyricsImmersionTest {
 
     @Test
     @Config(qualifiers = "w680dp-h340dp-land")
-    fun directThumbnailTapInLandscapeAlsoStaysInsideTheCoverEnvelope() {
+    fun landscapeKeepsLargeCoverFixedWhileLyricsAndImmersiveControlsToggle() {
         setLyrics()
-        hideControls()
-        val small = compose.onNodeWithTag("player-cover-thumbnail").fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithTag("player-cover-thumbnail").performClick()
-        compose.waitForIdle()
-        val frames = buildList {
-            repeat(80) {
-                compose.mainClock.advanceTimeBy(16)
-                add(compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot)
-            }
-        }
-        compose.mainClock.advanceTimeBy(1_000)
-        val settled = compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot
-        frames.forEachIndexed { index, bounds ->
-            assertTrue(
-                "landscape frame $index escaped the shared-element envelope: $bounds, settled=$settled",
-                bounds.left >= minOf(small.left, settled.left) - 1f &&
-                    bounds.top >= minOf(small.top, settled.top) - 1f &&
-                    bounds.right <= maxOf(small.right, settled.right) + 1f &&
-                    bounds.bottom <= maxOf(small.bottom, settled.bottom) + 1f,
-            )
-        }
-        assertTrue("landscape cover expands from thumbnail size", settled.width > small.width)
+        val cover = compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("player-cover-thumbnail").assertDoesNotExist()
         compose.onNodeWithTag("player-dock").assertIsDisplayed()
+        hideControls()
+        assertEquals(cover, compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot)
+        assertTrue("lyrics sit to the right of the cover", compose.onNodeWithTag("player-lyrics-list").fetchSemanticsNode().boundsInRoot.left > cover.right)
+
+        compose.onNodeWithTag("player-reveal-controls").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag("player-dock").assertIsDisplayed()
+        compose.onNodeWithTag("lyrics-translation").assertIsDisplayed()
+
+        compose.onNodeWithTag("player-toggle-lyrics").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("player-lyrics-list").assertDoesNotExist()
+        compose.onNodeWithTag("player-cover").assertIsDisplayed()
+        compose.onNodeWithTag("player-dock").assertIsDisplayed()
+        assertEquals(cover, compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot)
     }
 
     @Test
@@ -233,10 +230,10 @@ class LyricsImmersionTest {
 
     @Test
     @Config(qualifiers = "w680dp-h340dp-land")
-    fun shortLandscapeExpandsLyricsAndKeepsCoverEntrance() {
+    fun shortLandscapeImmersiveLyricsNeverRewrapAndKeepCoverVisible() {
         setLyrics()
         val list = compose.onNodeWithTag("player-lyrics-list")
-        val width = list.fetchSemanticsNode().boundsInRoot.width
+        val initialBounds = list.fetchSemanticsNode().boundsInRoot
         val measuredWidths = mutableSetOf<Int>()
         compose.mainClock.advanceTimeBy(3_920)
         repeat(32) {
@@ -244,11 +241,18 @@ class LyricsImmersionTest {
             measuredWidths += list.fetchSemanticsNode().size.width
             compose.onNode(lyricRow(2), useUnmergedTree = true).assertExists()
         }
-        assertTrue("text wraps only at the two endpoint widths", measuredWidths.size == 2)
+        assertEquals("lyrics keep a single line-break width while docked", 1, measuredWidths.size)
         hideControls()
-        assertTrue(compose.onNodeWithTag("player-lyrics-list").fetchSemanticsNode().boundsInRoot.width > width)
+        val immersiveBounds = list.fetchSemanticsNode().boundsInRoot
+        assertEquals(initialBounds.width, immersiveBounds.width, 1f)
+        assertTrue(immersiveBounds.height >= initialBounds.height)
+        compose.onNodeWithTag("player-cover").assertIsDisplayed()
         capture("player-lyrics-immersive-landscape.png")
-        compose.onNodeWithTag("player-cover-thumbnail").performClick()
+        compose.onNodeWithTag("player-reveal-controls").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag("player-dock").assertIsDisplayed()
+        compose.onNodeWithTag("player-toggle-lyrics").performClick()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithTag("player-cover").assertIsDisplayed()

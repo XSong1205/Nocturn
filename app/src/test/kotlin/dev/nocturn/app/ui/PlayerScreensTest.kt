@@ -919,14 +919,63 @@ class PlayerScreensTest {
         val dock = compose.onNodeWithTag("player-dock").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("cover and controls should be side by side", artwork.right < dock.left)
         assertTrue("landscape should retain a large cover", artwork.width >= 200 * compose.density.density)
+        compose.onNodeWithTag("player-cover-thumbnail").assertDoesNotExist()
+        compose.onNodeWithTag("player-toggle-lyrics").assertIsDisplayed()
         capture("player-short-landscape-cover.png")
 
         compose.onNodeWithTag("player-toggle-lyrics").performClick()
         waitForLyricRow(compose, 2)
         val lyrics = compose.onNodeWithTag("player-lyrics-list").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("lyrics should stay beside the controls", lyrics.right < dock.left)
+        assertTrue("lyrics belong on the right pane beside the cover", artwork.right < lyrics.left)
+        assertEquals("cover stays put when switching to lyrics", artwork, compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithTag("player-track-details").assertIsDisplayed()
+        assertEquals(1, compose.onAllNodesWithTag("player-track-details").fetchSemanticsNodes().size)
         compose.onNodeWithTag("lyrics-translation").assertIsDisplayed()
         capture("player-short-landscape-lyrics.png")
+    }
+
+    @Test
+    @Config(qualifiers = "w844dp-h390dp-land")
+    fun phoneLandscapeMatchesReferenceTwoPaneRhythmWithoutDuplicateSongInfo() {
+        setPlayer(state = PreviewData.bilingualPlayerState)
+        val dp = compose.density.density
+        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val cover = compose.onNodeWithTag("player-cover").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val details = compose.onNodeWithTag("player-track-details").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val seek = compose.onNodeWithTag("player-seek").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val play = compose.onNodeWithTag("player-toggle-play").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val toggle = compose.onNodeWithTag("player-toggle-lyrics").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val queue = compose.onNodeWithTag("player-queue").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        assertTrue("cover starts close to the leading edge: cover=$cover root=$rootBounds", cover.left <= 40 * dp)
+        assertTrue("cover has compact top and bottom margins: cover=$cover root=$rootBounds", cover.top <= 36 * dp && rootBounds.bottom - cover.bottom <= 40 * dp)
+        assertTrue("cover stays square: $cover", kotlin.math.abs(cover.width - cover.height) <= 1f)
+        assertTrue(
+            "details, progress and transport form the right pane: cover=$cover details=$details seek=$seek play=$play",
+            cover.right < details.left && kotlin.math.abs(details.left - seek.left) <= 16 * dp && seek.bottom <= play.top,
+        )
+        assertTrue(
+            "lyrics, mode and queue form the bottom action row: toggle=$toggle play=$play queue=$queue",
+            toggle.top >= play.bottom - dp && toggle.center.x < play.center.x && queue.center.x > play.center.x,
+        )
+        assertEquals(1, compose.onAllNodesWithTag("player-track-details").fetchSemanticsNodes().size)
+        capture("player-phone-landscape-cover.png")
+
+        compose.onNodeWithTag("player-toggle-lyrics").performClick().assertIsOn()
+        waitForLyricRow(compose, 2)
+        val lyrics = compose.onNodeWithTag("player-lyrics-list").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("lyrics sit below the single song header on the right", cover.right < lyrics.left && lyrics.left <= details.left + 1f && lyrics.top >= details.bottom)
+        assertEquals(cover, compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot)
+        assertEquals(details.top, compose.onNodeWithTag("player-track-details").fetchSemanticsNode().boundsInRoot.top, dp)
+        assertEquals(1, compose.onAllNodesWithTag("player-track-details").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("player-cover-thumbnail").assertDoesNotExist()
+        capture("player-phone-landscape-lyrics-controls.png")
+
+        // Tapping the large cover toggles back to the transport view.
+        compose.onNodeWithTag("player-cover").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("player-toggle-lyrics").assertIsOff()
+        assertEquals(cover, compose.onNodeWithTag("player-cover").fetchSemanticsNode().boundsInRoot)
     }
 
     @Test
