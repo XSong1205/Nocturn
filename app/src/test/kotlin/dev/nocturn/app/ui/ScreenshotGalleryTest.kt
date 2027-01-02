@@ -96,6 +96,9 @@ class ScreenshotGalleryTest {
                                     suggestions = listOf("周杰伦", "周传雄", "告白气球"),
                                 ),
                             )
+                            GalleryTarget.SearchModeIdle -> SearchScreen(
+                                state = PreviewData.searchIdle.copy(expanded = true),
+                            )
                             GalleryTarget.SearchResults -> SearchScreen(
                                 state = PreviewData.searchResults,
                             )
@@ -236,6 +239,7 @@ class ScreenshotGalleryTest {
         Search("search-idle-light", false),
         SearchDark("search-idle-dark", true),
         SearchMode("search-mode-light", false),
+        SearchModeIdle("search-mode-idle-light", false),
         SearchResults("search-results-light", false),
         SearchResultsDark("search-results-dark", true),
         Library("library-light", false),

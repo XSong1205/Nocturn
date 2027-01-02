@@ -95,44 +95,24 @@ class SearchLibraryScreensTest {
     // ---------------------------------------------------------------------------------------
 
     @Test
-    fun searchLandingShowsQuickEntriesHotKeywordsHistoryAndPicks() {
+    fun searchLandingShowsHistoryHotKeywordsAndPicks() {
         setScreen { SearchScreen(state = PreviewData.searchIdle) }
         compose.waitForIdle()
 
         compose.onNodeWithTag("search-input").assertExists()
         compose.onNodeWithTag("search-landing").assertExists()
-        compose.onNodeWithTag("search-quick-daily").assertExists()
-        compose.onNodeWithTag("search-quick-liked").assertExists()
-        compose.onNodeWithTag("search-quick-recent").assertExists()
-        compose.onNodeWithTag("search-quick-roaming").assertExists()
-        assertTrue(compose.onAllNodesWithTag("search-hot").fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodesWithTag("search-history").fetchSemanticsNodes().isNotEmpty())
-        compose.onNodeWithText("热门搜索").assertExists()
         compose.onNodeWithText("搜索历史").assertExists()
-        compose.onNodeWithText("猜你喜欢").assertExists()
         compose.onNodeWithTag("search-clear-history").assertExists()
+        // The shelf and the ranked card sit further down the lazy list, so scroll to them.
+        compose.onNodeWithTag("search-landing").performScrollToNode(hasTestTag("search-picks"))
+        assertTrue(compose.onAllNodesWithTag("search-picks").fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("猜你喜欢").assertExists()
+        compose.onNodeWithTag("search-landing").performScrollToNode(hasTestTag("search-hot"))
+        assertTrue(compose.onAllNodesWithTag("search-hot").fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("热门搜索").assertExists()
         // The landing page never shows the back arrow of the search mode.
         compose.onNodeWithTag("search-back").assertDoesNotExist()
-    }
-
-    @Test
-    fun quickEntriesReportTheirActions() {
-        var daily = 0
-        var roaming = 0
-        setScreen {
-            SearchScreen(
-                state = PreviewData.searchIdle,
-                onOpenDailySongs = { daily += 1 },
-                onOpenRoaming = { roaming += 1 },
-            )
-        }
-        compose.waitForIdle()
-
-        compose.onNodeWithTag("search-quick-daily").performClick()
-        compose.onNodeWithTag("search-quick-roaming").performClick()
-
-        assertEquals(1, daily)
-        assertEquals(1, roaming)
     }
 
     @Test
@@ -196,6 +176,7 @@ class SearchLibraryScreensTest {
         }
         compose.waitForIdle()
 
+        compose.onNodeWithTag("search-landing").performScrollToNode(hasTestTag("search-hot"))
         compose.onAllNodesWithTag("search-hot")[0].performClick()
 
         assertEquals(PreviewData.searchIdle.hotKeywords.first(), clicked)
