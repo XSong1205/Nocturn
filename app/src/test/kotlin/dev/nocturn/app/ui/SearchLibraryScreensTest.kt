@@ -95,17 +95,78 @@ class SearchLibraryScreensTest {
     // ---------------------------------------------------------------------------------------
 
     @Test
-    fun searchLandingShowsHotKeywordsHistoryAndInput() {
+    fun searchLandingShowsQuickEntriesHotKeywordsHistoryAndPicks() {
         setScreen { SearchScreen(state = PreviewData.searchIdle) }
         compose.waitForIdle()
 
         compose.onNodeWithTag("search-input").assertExists()
+        compose.onNodeWithTag("search-landing").assertExists()
+        compose.onNodeWithTag("search-quick-daily").assertExists()
+        compose.onNodeWithTag("search-quick-liked").assertExists()
+        compose.onNodeWithTag("search-quick-recent").assertExists()
+        compose.onNodeWithTag("search-quick-roaming").assertExists()
         assertTrue(compose.onAllNodesWithTag("search-hot").fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodesWithTag("search-history").fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithText("热门搜索").assertExists()
         compose.onNodeWithText("搜索历史").assertExists()
-        compose.onNodeWithTag("search-default-keyword").assertDoesNotExist()
+        compose.onNodeWithText("猜你喜欢").assertExists()
         compose.onNodeWithTag("search-clear-history").assertExists()
+        // The landing page never shows the back arrow of the search mode.
+        compose.onNodeWithTag("search-back").assertDoesNotExist()
+    }
+
+    @Test
+    fun quickEntriesReportTheirActions() {
+        var daily = 0
+        var roaming = 0
+        setScreen {
+            SearchScreen(
+                state = PreviewData.searchIdle,
+                onOpenDailySongs = { daily += 1 },
+                onOpenRoaming = { roaming += 1 },
+            )
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("search-quick-daily").performClick()
+        compose.onNodeWithTag("search-quick-roaming").performClick()
+
+        assertEquals(1, daily)
+        assertEquals(1, roaming)
+    }
+
+    @Test
+    fun pickingFromTheShelfReportsSongAndList() {
+        var clickedSong: Song? = null
+        var clickedList: List<Song>? = null
+        setScreen {
+            SearchScreen(
+                state = PreviewData.searchIdle,
+                onSongClick = { song, songs ->
+                    clickedSong = song
+                    clickedList = songs
+                },
+            )
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("search-landing").performScrollToNode(hasTestTag("search-picks"))
+        compose.onAllNodesWithTag("search-picks")[0].performClick()
+
+        assertTrue(clickedSong != null)
+        assertEquals(PreviewData.searchIdle.recommendedSongs, clickedList)
+    }
+
+    @Test
+    fun refreshingTheShelfReportsBack() {
+        var refreshed = 0
+        setScreen { SearchScreen(state = PreviewData.searchIdle, onRefresh = { refreshed += 1 }) }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("search-landing").performScrollToNode(hasTestTag("search-refresh"))
+        compose.onNodeWithTag("search-refresh").performClick()
+
+        assertEquals(1, refreshed)
     }
 
     @Test
@@ -170,9 +231,20 @@ class SearchLibraryScreensTest {
             )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("search-expanded-input").performTextInput("x")
+        compose.onNodeWithTag("search-input").performTextInput("x")
         compose.waitForIdle()
         assertEquals("x", queried)
+    }
+
+    @Test
+    fun resultsReplaceTheSuggestionsInTheSamePage() {
+        setScreen { SearchScreen(state = PreviewData.searchResults) }
+        compose.waitForIdle()
+
+        // One page: the result tabs take the place of the suggestion list, no second screen.
+        compose.onNodeWithTag("search-tabs").assertExists()
+        compose.onNodeWithTag("search-suggestions").assertDoesNotExist()
+        compose.onNodeWithTag("search-landing").assertDoesNotExist()
     }
 
     @Test
@@ -201,6 +273,7 @@ class SearchLibraryScreensTest {
         setScreen {
             SearchScreen(
                 state = PreviewData.searchIdle.copy(
+                    expanded = true,
                     query = "晴",
                     suggestions = listOf("晴天", "晴天 - 周杰伦"),
                 ),
@@ -209,39 +282,17 @@ class SearchLibraryScreensTest {
         }
         compose.waitForIdle()
 
+        // The suggestion list lives in the search mode, where the direct entry, the highlighted
+        // matches and the fill action share one surface.
+        compose.onNodeWithTag("search-direct-query").assertExists()
         assertTrue(compose.onAllNodesWithTag("search-suggestion").fetchSemanticsNodes().isNotEmpty())
         compose.onAllNodesWithTag("search-suggestion")[0].performClick()
 
-assertEquals("晴天", suggestion)
+        assertEquals("晴天", suggestion)
     }
 
     @Test
-    fun expandedSearchShowsExploreContentInTheExpandedSurface() {
-        setScreen { SearchScreen(state = PreviewData.searchIdle.copy(expanded = true)) }
-        compose.waitForIdle()
-
-        // The landing page stays behind the full-screen surface; only the expanded surface offers
-        // the per-item history rows and its own input field.
-        compose.onNodeWithTag("search-expanded").assertExists()
-        compose.onNodeWithTag("search-expanded-input").assertExists()
-        assertEquals(
-            PreviewData.searchIdle.history.size,
-            compose.onAllNodesWithTag("search-history-row").fetchSemanticsNodes().size,
-        )
-        assertTrue(compose.onAllNodesWithTag("search-hot").fetchSemanticsNodes().isNotEmpty())
-    }
-
-    @Test
-    fun collapsedSearchHidesTheExitAction() {
-        setScreen { SearchScreen(state = PreviewData.searchIdle) }
-        compose.waitForIdle()
-
-        compose.onNodeWithTag("search-expanded-close").assertDoesNotExist()
-        compose.onNodeWithTag("search-clear-query").assertDoesNotExist()
-    }
-
-    @Test
-    fun expandedSearchListsHistoryRowsWithSingleItemRemoval() {
+    fun searchModeListsHistoryRowsWithSingleItemRemoval() {
         var removed: String? = null
         setScreen {
             SearchScreen(
@@ -251,13 +302,26 @@ assertEquals("晴天", suggestion)
         }
         compose.waitForIdle()
 
+        // The search mode replaces the landing page in place: the history becomes rows that can be
+        // removed one by one, and the landing chips are gone.
+        compose.onNodeWithTag("search-suggestions").assertExists()
         assertEquals(
             PreviewData.searchIdle.history.size,
             compose.onAllNodesWithTag("search-history-row").fetchSemanticsNodes().size,
         )
+        assertTrue(compose.onAllNodesWithTag("search-hot").fetchSemanticsNodes().isNotEmpty())
         compose.onAllNodesWithTag("search-history-remove")[0].performClick()
 
         assertEquals(PreviewData.searchIdle.history.first(), removed)
+    }
+
+    @Test
+    fun collapsedSearchHidesTheExitAction() {
+        setScreen { SearchScreen(state = PreviewData.searchIdle) }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("search-back").assertDoesNotExist()
+        compose.onNodeWithTag("search-clear-query").assertDoesNotExist()
     }
 
     @Test
@@ -290,7 +354,7 @@ assertEquals("晴天", suggestion)
         setScreen { SearchScreen(state = PreviewData.searchResults, onBack = { backs += 1 }) }
         compose.waitForIdle()
 
-        compose.onNodeWithTag("search-expanded-close").performClick()
+        compose.onNodeWithTag("search-back").performClick()
 
         assertEquals(1, backs)
     }

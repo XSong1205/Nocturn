@@ -25,6 +25,8 @@ data class SearchUiState(
     val defaultKeyword: DefaultSearchKeyword? = null,
     val history: List<String> = emptyList(),
     val suggestions: List<String> = emptyList(),
+    /** "猜你喜欢" shelf on the landing page; empty while the picks are still loading. */
+    val recommendedSongs: List<Song> = emptyList(),
     val songs: List<Song> = emptyList(),
     val playlists: List<PlaylistSummary> = emptyList(),
     val albums: List<AlbumSummary> = emptyList(),

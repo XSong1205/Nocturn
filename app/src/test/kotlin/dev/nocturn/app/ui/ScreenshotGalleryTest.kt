@@ -88,8 +88,19 @@ class ScreenshotGalleryTest {
                             )
                             GalleryTarget.HomeAnonymous -> HomeScreen(state = PreviewData.homeStateAnonymous)
                             GalleryTarget.Search -> SearchScreen(state = PreviewData.searchIdle)
+                            GalleryTarget.SearchDark -> SearchScreen(state = PreviewData.searchIdle)
+                            GalleryTarget.SearchMode -> SearchScreen(
+                                state = PreviewData.searchIdle.copy(
+                                    expanded = true,
+                                    query = "周",
+                                    suggestions = listOf("周杰伦", "周传雄", "告白气球"),
+                                ),
+                            )
                             GalleryTarget.SearchResults -> SearchScreen(
-                                state = PreviewData.searchResults.copy(expanded = false),
+                                state = PreviewData.searchResults,
+                            )
+                            GalleryTarget.SearchResultsDark -> SearchScreen(
+                                state = PreviewData.searchResults,
                             )
                             GalleryTarget.Library -> LibraryScreen(state = PreviewData.libraryLoggedIn)
                             GalleryTarget.LibraryAnonymous -> LibraryScreen(state = PreviewData.libraryAnonymous)
@@ -223,7 +234,10 @@ class ScreenshotGalleryTest {
         HomeUnlocked("home-free-listen-unlocked-light", false),
         HomeAnonymous("home-anonymous-light", false),
         Search("search-idle-light", false),
+        SearchDark("search-idle-dark", true),
+        SearchMode("search-mode-light", false),
         SearchResults("search-results-light", false),
+        SearchResultsDark("search-results-dark", true),
         Library("library-light", false),
         LibraryAnonymous("library-anonymous-light", false),
         Playlist("playlist-light", false),

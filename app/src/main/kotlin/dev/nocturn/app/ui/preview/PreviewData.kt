@@ -295,6 +295,7 @@ object PreviewData {
         hotKeywords = listOf("晴天", "夜曲", "海阔天空", "起风了", "慢慢喜欢你", "小情歌"),
         defaultKeyword = DefaultSearchKeyword(keyword = "晴天", display = "晴天"),
         history = listOf("周杰伦", "华语流行"),
+        recommendedSongs = songs,
     )
 
     val searchResults = SearchUiState(

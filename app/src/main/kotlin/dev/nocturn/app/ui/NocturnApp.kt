@@ -659,6 +659,7 @@ private fun SearchRoute(model: NocturnViewModel) {
         onHotClick = { keyword -> model.submitSearch(keyword) },
         onClearHistory = model::clearSearchHistory,
         onRemoveHistory = model::removeSearchHistory,
+        onRefresh = model::refreshSearchLanding,
         onTabChange = model::selectSearchTab,
         onLoadMore = model::loadMoreSearch,
         onSongClick = { song, songs ->
@@ -668,6 +669,10 @@ private fun SearchRoute(model: NocturnViewModel) {
         onPlaylistClick = rememberResumedNavigation(model::openPlaylist),
         onAlbumClick = rememberResumedNavigation(model::openAlbum),
         onArtistClick = rememberResumedNavigation(model::openArtist),
+        onOpenDailySongs = dropUnlessResumed { model.openDailySongs() },
+        onOpenLikedSongs = dropUnlessResumed { model.openLikedSongs() },
+        onOpenRecentSongs = dropUnlessResumed { model.openRecentSongs() },
+        onOpenRoaming = dropUnlessResumed { model.openRoaming() },
         onBack = { model.onSearchBack() },
         onRetry = model::retrySearch,
         onExpand = model::expandSearch,

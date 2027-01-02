@@ -6,8 +6,17 @@
 
 package dev.nocturn.app.ui.screens.search
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ScrollState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,51 +34,43 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.ExpandedFullScreenSearchBar
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.SearchBarValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
@@ -81,44 +82,50 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.nocturn.app.data.model.AlbumSummary
-import dev.nocturn.app.data.model.ArtistSummary
-import dev.nocturn.app.data.model.DefaultSearchKeyword
 import dev.nocturn.app.data.model.Song
 import dev.nocturn.app.data.model.ThemeMode
-import dev.nocturn.app.ui.components.CoverArt
-import dev.nocturn.app.ui.components.EmptyState
-import dev.nocturn.app.ui.components.LocalBottomChromePadding
-import dev.nocturn.app.ui.components.PlaylistCard
-import dev.nocturn.app.ui.components.ScreenError
-import dev.nocturn.app.ui.components.ScreenLoading
+import dev.nocturn.app.ui.components.SectionHeader
+import dev.nocturn.app.ui.components.SongListDensity
+import dev.nocturn.app.ui.components.SongTitleText
 import dev.nocturn.app.ui.components.bottomContentPadding
 import dev.nocturn.app.ui.components.rememberHaptics
-import dev.nocturn.app.ui.components.songListColumns
-import dev.nocturn.app.ui.components.songListItems
 import dev.nocturn.app.ui.preview.PreviewData
 import dev.nocturn.app.ui.state.SearchTab
 import dev.nocturn.app.ui.state.SearchUiState
 import dev.nocturn.app.ui.theme.NocturnTheme
-import dev.nocturn.app.ui.util.formatCount
 
 private const val DEFAULT_SEARCH_PLACEHOLDER = "搜索歌曲、歌手、歌单或专辑"
 
 /**
- * Search screen built from the Material 3 Expressive search components.
+ * The three surfaces one search page can show.
  *
- * Collapsed, the standard [SearchBar] pill rests above the discover landing page (hot keywords
- * and local history). Tapping it hands the same [SearchBarState] to
- * [ExpandedFullScreenSearchBar], which grows out of the pill into a full-screen surface and hosts
- * suggestions or tabbed results; the landing page stays behind that surface, so the two never
- * draw the same content on top of each other.
+ * They are phases of a single page, not separate destinations: the field at the top stays put and
+ * the body below crossfades between them.
+ */
+private enum class SearchPhase {
+    /** The landing page: quick entries, hot keywords, history and the picks shelf. */
+    Landing,
+
+    /** Search mode: what the typed keyword matches, before it is committed. */
+    Suggestions,
+
+    /** The committed keyword and its result tabs. */
+    Results,
+}
+
+/**
+ * The search page.
  *
- * Input affordances follow the M3 search pattern: the leading slot is the search glyph while
- * collapsed and a back arrow that steps back while expanded, the trailing slot only ever holds
- * the clear action, and committing a keyword drops the keyboard so results are never hidden
- * behind it.
+ * There is only one page here. The field at the top is the Material 3 search input; tapping it
+ * expands the field in place and crossfades the body into the suggestion list, and committing a
+ * keyword crossfades it again into the result tabs. No dialog and no second screen are involved,
+ * so the search never jumps away from the page the user is looking at.
+ *
+ * The body follows three phases: the landing page with quick entries, hot keywords, the history
+ * chips and a "猜你喜欢" shelf; the suggestion list with the matching fragments highlighted and a
+ * "填入" action per row; and the result tabs. Back steps through them in that order — results
+ * first, then the suggestions, then the landing page — and the keyword survives every step.
  */
 @Composable
 fun SearchScreen(
@@ -130,6 +137,7 @@ fun SearchScreen(
     onHotClick: (String) -> Unit = {},
     onClearHistory: () -> Unit = {},
     onRemoveHistory: (String) -> Unit = {},
+    onRefresh: () -> Unit = {},
     onTabChange: (SearchTab) -> Unit = {},
     onLoadMore: () -> Unit = {},
     onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
@@ -137,6 +145,10 @@ fun SearchScreen(
     onPlaylistClick: (Long) -> Unit = {},
     onAlbumClick: (Long) -> Unit = {},
     onArtistClick: (Long) -> Unit = {},
+    onOpenDailySongs: () -> Unit = {},
+    onOpenLikedSongs: () -> Unit = {},
+    onOpenRecentSongs: () -> Unit = {},
+    onOpenRoaming: () -> Unit = {},
     onBack: () -> Unit = {},
     onRetry: () -> Unit = {},
     onExpand: () -> Unit = {},
@@ -145,29 +157,29 @@ fun SearchScreen(
     val haptics = rememberHaptics()
     val focusManager = LocalFocusManager.current
     val textFieldState = rememberTextFieldState(state.query)
-    // Results live inside the expanded surface, so a committed keyword keeps the bar expanded
-    // even when the hoisted flag has not caught up yet.
-    val wantsExpanded = state.expanded || state.submittedKeyword != null
     val searchBarState = rememberSearchBarState(
-        initialValue = if (wantsExpanded) SearchBarValue.Expanded else SearchBarValue.Collapsed,
+        initialValue = if (state.expanded) SearchBarValue.Expanded else SearchBarValue.Collapsed,
     )
 
-    // Hoisted state -> M3 component state.
-    LaunchedEffect(wantsExpanded) {
-        if (wantsExpanded) {
+    // Hoisted state -> Material search state. The Material state owns the expansion animation.
+    LaunchedEffect(state.expanded) {
+        if (state.expanded) {
             searchBarState.animateToExpanded()
         } else {
             searchBarState.animateToCollapsed()
         }
     }
 
-    // M3 component state -> hoisted state.
+    // Material search state -> hoisted state. Touching the field expands it, so the page has to
+    // follow the component instead of the other way round.
     val currentExpanded by rememberUpdatedState(state.expanded)
+    val latestExpand by rememberUpdatedState(onExpand)
+    val latestCollapse by rememberUpdatedState(onCollapse)
     LaunchedEffect(searchBarState) {
         snapshotFlow { searchBarState.targetValue }.collect { target ->
-            val localExpanded = target == SearchBarValue.Expanded
-            if (localExpanded != currentExpanded) {
-                if (localExpanded) onExpand() else onCollapse()
+            val expanded = target == SearchBarValue.Expanded
+            if (expanded != currentExpanded) {
+                if (expanded) latestExpand() else latestCollapse()
             }
         }
     }
@@ -187,452 +199,559 @@ fun SearchScreen(
         }
     }
 
-    // Committing a keyword always releases the keyboard, so results are visible right away.
-    val commitSearch: (String) -> Unit = { keyword ->
-        focusManager.clearFocus()
-        onSearch(keyword)
-    }
-    val pickSuggestion: (String) -> Unit = { keyword ->
-        focusManager.clearFocus()
-        onSuggestionClick(keyword)
-    }
-    val pickHot: (String) -> Unit = { keyword ->
-        focusManager.clearFocus()
-        onHotClick(keyword)
+    // The results are committed, so the keyboard steps aside and the list is fully visible.
+    LaunchedEffect(state.submittedKeyword) {
+        if (state.submittedKeyword != null) {
+            focusManager.clearFocus()
+        }
     }
 
-    val collapsedInputField = @Composable {
-        SearchInputField(
-            textFieldState = textFieldState,
-            searchBarState = searchBarState,
-            defaultKeyword = state.defaultKeyword,
-            expanded = false,
-            onSearch = commitSearch,
-            onClear = {
-                haptics.tap()
-                onQueryChange("")
-            },
-            onExit = {},
-            modifier = Modifier.testTag("search-input"),
-        )
+    // One page, three phases: the body crossfades instead of opening another screen.
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val phase = when {
+        state.submittedKeyword != null -> SearchPhase.Results
+        state.expanded -> SearchPhase.Suggestions
+        else -> SearchPhase.Landing
     }
-    val expandedInputField = @Composable {
-        SearchInputField(
-            textFieldState = textFieldState,
-            searchBarState = searchBarState,
-            defaultKeyword = state.defaultKeyword,
-            expanded = true,
-            onSearch = commitSearch,
-            onClear = {
-                haptics.tap()
-                onQueryChange("")
-            },
-            onExit = {
-                haptics.tap()
-                focusManager.clearFocus()
-                onBack()
-            },
-            modifier = Modifier.testTag("search-expanded-input"),
-        )
-    }
+
+    val placeholder = state.defaultKeyword?.display?.takeIf { it.isNotBlank() }
+        ?: state.defaultKeyword?.keyword?.takeIf { it.isNotBlank() }
+        ?: DEFAULT_SEARCH_PLACEHOLDER
+    val defaultKeyword = state.defaultKeyword?.keyword?.trim().orEmpty()
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .testTag("search-screen-root"),
     ) {
-        SearchBar(
-            state = searchBarState,
-            inputField = collapsedInputField,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .widthIn(max = 720.dp)
-                .fillMaxWidth()
-                .testTag("search-top-bar"),
-        )
-
-        SearchExploreContent(
-            state = state,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            topPadding = 4.dp,
-            onSuggestionClick = { keyword ->
-                onExpand()
-                pickSuggestion(keyword)
+        SearchFieldBar(
+            expanded = state.expanded,
+            textFieldState = textFieldState,
+            searchBarState = searchBarState,
+            placeholder = placeholder,
+            onSubmit = { keyword ->
+                // An empty field still commits the default keyword, so the search action in the
+                // field is never a dead end.
+                val effective = keyword.trim().ifEmpty { defaultKeyword }
+                if (effective.isNotBlank()) {
+                    focusManager.clearFocus()
+                    onSearch(effective)
+                }
             },
-            onHotClick = { keyword ->
-                onExpand()
-                pickHot(keyword)
+            onClear = {
+                haptics.tap()
+                onQueryChange("")
             },
-            onClearHistory = onClearHistory,
-            onRemoveHistory = onRemoveHistory,
-            onQueryChange = { keyword ->
-                onExpand()
-                onQueryChange(keyword)
-            },
-        )
-    }
-
-    ExpandedFullScreenSearchBar(
-        state = searchBarState,
-        inputField = expandedInputField,
-        modifier = Modifier.testTag("search-expanded"),
-    ) {
-        // The expanded surface dismisses itself on back; results step back to suggestions first
-        // so a single gesture is always visible.
-        BackHandler(enabled = state.submittedKeyword != null) { onBack() }
-
-        // The expanded surface focuses its input field on entry. Results must not open behind the
-        // keyboard, so that focus is dropped on the next frame once a keyword is committed.
-        LaunchedEffect(state.submittedKeyword) {
-            if (state.submittedKeyword != null) {
-                withFrameNanos { }
+            onBack = {
+                haptics.tap()
                 focusManager.clearFocus()
-            }
-        }
+                onBack()
+            },
+        )
 
-        Box(
+        AnimatedContent(
+            targetState = phase,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .imePadding(),
-        ) {
-            CompositionLocalProvider(LocalBottomChromePadding provides 16.dp) {
-                if (state.submittedKeyword == null) {
-                    SearchExploreContent(
-                        state = state,
-                        modifier = Modifier.fillMaxSize(),
-                        historyAsRows = true,
-                        onSuggestionClick = pickSuggestion,
-                        onHotClick = pickHot,
-                        onClearHistory = onClearHistory,
-                        onRemoveHistory = onRemoveHistory,
-                        onQueryChange = onQueryChange,
-                    )
+            transitionSpec = {
+                if (targetState == SearchPhase.Results) {
+                    // Results replace the suggestions in place; a slide would fight the tabs.
+                    fadeIn(animationSpec = effects) togetherWith fadeOut(animationSpec = effects)
                 } else {
-                    SearchResultsContent(
-                        state = state,
-                        modifier = Modifier.fillMaxSize(),
-                        onTabChange = onTabChange,
-                        onLoadMore = onLoadMore,
-                        onRetry = onRetry,
-                        onSongClick = onSongClick,
-                        onSongMore = onSongMore,
-                        onPlaylistClick = onPlaylistClick,
-                        onAlbumClick = onAlbumClick,
-                        onArtistClick = onArtistClick,
-                        onBack = onBack,
-                    )
+                    (fadeIn(animationSpec = effects) +
+                        slideInVertically(initialOffsetY = { it / 12 })) togetherWith
+                        (fadeOut(animationSpec = effects) +
+                            slideOutVertically(targetOffsetY = { -it / 12 }))
                 }
+            },
+            label = "search-phase",
+        ) { currentPhase ->
+            when (currentPhase) {
+                SearchPhase.Landing -> SearchLandingContent(
+                    state = state,
+                    modifier = Modifier.fillMaxSize(),
+                    onHotClick = onHotClick,
+                    onHistoryClick = onHotClick,
+                    onClearHistory = onClearHistory,
+                    onRefresh = onRefresh,
+                    onSongClick = onSongClick,
+                    onOpenDailySongs = onOpenDailySongs,
+                    onOpenLikedSongs = onOpenLikedSongs,
+                    onOpenRecentSongs = onOpenRecentSongs,
+                    onOpenRoaming = onOpenRoaming,
+                )
+
+                SearchPhase.Suggestions -> SearchSuggestionsContent(
+                    state = state,
+                    modifier = Modifier.fillMaxSize(),
+                    onSuggestionClick = onSuggestionClick,
+                    onFillQuery = onQueryChange,
+                    onHistoryClick = onHotClick,
+                    onRemoveHistory = onRemoveHistory,
+                    onClearHistory = onClearHistory,
+                    onHotClick = onHotClick,
+                )
+
+                SearchPhase.Results -> SearchResultsContent(
+                    state = state,
+                    modifier = Modifier.fillMaxSize(),
+                    onTabChange = onTabChange,
+                    onLoadMore = onLoadMore,
+                    onRetry = onRetry,
+                    onSongClick = onSongClick,
+                    onSongMore = onSongMore,
+                    onPlaylistClick = onPlaylistClick,
+                    onAlbumClick = onAlbumClick,
+                    onArtistClick = onArtistClick,
+                    onBack = onBack,
+                )
             }
         }
     }
 }
 
 // ---------------------------------------------------------------------------------------------
-// Search bar input
+// Search field
 // ---------------------------------------------------------------------------------------------
 
 /**
- * The input field shared by the collapsed pill and the expanded surface.
+ * The search field and its row.
  *
- * [expanded] only changes the affordances, never the text: the leading slot becomes the back
- * arrow that steps back out of the search, and the trailing slot gains the clear action. The
- * collapsed pill keeps the plain search glyph, since the whole pill is the tap target there.
+ * The field itself is the Material 3 search input, so it keeps the platform's shape, colours and
+ * IME behaviour. The row around it carries the differences between the two states: collapsed the
+ * leading slot is the search glyph and the row ends at the field; expanded the leading slot becomes
+ * the back arrow that steps out of the search, the field rounds off and a "搜索" action joins the
+ * row. Both changes are animated, so the page never jumps.
  */
 @Composable
-private fun SearchInputField(
+private fun SearchFieldBar(
+    expanded: Boolean,
     textFieldState: TextFieldState,
     searchBarState: SearchBarState,
-    defaultKeyword: DefaultSearchKeyword?,
-    expanded: Boolean,
-    onSearch: (String) -> Unit,
+    placeholder: String,
+    onSubmit: (String) -> Unit,
     onClear: () -> Unit,
-    onExit: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val placeholderText = defaultKeyword?.display?.takeIf { it.isNotBlank() }
-        ?: defaultKeyword?.keyword?.takeIf { it.isNotBlank() }
-        ?: DEFAULT_SEARCH_PLACEHOLDER
-    val trailingIcon: (@Composable () -> Unit)? = if (expanded && textFieldState.text.isNotEmpty()) {
-        {
-            IconButton(onClick = onClear, modifier = Modifier.testTag("search-clear-query")) {
-                Icon(
-                    Icons.Filled.Cancel,
-                    contentDescription = "清除搜索内容",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val corner = animateDpAsState(
+        targetValue = if (expanded) 16.dp else 28.dp,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "search-field-corner",
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(corner.value),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        ) {
+            SearchBarDefaults.InputField(
+                textFieldState = textFieldState,
+                searchBarState = searchBarState,
+                onSearch = { keyword -> onSubmit(keyword) },
+                placeholder = {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = {
+                    AnimatedContent(
+                        targetState = expanded,
+                        modifier = Modifier.size(48.dp),
+                        contentAlignment = Alignment.Center,
+                        transitionSpec = {
+                            fadeIn(animationSpec = effects) togetherWith fadeOut(animationSpec = effects)
+                        },
+                        label = "search-leading",
+                    ) { isExpanded ->
+                        if (isExpanded) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag("search-back"),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "返回",
+                                )
+                            }
+                        } else {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                },
+                trailingIcon = {
+                    if (textFieldState.text.isNotEmpty()) {
+                        IconButton(
+                            onClick = onClear,
+                            modifier = Modifier.testTag("search-clear-query"),
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "清除搜索内容",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("search-input"),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(animationSpec = effects) +
+                expandHorizontally(expandFrom = Alignment.End),
+            exit = fadeOut(animationSpec = effects) +
+                shrinkHorizontally(shrinkTowards = Alignment.End),
+        ) {
+            TextButton(
+                onClick = { onSubmit(textFieldState.text.toString()) },
+                enabled = textFieldState.text.isNotBlank(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("search-submit"),
+            ) {
+                Text(
+                    text = "搜索",
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }
-    } else {
-        null
     }
-    SearchBarDefaults.InputField(
-        textFieldState = textFieldState,
-        searchBarState = searchBarState,
-        onSearch = { keyword ->
-            val effective = keyword.trim().ifEmpty { defaultKeyword?.keyword?.trim().orEmpty() }
-            if (effective.isNotBlank()) onSearch(effective)
-        },
-        modifier = modifier,
-        placeholder = {
-            Text(
-                text = placeholderText,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        leadingIcon = {
-            if (expanded) {
-                IconButton(onClick = onExit, modifier = Modifier.testTag("search-expanded-close")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "退出搜索")
-                }
-            } else {
-                Icon(
-                    Icons.Filled.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        },
-        trailingIcon = trailingIcon,
-    )
 }
 
 // ---------------------------------------------------------------------------------------------
-// Explore content: suggestions, hot keywords and local history
+// Landing page
 // ---------------------------------------------------------------------------------------------
 
 /**
- * The explore surface used by both states: the landing page under the collapsed pill and the body
- * of the expanded surface. Only one of the two is on screen at a time.
+ * The landing page of the search tab.
  *
- * With an active query it lists the direct "search for …" entry, live suggestions and matching
- * history. Without one it shows ranked hot keywords and the local history — as chips on the
- * landing page and as rows with a per-item delete action inside the expanded surface.
+ * It follows the reference layout of a music app: a row of quick entries first, then the ranked
+ * hot keywords, the history chips and a "猜你喜欢" shelf that fills the page with actual songs
+ * instead of more links. Everything is a flat list, so no section competes with another.
  */
 @Composable
-private fun SearchExploreContent(
+private fun SearchLandingContent(
     state: SearchUiState,
     modifier: Modifier = Modifier,
-    topPadding: Dp = 0.dp,
-    scrollState: ScrollState = rememberScrollState(),
-    historyAsRows: Boolean = false,
-    onSuggestionClick: (String) -> Unit,
     onHotClick: (String) -> Unit,
+    onHistoryClick: (String) -> Unit,
     onClearHistory: () -> Unit,
-    onRemoveHistory: (String) -> Unit,
-    onQueryChange: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onSongClick: (Song, List<Song>) -> Unit,
+    onOpenDailySongs: () -> Unit,
+    onOpenLikedSongs: () -> Unit,
+    onOpenRecentSongs: () -> Unit,
+    onOpenRoaming: () -> Unit,
 ) {
     val haptics = rememberHaptics()
-    val query = state.query.trim()
-    Column(
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp)
-            .testTag("search-explore"),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .testTag("search-landing"),
+        contentPadding = PaddingValues(bottom = bottomContentPadding(24.dp)),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 840.dp),
-        ) {
-            Spacer(Modifier.height(topPadding))
-            if (query.isNotEmpty()) {
-                SearchSectionTitle(title = "搜索建议")
-                Spacer(Modifier.height(2.dp))
+        item(key = "quick-entries") {
+            SearchQuickEntries(
+                onDailySongs = onOpenDailySongs,
+                onLikedSongs = onOpenLikedSongs,
+                onRecentSongs = onOpenRecentSongs,
+                onRoaming = onOpenRoaming,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
 
-                DirectQueryRow(
-                    query = query,
-                    onClick = {
-                        haptics.tap()
-                        onSuggestionClick(query)
-                    },
+        if (state.hotKeywords.isNotEmpty()) {
+            item(key = "hot-header") {
+                SectionHeader(
+                    title = "热门搜索",
+                    compact = true,
+                    modifier = Modifier.padding(top = 20.dp),
                 )
-
-                state.suggestions.forEach { keyword ->
-                    SuggestionRow(
-                        keyword = keyword,
-                        query = query,
-                        onClick = {
-                            haptics.tap()
-                            onSuggestionClick(keyword)
-                        },
-                        onFillQuery = {
-                            haptics.tap()
-                            onQueryChange(keyword)
-                        },
-                    )
-                }
-
-                val matchingHistory = state.history.filter {
-                    it.contains(query, ignoreCase = true) &&
-                        !it.equals(query, ignoreCase = true) &&
-                        it !in state.suggestions
-                }
-                if (matchingHistory.isNotEmpty()) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    )
-                    SearchSectionTitle(title = "历史匹配")
-                    Spacer(Modifier.height(2.dp))
-                    matchingHistory.forEach { keyword ->
-                        SuggestionRow(
+            }
+            item(key = "hot-chips") {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.hotKeywords.forEachIndexed { index, keyword ->
+                        HotKeywordChip(
+                            rank = index + 1,
                             keyword = keyword,
-                            query = query,
-                            icon = Icons.Filled.History,
                             onClick = {
                                 haptics.tap()
-                                onSuggestionClick(keyword)
+                                onHotClick(keyword)
                             },
-                            onFillQuery = {
-                                haptics.tap()
-                                onQueryChange(keyword)
-                            },
+                            modifier = Modifier.testTag("search-hot"),
                         )
                     }
                 }
-            } else {
-                if (state.hotKeywords.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    SearchSectionTitle(title = "热门搜索")
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        state.hotKeywords.forEachIndexed { index, keyword ->
-                            HotKeywordChip(
-                                rank = index + 1,
-                                keyword = keyword,
-                                onClick = {
-                                    haptics.tap()
-                                    onHotClick(keyword)
-                                },
-                                modifier = Modifier.testTag("search-hot"),
-                            )
-                        }
-                    }
-                }
+            }
+        }
 
-                if (state.history.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    SearchSectionTitle(
-                        title = "搜索历史",
-                        trailing = {
-                            TextButton(
-                                onClick = {
-                                    haptics.tap()
-                                    onClearHistory()
-                                },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("search-clear-history"),
-                            ) {
-                                Text("清空")
-                            }
-                        },
-                    )
-                    if (historyAsRows) {
-                        Spacer(Modifier.height(2.dp))
-                        state.history.forEach { keyword ->
-                            HistoryRow(
-                                keyword = keyword,
-                                onClick = {
-                                    haptics.tap()
-                                    onHotClick(keyword)
-                                },
-                                onRemove = {
-                                    haptics.tap()
-                                    onRemoveHistory(keyword)
-                                },
-                            )
-                        }
-                    } else {
-                        Spacer(Modifier.height(2.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            state.history.forEach { keyword ->
-                                SuggestionChip(
-                                    onClick = {
-                                        haptics.tap()
-                                        onHotClick(keyword)
-                                    },
-                                    label = {
-                                        Text(
-                                            text = keyword,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    icon = {
-                                        Icon(
-                                            Icons.Filled.History,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("search-history"),
-                                )
-                            }
-                        }
+        if (state.history.isNotEmpty()) {
+            item(key = "history-header") {
+                SectionHeader(
+                    title = "搜索历史",
+                    actionLabel = "清空",
+                    onAction = {
+                        haptics.tap()
+                        onClearHistory()
+                    },
+                    compact = true,
+                    modifier = Modifier.padding(top = 20.dp),
+                    actionTag = "search-clear-history",
+                )
+            }
+            item(key = "history-chips") {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.history.forEach { keyword ->
+                        HistoryChip(
+                            keyword = keyword,
+                            onClick = {
+                                haptics.tap()
+                                onHistoryClick(keyword)
+                            },
+                            modifier = Modifier.testTag("search-history"),
+                        )
                     }
                 }
             }
+        }
 
-            Spacer(Modifier.height(bottomContentPadding(24.dp)))
+        if (state.recommendedSongs.isNotEmpty()) {
+            item(key = "picks-header") {
+                SectionHeader(
+                    title = "猜你喜欢",
+                    actionLabel = "换一组",
+                    onAction = {
+                        haptics.tap()
+                        onRefresh()
+                    },
+                    compact = true,
+                    modifier = Modifier.padding(top = 20.dp),
+                    actionTag = "search-refresh",
+                )
+            }
+            item(key = "picks-shelf") {
+                SearchPicksShelf(
+                    songs = state.recommendedSongs,
+                    onSongClick = onSongClick,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
     }
 }
 
-/** "Search for …" entry that always commits exactly what the user typed. */
+/**
+ * The quick entries of the landing page.
+ *
+ * They open the shelves a listener reaches for most: the daily picks, the favourites, the recent
+ * history and the private radio. Each entry keeps a 48 dp target around the icon and its label.
+ */
 @Composable
-private fun DirectQueryRow(
-    query: String,
+private fun SearchQuickEntries(
+    onDailySongs: () -> Unit,
+    onLikedSongs: () -> Unit,
+    onRecentSongs: () -> Unit,
+    onRoaming: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SearchQuickEntry(
+            label = "每日推荐",
+            icon = Icons.Rounded.WbSunny,
+            onClick = {
+                haptics.tap()
+                onDailySongs()
+            },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("search-quick-daily"),
+        )
+        SearchQuickEntry(
+            label = "我喜欢的音乐",
+            icon = Icons.Rounded.Favorite,
+            onClick = {
+                haptics.tap()
+                onLikedSongs()
+            },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("search-quick-liked"),
+        )
+        SearchQuickEntry(
+            label = "最近播放",
+            icon = Icons.Rounded.History,
+            onClick = {
+                haptics.tap()
+                onRecentSongs()
+            },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("search-quick-recent"),
+        )
+        SearchQuickEntry(
+            label = "随心听",
+            icon = Icons.Rounded.Radio,
+            onClick = {
+                haptics.tap()
+                onRoaming()
+            },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("search-quick-roaming"),
+        )
+    }
+}
+
+@Composable
+private fun SearchQuickEntry(
+    label: String,
+    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    ListItem(
-        onClick = onClick,
-        modifier = modifier.testTag("search-direct-query"),
-        colors = ListItemDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = colors.primary,
-            leadingContentColor = colors.primary,
-            trailingContentColor = colors.primary,
-        ),
-        contentPadding = PaddingValues(horizontal = 4.dp),
-        leadingContent = {
-            Icon(
-                Icons.Filled.Search,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-        trailingContent = {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-        },
+    Column(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(44.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = "搜索「$query」",
-            style = MaterialTheme.typography.bodyMedium,
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * The "猜你喜欢" shelf.
+ *
+ * Two columns of compact entries — title over artist, without artwork — so the landing page shows
+ * a dozen songs instead of a dozen links. It is a shelf rather than a track list, so it does not
+ * use the shared [SongRow] rhythm; the column gutter still comes from [SongListDensity] so the
+ * shelf lines up with the rest of the page.
+ */
+@Composable
+private fun SearchPicksShelf(
+    songs: List<Song>,
+    onSongClick: (Song, List<Song>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        songs.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SongListDensity.pairGutter),
+            ) {
+                pair.forEach { song ->
+                    SearchPicksEntry(
+                        song = song,
+                        onClick = {
+                            haptics.tap()
+                            onSongClick(song, songs)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("search-picks"),
+                    )
+                }
+                if (pair.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchPicksEntry(
+    song: Song,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+    ) {
+        SongTitleText(
+            title = song.name,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+        Text(
+            text = song.artistText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -674,19 +793,222 @@ private fun HotKeywordChip(
                 modifier = Modifier.widthIn(max = 240.dp),
             )
         },
-        icon = if (rank == 1) {
-            {
-                Icon(
-                    Icons.AutoMirrored.Filled.TrendingUp,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        } else {
-            null
+        modifier = modifier,
+    )
+}
+
+/** History entry as a chip on the landing page; the expanded page lists them as rows instead. */
+@Composable
+private fun HistoryChip(
+    keyword: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SuggestionChip(
+        onClick = onClick,
+        label = {
+            Text(
+                text = keyword,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 240.dp),
+            )
         },
         modifier = modifier,
     )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Suggestions
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The body of the search mode.
+ *
+ * With a keyword it offers the direct "search for …" entry, the live suggestions with the matched
+ * fragment highlighted and a "填入" action per row, and the history entries that match. Without
+ * one it lists the history as rows with a per-item delete, and the hot keywords to pick from.
+ */
+@Composable
+private fun SearchSuggestionsContent(
+    state: SearchUiState,
+    modifier: Modifier = Modifier,
+    onSuggestionClick: (String) -> Unit,
+    onFillQuery: (String) -> Unit,
+    onHistoryClick: (String) -> Unit,
+    onRemoveHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
+    onHotClick: (String) -> Unit,
+) {
+    val haptics = rememberHaptics()
+    val query = state.query.trim()
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("search-suggestions"),
+        contentPadding = PaddingValues(bottom = bottomContentPadding(16.dp)),
+    ) {
+        if (query.isNotEmpty()) {
+            item(key = "direct-query") {
+                DirectQueryRow(
+                    query = query,
+                    onClick = {
+                        haptics.tap()
+                        onSuggestionClick(query)
+                    },
+                )
+            }
+
+            items(state.suggestions) { keyword ->
+                SuggestionRow(
+                    keyword = keyword,
+                    query = query,
+                    onClick = {
+                        haptics.tap()
+                        onSuggestionClick(keyword)
+                    },
+                    onFillQuery = {
+                        haptics.tap()
+                        onFillQuery(keyword)
+                    },
+                )
+            }
+
+            val matchingHistory = state.history.filter {
+                it.contains(query, ignoreCase = true) &&
+                    !it.equals(query, ignoreCase = true) &&
+                    it !in state.suggestions
+            }
+            if (matchingHistory.isNotEmpty()) {
+                item(key = "match-header") {
+                    SearchSectionTitle(
+                        title = "历史匹配",
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+                items(matchingHistory) { keyword ->
+                    SuggestionRow(
+                        keyword = keyword,
+                        query = query,
+                        icon = Icons.Rounded.History,
+                        onClick = {
+                            haptics.tap()
+                            onHistoryClick(keyword)
+                        },
+                        onFillQuery = {
+                            haptics.tap()
+                            onFillQuery(keyword)
+                        },
+                    )
+                }
+            }
+        } else {
+            if (state.history.isNotEmpty()) {
+                item(key = "history-header") {
+                    SectionHeader(
+                        title = "搜索历史",
+                        actionLabel = "清空",
+                        onAction = {
+                            haptics.tap()
+                            onClearHistory()
+                        },
+                        compact = true,
+                        modifier = Modifier.padding(top = 8.dp),
+                        actionTag = "search-clear-history",
+                    )
+                }
+                items(state.history, key = { "history-$it" }) { keyword ->
+                    HistoryRow(
+                        keyword = keyword,
+                        onClick = {
+                            haptics.tap()
+                            onHistoryClick(keyword)
+                        },
+                        onRemove = {
+                            haptics.tap()
+                            onRemoveHistory(keyword)
+                        },
+                    )
+                }
+            }
+
+            if (state.hotKeywords.isNotEmpty()) {
+                item(key = "hot-header") {
+                    SectionHeader(
+                        title = "热门搜索",
+                        compact = true,
+                        modifier = Modifier.padding(top = 20.dp),
+                    )
+                }
+                item(key = "hot-chips") {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        state.hotKeywords.forEachIndexed { index, keyword ->
+                            HotKeywordChip(
+                                rank = index + 1,
+                                keyword = keyword,
+                                onClick = {
+                                    haptics.tap()
+                                    onHotClick(keyword)
+                                },
+                                modifier = Modifier.testTag("search-hot"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "Search for …" entry that always commits exactly what the user typed. */
+@Composable
+private fun DirectQueryRow(
+    query: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    ListItem(
+        onClick = onClick,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag("search-direct-query"),
+        colors = ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = colors.primary,
+            leadingContentColor = colors.primary,
+            trailingContentColor = colors.primary,
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        leadingContent = {
+            Icon(
+                Icons.Filled.Search,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        trailingContent = {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+    ) {
+        Text(
+            text = "搜索「$query」",
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -704,9 +1026,11 @@ private fun SuggestionRow(
             haptics.tap()
             onClick()
         },
-        modifier = modifier.testTag("search-suggestion"),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag("search-suggestion"),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        contentPadding = PaddingValues(horizontal = 4.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 4.dp),
         leadingContent = {
             Icon(
                 icon,
@@ -746,7 +1070,7 @@ private fun SuggestionRow(
     }
 }
 
-/** History entry with a per-item delete action, used inside the expanded surface. */
+/** History entry with a per-item delete action, used inside the search mode. */
 @Composable
 private fun HistoryRow(
     keyword: String,
@@ -760,12 +1084,14 @@ private fun HistoryRow(
             haptics.tap()
             onClick()
         },
-        modifier = modifier.testTag("search-history-row"),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag("search-history-row"),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        contentPadding = PaddingValues(horizontal = 4.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 4.dp),
         leadingContent = {
             Icon(
-                Icons.Filled.History,
+                Icons.Rounded.History,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
@@ -830,7 +1156,9 @@ private fun SearchSectionTitle(
     trailing: @Composable (() -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -840,351 +1168,6 @@ private fun SearchSectionTitle(
             color = MaterialTheme.colorScheme.onSurface,
         )
         trailing?.invoke()
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Results: segmented tabs + paginated lists
-// ---------------------------------------------------------------------------------------------
-
-@Composable
-private fun SearchResultsContent(
-    state: SearchUiState,
-    modifier: Modifier = Modifier,
-    onTabChange: (SearchTab) -> Unit,
-    onLoadMore: () -> Unit,
-    onRetry: () -> Unit,
-    onSongClick: (Song, List<Song>) -> Unit,
-    onSongMore: (Song) -> Unit,
-    onPlaylistClick: (Long) -> Unit,
-    onAlbumClick: (Long) -> Unit,
-    onArtistClick: (Long) -> Unit,
-    onBack: () -> Unit = {},
-) {
-    Column(modifier = modifier.fillMaxSize()) {
-        SearchResultTabs(selected = state.tab, onTabChange = onTabChange)
-        val errorMessage = state.error
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            when {
-                state.loading -> ScreenLoading(label = "正在搜索「${state.submittedKeyword.orEmpty()}」")
-                errorMessage != null -> ScreenError(
-                    message = errorMessage.orEmpty(),
-                    onRetry = onRetry,
-                    modifier = Modifier.testTag("search-error"),
-                )
-                state.resultCount(state.tab) == 0 -> EmptyState(
-                    title = "没有找到相关内容",
-                    message = "换个关键词试试",
-                    actionLabel = "重新搜索",
-                    onAction = onBack,
-                    modifier = Modifier.testTag("search-empty"),
-                )
-                else -> when (state.tab) {
-                    SearchTab.Songs -> SearchSongsTab(
-                        state = state,
-                        onSongClick = onSongClick,
-                        onSongMore = onSongMore,
-                        onLoadMore = onLoadMore,
-                    )
-                    SearchTab.Playlists -> SearchPlaylistsTab(
-                        state = state,
-                        onPlaylistClick = onPlaylistClick,
-                        onLoadMore = onLoadMore,
-                    )
-                    SearchTab.Albums -> SearchAlbumsTab(
-                        state = state,
-                        onAlbumClick = onAlbumClick,
-                        onLoadMore = onLoadMore,
-                    )
-                    SearchTab.Artists -> SearchArtistsTab(
-                        state = state,
-                        onArtistClick = onArtistClick,
-                        onLoadMore = onLoadMore,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchSongsTab(
-    state: SearchUiState,
-    onSongClick: (Song, List<Song>) -> Unit,
-    onSongMore: (Song) -> Unit,
-    onLoadMore: () -> Unit,
-) {
-    // The row inset comes from the shared density, so the column edges here match the playlist
-    // and daily lists instead of stacking an extra 8 dp on top of the row padding.
-    val columns = songListColumns()
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("search-results-songs"),
-        contentPadding = PaddingValues(top = 0.dp, bottom = bottomContentPadding()),
-    ) {
-        songListItems(
-            songs = state.songs,
-            keyPrefix = "search-result",
-            nowPlayingSongId = state.nowPlayingSongId,
-            onSongClick = onSongClick,
-            onSongMore = onSongMore,
-            columns = columns,
-            itemTag = { _, _ -> "search-result-song" },
-        )
-        item(key = "paging-songs") {
-            SearchPagingFooter(state = state, onLoadMore = onLoadMore)
-        }
-    }
-}
-
-@Composable
-private fun SearchPlaylistsTab(
-    state: SearchUiState,
-    onPlaylistClick: (Long) -> Unit,
-    onLoadMore: () -> Unit,
-) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 140.dp),
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("search-results-playlists"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = bottomContentPadding()),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        gridItems(state.playlists, key = { it.id }) { playlist ->
-            PlaylistCard(
-                playlist = playlist,
-                onClick = { onPlaylistClick(playlist.id) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("search-result-playlist"),
-                showCreator = true,
-            )
-        }
-        item(key = "paging-playlists") {
-            SearchPagingFooter(state = state, onLoadMore = onLoadMore)
-        }
-    }
-}
-
-@Composable
-private fun SearchAlbumsTab(
-    state: SearchUiState,
-    onAlbumClick: (Long) -> Unit,
-    onLoadMore: () -> Unit,
-) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("search-results-albums"),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = bottomContentPadding()),
-    ) {
-        items(state.albums, key = { it.id }) { album ->
-            SearchAlbumRow(album = album, onClick = { onAlbumClick(album.id) })
-        }
-        item(key = "paging-albums") {
-            SearchPagingFooter(state = state, onLoadMore = onLoadMore)
-        }
-    }
-}
-
-@Composable
-private fun SearchAlbumRow(
-    album: AlbumSummary,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberHaptics()
-    ListItem(
-        onClick = {
-            haptics.tap()
-            onClick()
-        },
-        modifier = modifier
-            .heightIn(min = 56.dp)
-            .testTag("search-result-album"),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-        leadingContent = {
-            CoverArt(
-                imageUrl = album.coverUrl,
-                modifier = Modifier.size(48.dp),
-                shape = MaterialTheme.shapes.small,
-                seed = album.id.hashCode(),
-                contentDescription = album.name,
-            )
-        },
-        supportingContent = {
-            Text(
-                text = buildString {
-                    if (album.artistText.isNotBlank()) append(album.artistText)
-                    if (album.trackCount > 0) {
-                        if (isNotEmpty()) append(" · ")
-                        append("${album.trackCount} 首")
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        trailingContent = {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-    ) {
-        Text(
-            text = album.name,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun SearchArtistsTab(
-    state: SearchUiState,
-    onArtistClick: (Long) -> Unit,
-    onLoadMore: () -> Unit,
-) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("search-results-artists"),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = bottomContentPadding()),
-    ) {
-        items(state.artists, key = { it.id }) { artist ->
-            SearchArtistRow(artist = artist, onClick = { onArtistClick(artist.id) })
-        }
-        item(key = "paging-artists") {
-            SearchPagingFooter(state = state, onLoadMore = onLoadMore)
-        }
-    }
-}
-
-@Composable
-private fun SearchArtistRow(
-    artist: ArtistSummary,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberHaptics()
-    ListItem(
-        onClick = {
-            haptics.tap()
-            onClick()
-        },
-        modifier = modifier
-            .heightIn(min = 56.dp)
-            .testTag("search-result-artist"),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-        leadingContent = {
-            CoverArt(
-                imageUrl = artist.avatarUrl,
-                modifier = Modifier.size(48.dp),
-                shape = CircleShape,
-                seed = artist.id.hashCode(),
-                contentDescription = artist.name,
-            )
-        },
-        supportingContent = {
-            Text(
-                text = buildString {
-                    if (artist.songCount > 0) append("${artist.songCount} 首单曲")
-                    if (artist.fansCount > 0) {
-                        if (isNotEmpty()) append(" · ")
-                        append("${formatCount(artist.fansCount)} 粉丝")
-                    }
-                    if (isEmpty()) append("歌手")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        trailingContent = {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-    ) {
-        Text(
-            text = artist.name,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * Infinite-scroll footer. It asks for the next page as soon as it enters the composition; the view
- * model de-duplicates requests through [SearchUiState.loadingMore] and [SearchUiState.hasMore].
- * Once the last page has arrived it states that the list is complete instead of vanishing.
- */
-@Composable
-private fun SearchPagingFooter(
-    state: SearchUiState,
-    onLoadMore: () -> Unit,
-) {
-    if (!state.hasMore && !state.loadingMore) {
-        if (state.resultCount(state.tab) == 0) return
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp)
-                .testTag("search-paging-end"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "已显示全部结果",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-    LaunchedEffect(state.tab, state.resultCount(state.tab), state.hasMore) {
-        if (state.hasMore && !state.loadingMore) onLoadMore()
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp)
-            .testTag("search-paging"),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (state.loadingMore) {
-            CircularWavyProgressIndicator(
-                modifier = Modifier.size(32.dp),
-                color = MaterialTheme.colorScheme.primary,
-            )
-        } else {
-            Text(
-                text = "正在加载更多…",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 
@@ -1211,9 +1194,7 @@ private fun SearchLandingPreviewLight() {
 @Preview(name = "搜索结果 · 深色", showBackground = true)
 @Composable
 private fun SearchResultsPreviewDark() {
-    // Previews cannot render the full-screen search dialog, so the same result surface is shown
-    // inline from the collapsed state.
     NocturnTheme(themeMode = ThemeMode.Dark) {
-        SearchScreen(state = PreviewData.searchResults.copy(expanded = false))
+        SearchScreen(state = PreviewData.searchResults)
     }
 }

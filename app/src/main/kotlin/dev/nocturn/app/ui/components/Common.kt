@@ -65,6 +65,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -81,6 +82,8 @@ fun SectionHeader(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     compact: Boolean = false,
+    /** Optional test tag for the action button, so screens can address it in tests. */
+    actionTag: String? = null,
 ) {
     Row(
         modifier = modifier
@@ -110,10 +113,13 @@ fun SectionHeader(
         }
         if (actionLabel != null && onAction != null) {
             val haptics = rememberHaptics()
-            TextButton(onClick = {
-                haptics.tap()
-                onAction()
-            }) {
+            TextButton(
+                onClick = {
+                    haptics.tap()
+                    onAction()
+                },
+                modifier = actionTag?.let { Modifier.testTag(it) } ?: Modifier,
+            ) {
                 Text(actionLabel, style = MaterialTheme.typography.labelLarge)
             }
         }

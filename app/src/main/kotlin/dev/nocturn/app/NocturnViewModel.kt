@@ -777,11 +777,24 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                 likedSongIds = likedSongIds.toSet(),
             )
         }
+        // The search landing reuses the picks the home feed already loaded, so opening the search
+        // tab never has to ask the service for a second recommendation shelf.
+        mutableSearch.update {
+            it.copy(
+                recommendedSongs = feed.personalizedSongs
+                    .ifEmpty { feed.charts.flatMap { chart -> chart.tracks } }
+                    .distinctBy { song -> song.id }
+                    .take(recommendedSongLimit),
+            )
+        }
     }
 
     // ---------------------------------------------------------------------------------------
     // Search
     // ---------------------------------------------------------------------------------------
+
+    /** How many picks the "猜你喜欢" shelf shows on the search landing page. */
+    private val recommendedSongLimit = 12
 
     private fun loadSearchLanding() {
         viewModelScope.launch {
@@ -795,6 +808,27 @@ class NocturnViewModel(application: Application) : AndroidViewModel(application)
                     hotKeywords = hot,
                     defaultKeyword = default,
                     history = settings.searchHistory(),
+                )
+            }
+        }
+    }
+
+    /**
+     * Reloads the landing shelf: fresh hot keywords and another set of picks for "猜你喜欢".
+     *
+     * A failed request keeps the current shelf, so the landing never empties itself on a flaky
+     * connection.
+     */
+    fun refreshSearchLanding() {
+        viewModelScope.launch {
+            val hot = runCatching { repository.hotSearches() }
+                .getOrDefault(mutableSearch.value.hotKeywords)
+            val picks = runCatching { repository.personalizedSongs() }
+                .getOrDefault(mutableSearch.value.recommendedSongs)
+            mutableSearch.update {
+                it.copy(
+                    hotKeywords = hot,
+                    recommendedSongs = picks.distinctBy { song -> song.id }.take(recommendedSongLimit),
                 )
             }
         }
