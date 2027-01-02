@@ -384,23 +384,29 @@ private fun SearchFieldBar(
                         },
                         label = "search-leading",
                     ) { isExpanded ->
-                        if (isExpanded) {
-                            IconButton(
-                                onClick = onBack,
-                                modifier = Modifier.testTag("search-back"),
-                            ) {
+                        // AnimatedContent hands its children tight constraints, which would
+                        // stretch the plain glyph to the full 48 dp box; the Box loosens them
+                        // back so the search glyph keeps its 24 dp size. The platform already
+                        // wraps this slot in a 48 dp touch target.
+                        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            if (isExpanded) {
+                                IconButton(
+                                    onClick = onBack,
+                                    modifier = Modifier.testTag("search-back"),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "返回",
+                                    )
+                                }
+                            } else {
                                 Icon(
-                                    Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "返回",
+                                    Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(24.dp),
                                 )
                             }
-                        } else {
-                            Icon(
-                                Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp),
-                            )
                         }
                     }
                 },
