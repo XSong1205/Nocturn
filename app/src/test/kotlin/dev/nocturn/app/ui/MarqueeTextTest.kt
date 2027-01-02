@@ -109,14 +109,15 @@ class MarqueeTextTest {
         // Landed at the far edge: the tail is fully readable, only the head dissolves back.
         val atEnd = marqueeMaskStops(clippedLeftPx = 200f, clippedRightPx = 0f, width = width, fadePx = fade)
         assertEquals(3, atEnd.size)
+        // The landed tail dissolves on the left, so the first stop sits at the very edge.
         assertEquals(0f, atEnd.first().second.alpha)
-        assertEquals(1f, atEnd.first().first)
+        assertEquals(0f, atEnd.first().first)
         assertEquals(1f, atEnd.last().second.alpha)
 
         // Mid glide with both edges clipping: both dissolve, stops stay strictly ordered.
         val midGlide = marqueeMaskStops(clippedLeftPx = 60f, clippedRightPx = 60f, width = width, fadePx = fade)
         assertEquals(4, midGlide.size)
-        assertTrue(midGlide.zipWithNext().all { (a, b) -> a.first < b.first })
+        assertTrue(midGlide.asList().zipWithNext().all { (a, b) -> a.first < b.first })
         assertEquals(0f, midGlide.first().second.alpha)
         assertEquals(0f, midGlide.last().second.alpha)
         assertEquals(1f, midGlide[1].second.alpha)
@@ -124,9 +125,9 @@ class MarqueeTextTest {
 
         // Oversized clipping and a degenerate narrow viewport never produce unordered stops.
         val clamped = marqueeMaskStops(clippedLeftPx = 10_000f, clippedRightPx = 10_000f, width = width, fadePx = fade)
-        assertTrue(clamped.zipWithNext().all { (a, b) -> a.first <= b.first })
+        assertTrue(clamped.asList().zipWithNext().all { (a, b) -> a.first <= b.first })
         val narrow = marqueeMaskStops(clippedLeftPx = 60f, clippedRightPx = 60f, width = 40f, fadePx = fade)
-        assertTrue(narrow.zipWithNext().all { (a, b) -> a.first <= b.first })
+        assertTrue(narrow.asList().zipWithNext().all { (a, b) -> a.first <= b.first })
     }
 
     @Test
